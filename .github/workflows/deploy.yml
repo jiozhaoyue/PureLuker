@@ -1,0 +1,56 @@
+name: Deploy Pages & MV3 Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages-deploy
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Fetch pinned upstream Luker
+        run: npm run fetch-upstream
+      - name: Verify contracts, build, and run tests
+        run: npm run verify
+      - name: Package MV3 extension zip
+        run: |
+          cd dist/extension
+          zip -rq ../../dist/PureLuker-mv3.zip .
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist/web
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+      - name: Publish rolling MV3 Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="latest"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/PureLuker-mv3.zip --clobber
+          else
+            gh release create "$TAG" dist/PureLuker-mv3.zip \
+              --title "PureLuker Latest Build" \
+              --notes "Automated build from pinned funnycups/Luker release with PureLuker shim and custom dark silhouette icons."
+          fi
