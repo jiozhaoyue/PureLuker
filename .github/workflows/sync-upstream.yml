@@ -1,0 +1,75 @@
+name: Sync Upstream Luker & Deploy
+
+on:
+  schedule:
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+  issues: write
+
+jobs:
+  sync-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Probe latest funnycups/Luker release
+        id: probe
+        run: |
+          LATEST_SHA=$(git ls-remote https://github.com/funnycups/Luker.git refs/heads/release | awk '{print $1}')
+          LOCKED_SHA=$(node -p "require('./upstream.lock.json').commit")
+          echo "latest_sha=$LATEST_SHA" >> "$GITHUB_OUTPUT"
+          echo "locked_sha=$LOCKED_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Fetch latest upstream and run contract gate
+        id: gate
+        continue-on-error: true
+        run: |
+          git clone --depth 1 --branch release https://github.com/funnycups/Luker.git .upstream
+          npm run scan-contracts
+
+      - name: Open drift issue on unmapped upstream routes
+        if: steps.gate.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue create \
+            --title "Upstream Luker API drift detected (${{ steps.probe.outputs.latest_sha }})" \
+            --body "Automated contract scan detected new unmapped \`/api/**\` routes in \`funnycups/Luker@release\`. Production remains safely pinned at \`${{ steps.probe.outputs.locked_sha }}\`."
+
+      - name: Update lockfile when contract gate passes
+        if: steps.gate.outcome == 'success' && steps.probe.outputs.latest_sha != steps.probe.outputs.locked_sha
+        run: |
+          node -e "
+            const fs = require('fs');
+            const lock = JSON.parse(fs.readFileSync('upstream.lock.json', 'utf8'));
+            lock.commit = '${{ steps.probe.outputs.latest_sha }}';
+            lock.verifiedAt = new Date().toISOString();
+            fs.writeFileSync('upstream.lock.json', JSON.stringify(lock, null, 2) + '\n');
+          "
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add upstream.lock.json
+          git commit -m "chore(upstream): sync funnycups/Luker to ${{ steps.probe.outputs.latest_sha }}"
+          git push
+
+      - name: Build and test pinned green version
+        run: |
+          rm -rf .upstream
+          npm run fetch-upstream
+          npm run verify
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist/web
+
+      - name: Deploy to GitHub Pages
+        uses: actions/deploy-pages@v4

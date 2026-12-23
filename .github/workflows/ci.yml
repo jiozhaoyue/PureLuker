@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Fetch pinned upstream Luker
+        run: npm run fetch-upstream
+      - name: Scan API contract drift
+        run: npm run scan-contracts
+      - name: Build Web + MV3 Extension
+        run: npm run build
+      - name: Run unit and contract tests
+        run: npm test
+      - name: Package MV3 extension zip
+        run: |
+          cd dist/extension
+          zip -rq ../../dist/PureLuker-mv3.zip .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pureluker-dist
+          path: |
+            dist/PureLuker-mv3.zip
+            dist/web/index.html
