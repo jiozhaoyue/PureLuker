@@ -16,13 +16,23 @@ test('route-manifest.json exists and accounts for Luker API surface', () => {
   assert.equal(manifest.routes['/api/backends/chat-completions/generate'], 'implemented');
 });
 
-test('dist build output contains injected shim, relative base href, and replaced icons', () => {
+test('dist build output contains web, isomorphic userscript, and MV3 extension', () => {
   const indexHtmlPath = path.join(ROOT, 'dist', 'web', 'index.html');
   assert.ok(fs.existsSync(indexHtmlPath), 'dist/web/index.html must be built');
   const html = fs.readFileSync(indexHtmlPath, 'utf8');
   assert.ok(html.includes('<title>PureLuker</title>'));
   assert.ok(html.includes('<base href="./">'));
   assert.ok(html.includes('./pureluker-shim/entry.js'));
+
+  const usPath = path.join(ROOT, 'dist', 'PureLuker.user.js');
+  assert.ok(fs.existsSync(usPath), 'dist/PureLuker.user.js must be built');
+  const us = fs.readFileSync(usPath, 'utf8');
+  assert.ok(us.includes('==UserScript=='));
+  assert.ok(us.includes('@updateURL'));
+  assert.ok(us.includes('@downloadURL'));
+  assert.ok(us.includes('mountPureLukerOverlay'));
+
   assert.ok(fs.existsSync(path.join(ROOT, 'dist', 'extension', 'manifest.json')));
+  assert.ok(fs.existsSync(path.join(ROOT, 'dist', 'extension', 'content-launcher.js')));
   assert.ok(fs.existsSync(path.join(ROOT, 'dist', 'extension', 'web', 'pureluker-shim', 'entry.js')));
 });

@@ -1,4 +1,4 @@
-name: Deploy Pages & MV3 Release
+name: Deploy Pages, Userscript & MV3 Release
 
 on:
   push:
@@ -42,15 +42,15 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
-      - name: Publish rolling MV3 Release
+      - name: Publish rolling Release (Userscript + MV3)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="latest"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/PureLuker-mv3.zip --clobber
+            gh release upload "$TAG" dist/PureLuker.user.js dist/PureLuker-mv3.zip --clobber
           else
-            gh release create "$TAG" dist/PureLuker-mv3.zip \
+            gh release create "$TAG" dist/PureLuker.user.js dist/PureLuker-mv3.zip \
               --title "PureLuker Latest Build" \
-              --notes "Automated build from pinned funnycups/Luker release with PureLuker shim and custom dark silhouette icons."
+              --notes "Automated isomorphic build from pinned funnycups/Luker release: Tampermonkey Userscript (PureLuker.user.js) + offline MV3 extension (PureLuker-mv3.zip)."
           fi

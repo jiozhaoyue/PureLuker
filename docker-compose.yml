@@ -1,0 +1,7 @@
+services:
+  pureluker:
+    build: .
+    container_name: pureluker
+    restart: unless-stopped
+    ports:
+      - "8080:80"

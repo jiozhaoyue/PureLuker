@@ -20,6 +20,19 @@
     "service_worker": "background.js",
     "type": "module"
   },
+  "content_scripts": [
+    {
+      "matches": ["https://aistudio.google.com/*"],
+      "js": ["content-launcher.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["web/*"],
+      "matches": ["https://aistudio.google.com/*"]
+    }
+  ],
   "permissions": [
     "storage",
     "unlimitedStorage"
