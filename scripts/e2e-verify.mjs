@@ -169,23 +169,73 @@ class SimpleWS {
     }
 }
 
-async function waitForCDP(port, timeoutMs = 15000) {
+async function waitForCDP(port, chromeProc, getStderr, timeoutMs = 45000) {
     const start = Date.now();
     while (Date.now() - start < timeoutMs) {
+        if (chromeProc.exitCode !== null) {
+            throw new Error(`Chromium exited early with code ${chromeProc.exitCode}: ${getStderr()}`);
+        }
         try {
             const data = await new Promise((resolve, reject) => {
-                http.get(`http://127.0.0.1:${port}/json/list`, (res) => {
+                const req = http.get(`http://127.0.0.1:${port}/json/list`, (res) => {
                     let s = '';
                     res.on('data', (d) => (s += d));
-                    res.on('end', () => resolve(JSON.parse(s)));
-                }).on('error', reject);
+                    res.on('end', () => {
+                        try { resolve(JSON.parse(s)); } catch (e) { reject(e); }
+                    });
+                });
+                req.on('error', reject);
+                req.setTimeout(2000, () => req.destroy(new Error('timeout')));
             });
-            const page = data.find((t) => t.type === 'page' && t.webSocketDebuggerUrl);
+            const page = Array.isArray(data) && data.find((t) => t.type === 'page' && t.webSocketDebuggerUrl);
             if (page) return page.webSocketDebuggerUrl;
         } catch {}
-        await new Promise((r) => setTimeout(r, 150));
+        await new Promise((r) => setTimeout(r, 200));
     }
-    throw new Error('Timed out waiting for Chromium CDP endpoint');
+    throw new Error(`Timed out waiting for Chromium CDP endpoint (${timeoutMs}ms): ${getStderr()}`);
+}
+
+async function launchChromeWithCDP(chromeBin, maxAttempts = 2) {
+    let lastErr;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        const cdpPort = await getFreePort();
+        const userDataDir = fs.mkdtempSync('/tmp/pureluker-e2e-');
+        let stderrBuf = '';
+        const chrome = spawn(chromeBin, [
+            '--headless=new',
+            '--no-sandbox',
+            '--disable-gpu',
+            '--disable-dev-shm-usage',
+            '--no-first-run',
+            '--no-default-browser-check',
+            '--disable-background-networking',
+            '--disable-extensions',
+            '--disable-sync',
+            '--metrics-recording-only',
+            '--ignore-certificate-errors',
+            '--remote-debugging-address=127.0.0.1',
+            `--remote-debugging-port=${cdpPort}`,
+            `--user-data-dir=${userDataDir}`,
+            '--window-size=1440,900',
+            'about:blank',
+        ], { stdio: ['ignore', 'ignore', 'pipe'] });
+        chrome.stderr?.on('data', (chunk) => {
+            stderrBuf = (stderrBuf + chunk.toString('utf8')).slice(-2000);
+        });
+        try {
+            const wsUrl = await waitForCDP(cdpPort, chrome, () => stderrBuf.trim());
+            return { chrome, userDataDir, wsUrl };
+        } catch (err) {
+            lastErr = err;
+            try { chrome.kill('SIGKILL'); } catch {}
+            await new Promise((r) => setTimeout(r, 300));
+            try { fs.rmSync(userDataDir, { recursive: true, force: true }); } catch {}
+            if (attempt < maxAttempts) {
+                console.warn(`[e2e] Chromium CDP attempt ${attempt} failed, retrying... (${err.message})`);
+            }
+        }
+    }
+    throw lastErr;
 }
 
 function resolveLocalFile(urlStr) {
@@ -209,22 +259,9 @@ async function main() {
         throw new Error('dist/web/index.html not found. Run npm run build first.');
     }
 
-    const cdpPort = await getFreePort();
     const chromeBin = findChrome();
-    const userDataDir = fs.mkdtempSync('/tmp/pureluker-e2e-');
     const targetUrl = `${ORIGIN}${MOUNT_PREFIX}/`;
-
-    const chrome = spawn(chromeBin, [
-        '--headless=new',
-        '--no-sandbox',
-        '--disable-gpu',
-        '--disable-dev-shm-usage',
-        '--ignore-certificate-errors',
-        `--remote-debugging-port=${cdpPort}`,
-        `--user-data-dir=${userDataDir}`,
-        '--window-size=1440,900',
-        'about:blank',
-    ], { stdio: 'ignore' });
+    const { chrome, userDataDir, wsUrl } = await launchChromeWithCDP(chromeBin);
 
     const httpErrors = [];
     const exceptions = [];
@@ -232,7 +269,6 @@ async function main() {
     let ws;
 
     try {
-        const wsUrl = await waitForCDP(cdpPort);
         ws = new SimpleWS(wsUrl);
         await ws.ready;
 
