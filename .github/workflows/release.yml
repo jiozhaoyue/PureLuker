@@ -99,6 +99,8 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - uses: docker/build-push-action@v6
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: 'false'
         with:
           context: .
           platforms: linux/amd64,linux/arm64
@@ -215,7 +217,16 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          path: artifacts
+          name: release-web-zip
+          path: release-assets
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: desktop-*
+          path: artifacts-desktop
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-apk
+          path: release-assets
       - name: Create or update GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -227,7 +238,7 @@ jobs:
           CHANNEL: ${{ needs.prepare.outputs.channel }}
         run: |
           mkdir -p release-assets
-          find artifacts -type f ! -path 'artifacts/web-dist/*' -exec cp {} release-assets/ \;
+          find artifacts-desktop -type f -exec cp {} release-assets/ \;
           ls -la release-assets
           NOTES=$(cat <<EOF
           ## PureLuker ${TAG}
