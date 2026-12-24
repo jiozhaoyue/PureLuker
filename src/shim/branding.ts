@@ -1,14 +1,29 @@
-const BRAND_TITLE = 'PureLuker';
+declare const __PURELUKER_TARGET_BRAND__: string | undefined;
+declare const __PURELUKER_UPSTREAM_BRAND__: string | undefined;
+
+const BRAND_TITLE =
+  (typeof __PURELUKER_TARGET_BRAND__ !== 'undefined' && __PURELUKER_TARGET_BRAND__) || 'PureLuker';
+const UPSTREAM_BRAND =
+  (typeof __PURELUKER_UPSTREAM_BRAND__ !== 'undefined' && __PURELUKER_UPSTREAM_BRAND__) || 'Luker';
 
 const PROTECTED_URL_OR_TOKEN_RE = /(https?:\/\/[^\s"'<>]+|git@[^\s"'<>]+|\bgithub\.com\/[^\s"'<>]+)/gi;
-const BRAND_WORD_RE = /\bLuker\b/g;
+
+function escapeRe(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
 
 /**
- * Replace standalone display references to "Luker" with "PureLuker" while
- * preserving URLs, repository links, and already-branded "PureLuker" tokens.
+ * Replace standalone display references to the upstream brand (e.g. "Luker" or "SillyTavern")
+ * with the target brand (e.g. "PureLuker" or "PureTavern") while preserving URLs and identifiers.
  */
-export function replaceBrandInText(input: string): string {
-  if (!input || !input.includes('Luker')) return input;
+export function replaceBrandInText(
+  input: string,
+  upstreamBrand = UPSTREAM_BRAND,
+  targetBrand = BRAND_TITLE,
+): string {
+  if (!input || !upstreamBrand || upstreamBrand === targetBrand || !input.includes(upstreamBrand)) {
+    return input;
+  }
 
   const placeholders: string[] = [];
   const masked = input.replace(PROTECTED_URL_OR_TOKEN_RE, (match) => {
@@ -16,10 +31,12 @@ export function replaceBrandInText(input: string): string {
     return `\u0000__PL_URL_${id}__\u0000`;
   });
 
+  const selfRe = new RegExp(`\\b${escapeRe(targetBrand)}\\b`, 'g');
+  const brandRe = new RegExp(`\\b${escapeRe(upstreamBrand)}\\b`, 'g');
   const replaced = masked
-    .replace(/\bPureLuker\b/g, '\u0000__PL_SELF__\u0000')
-    .replace(BRAND_WORD_RE, BRAND_TITLE)
-    .replace(/\u0000__PL_SELF__\u0000/g, BRAND_TITLE);
+    .replace(selfRe, '\u0000__PL_SELF__\u0000')
+    .replace(brandRe, targetBrand)
+    .replace(/\u0000__PL_SELF__\u0000/g, targetBrand);
 
   return replaced.replace(/\u0000__PL_URL_(\d+)__\u0000/g, (_m, idx) => placeholders[Number(idx)] ?? '');
 }
@@ -28,17 +45,21 @@ export function replaceBrandInText(input: string): string {
  * Recursively replace brand mentions inside i18n locale JSON values
  * without mutating object keys or code identifiers.
  */
-export function replaceBrandInLocaleObject<T>(value: T): T {
+export function replaceBrandInLocaleObject<T>(
+  value: T,
+  upstreamBrand = UPSTREAM_BRAND,
+  targetBrand = BRAND_TITLE,
+): T {
   if (typeof value === 'string') {
-    return replaceBrandInText(value) as T;
+    return replaceBrandInText(value, upstreamBrand, targetBrand) as T;
   }
   if (Array.isArray(value)) {
-    return value.map((item) => replaceBrandInLocaleObject(item)) as T;
+    return value.map((item) => replaceBrandInLocaleObject(item, upstreamBrand, targetBrand)) as T;
   }
   if (value && typeof value === 'object') {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      out[k] = replaceBrandInLocaleObject(v);
+      out[k] = replaceBrandInLocaleObject(v, upstreamBrand, targetBrand);
     }
     return out as T;
   }
@@ -51,7 +72,7 @@ function rebrandTextNode(node: Text): void {
   const parentTag = node.parentElement?.tagName;
   if (parentTag && SKIP_TAGS.has(parentTag)) return;
   const val = node.nodeValue;
-  if (!val || !val.includes('Luker')) return;
+  if (!val || !val.includes(UPSTREAM_BRAND)) return;
   const next = replaceBrandInText(val);
   if (next !== val) node.nodeValue = next;
 }
@@ -67,7 +88,7 @@ function rebrandElementSubtree(root: Node): void {
 
   for (const attr of ['title', 'placeholder', 'aria-label']) {
     const raw = el.getAttribute(attr);
-    if (raw && raw.includes('Luker')) {
+    if (raw && raw.includes(UPSTREAM_BRAND)) {
       const next = replaceBrandInText(raw);
       if (next !== raw) el.setAttribute(attr, next);
     }

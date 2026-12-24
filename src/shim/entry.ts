@@ -5,27 +5,52 @@ import { RemoteBackendClient } from './remote-backend-client.js';
 import { NativeBackendClient } from './native-backend-client.js';
 import { installTransportUi } from './transport-ui.js';
 import { installDynamicBranding } from './branding.js';
+import {
+  createHostController,
+  resolveAssetBaseUrl,
+  resolveHostMode,
+  resolveJustBashUrl,
+} from './host-mode.js';
 
-const nativeFetch = globalThis.fetch.bind(globalThis);
-const transportState = new GenerationTransportState({ restorePersisted: true });
-const remoteClient = new RemoteBackendClient(nativeFetch, transportState);
-const nativeClient = new NativeBackendClient(nativeFetch, transportState);
-const generationClient = new GenerationClient({
-  directFetch: nativeFetch,
-  transportState,
-  remoteClient,
+declare const __PURELUKER_TARGET_ID__: string | undefined;
+declare const __PURELUKER_TARGET_DB_NAME__: string | undefined;
+
+const g = globalThis as Record<string, unknown>;
+const currentScriptSrc =
+  typeof document !== 'undefined' ? (document.currentScript as HTMLScriptElement | null)?.src : null;
+const ASSET_BASE_URL = resolveAssetBaseUrl(currentScriptSrc, globalThis.location?.href || '');
+const JUST_BASH_URL = resolveJustBashUrl(
+  typeof g.__PURELUKER_JUST_BASH_URL__ === 'string' ? g.__PURELUKER_JUST_BASH_URL__ : null,
+  ASSET_BASE_URL,
+);
+const TARGET_ID = (typeof __PURELUKER_TARGET_ID__ !== 'undefined' && __PURELUKER_TARGET_ID__) || 'luker';
+const TARGET_DB_NAME =
+  (typeof g.__PURELUKER_DB_NAME__ === 'string' && g.__PURELUKER_DB_NAME__) ||
+  (typeof __PURELUKER_TARGET_DB_NAME__ !== 'undefined' && __PURELUKER_TARGET_DB_NAME__) ||
+  'pureluker_v1';
+
+g.__PURELUKER_TARGET_ID__ = TARGET_ID;
+g.__PURELUKER_DB_NAME__ = TARGET_DB_NAME;
+g.__PURELUKER_ASSET_BASE__ = ASSET_BASE_URL;
+g.__PURELUKER_JUST_BASH_URL__ = JUST_BASH_URL;
+
+const storageLike = typeof localStorage !== 'undefined' ? localStorage : null;
+const HOST_MODE = resolveHostMode(globalThis.location?.search || '', storageLike, 'pure');
+const hostController = createHostController({
+  mode: HOST_MODE,
+  assetBase: ASSET_BASE_URL,
+  justBashUrl: JUST_BASH_URL,
+  storage: storageLike,
+  reload: () => globalThis.location?.reload(),
+  getHref: () => globalThis.location?.href || '',
+  replaceUrl: (nextUrl) => globalThis.history?.replaceState?.(null, '', nextUrl),
 });
-const app = createVirtualApp({
-  generation: generationClient,
-  transportState,
-});
+g.__PURELUKER_HOST__ = hostController;
 
 function detectBasePath(): string {
   try {
-    const script =
-      typeof document !== 'undefined' ? (document.currentScript as HTMLScriptElement | null) : null;
-    if (script?.src) {
-      const u = new URL(script.src);
+    if (currentScriptSrc) {
+      const u = new URL(currentScriptSrc);
       return u.pathname.replace(/[^/]*$/, '');
     }
     if (globalThis.location?.pathname) {
@@ -39,6 +64,23 @@ function detectBasePath(): string {
 }
 
 const BASE_PATH = detectBasePath();
+g.__PURELUKER_BASE_PATH__ = BASE_PATH;
+
+// In parasitic host mode, leave fetch / XHR / WebSocket completely untouched for 100% native behavior.
+if (HOST_MODE !== 'host') {
+  const nativeFetch = globalThis.fetch.bind(globalThis);
+  const transportState = new GenerationTransportState({ restorePersisted: true });
+  const remoteClient = new RemoteBackendClient(nativeFetch, transportState);
+  const nativeClient = new NativeBackendClient(nativeFetch, transportState);
+  const generationClient = new GenerationClient({
+    directFetch: nativeFetch,
+    transportState,
+    remoteClient,
+  });
+  const app = createVirtualApp({
+    generation: generationClient,
+    transportState,
+  });
 
 const STATIC_ROOT_RE =
   /^\/(?:scripts|lib|css|img|webfonts|locales|presets|sounds|assets|data|default-user|docs)\/|^\/(?:lib\.core\.bundle\.js|lib\.optional\.bundle\.js|codemirror\.bundle\.js|script\.js|lib\.js|init\.js|style\.css)$/;
@@ -83,16 +125,20 @@ async function dispatchApiRequest(apiPath: string, search: string, req: Request)
   return app.fetch(req);
 }
 
-(globalThis as Record<string, unknown>).__PURELUKER_APP__ = app;
-(globalThis as Record<string, unknown>).__PURELUKER_BASE_PATH__ = BASE_PATH;
-(globalThis as Record<string, unknown>).__PURELUKER_TRANSPORT__ = {
+g.__PURELUKER_APP__ = app;
+g.__PURELUKER_TRANSPORT__ = {
   state: transportState,
   remote: remoteClient,
   native: nativeClient,
 };
-(globalThis as Record<string, unknown>).__PURELUKER_SHIM__ = {
+g.__PURELUKER_SHIM__ = {
   version: '0.0.1',
+  targetId: TARGET_ID,
+  dbName: TARGET_DB_NAME,
   basePath: BASE_PATH,
+  assetBase: ASSET_BASE_URL,
+  justBashUrl: JUST_BASH_URL,
+  host: hostController,
   app,
   transportState,
   remoteClient,
@@ -293,4 +339,5 @@ if (typeof document !== 'undefined') {
   } else {
     bootUi();
   }
+}
 }

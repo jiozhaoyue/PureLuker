@@ -6,11 +6,12 @@ import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const ROOT = path.resolve(__dirname, '..');
-const DIST_WEB = path.join(ROOT, 'dist', 'web');
+import { loadTarget } from './targets.mjs';
+
+const target = loadTarget();
+const DIST_WEB = target.outDirAbs;
 const ORIGIN = 'https://jiozhaoyue.github.io';
-const MOUNT_PREFIX = '/PureLuker';
+const MOUNT_PREFIX = target.mountPrefix || '/PureLuker';
 
 const MIME = {
     '.html': 'text/html; charset=utf-8',

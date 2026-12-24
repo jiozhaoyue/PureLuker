@@ -1,0 +1,17 @@
+{
+  "id": "luker",
+  "repository": "funnycups/Luker",
+  "branch": "release",
+  "brandName": "PureLuker",
+  "upstreamBrand": "Luker",
+  "dbName": "pureluker_v1",
+  "upstreamDir": ".upstream",
+  "outDir": "dist/web",
+  "lockFile": "upstream.lock.json",
+  "manifestFile": "shim/route-manifest.json",
+  "mountPrefix": "/PureLuker",
+  "shimFilename": "pureluker-shim.js",
+  "emitUniversalShim": true,
+  "includeDocs": true,
+  "includeIcons": true
+}

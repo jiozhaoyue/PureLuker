@@ -1,4 +1,4 @@
-name: Sync Upstream Luker
+name: Sync Upstreams (Luker & SillyTavern)
 
 on:
   schedule:
@@ -11,6 +11,11 @@ permissions:
 jobs:
   sync:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        target: [luker, sillytavern]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -20,40 +25,65 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Check upstream release branch
+      - name: Check upstream release branch (${{ matrix.target }})
         id: check
         run: |
-          LATEST=$(git ls-remote https://github.com/funnycups/Luker.git refs/heads/release | awk '{print $1}')
-          CURRENT=$(node -p "require('./upstream.lock.json').commit")
+          REPO=$(node -e "import('./scripts/targets.mjs').then(m => console.log(m.loadTarget('${{ matrix.target }}').repository))")
+          BRANCH=$(node -e "import('./scripts/targets.mjs').then(m => console.log(m.loadTarget('${{ matrix.target }}').branch))")
+          LOCK=$(node -e "import('./scripts/targets.mjs').then(m => console.log(m.loadTarget('${{ matrix.target }}').lockFile))")
+          LATEST=$(git ls-remote "https://github.com/${REPO}.git" "refs/heads/${BRANCH}" | awk '{print $1}')
+          CURRENT=""
+          if [ -f "$LOCK" ]; then CURRENT=$(node -p "require('./$LOCK').commit || ''"); fi
+          echo "repo=$REPO" >> "$GITHUB_OUTPUT"
+          echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
+          echo "lock=$LOCK" >> "$GITHUB_OUTPUT"
           echo "latest=$LATEST" >> "$GITHUB_OUTPUT"
           echo "changed=$([ "$LATEST" != "$CURRENT" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-      - name: Update upstream lock, refresh contracts & verify
+      - name: Update lock, refresh contracts & verify (${{ matrix.target }})
         if: steps.check.outputs.changed == 'true'
         env:
           LATEST: ${{ steps.check.outputs.latest }}
+          LOCK: ${{ steps.check.outputs.lock }}
+          REPO: ${{ steps.check.outputs.repo }}
+          BRANCH: ${{ steps.check.outputs.branch }}
         run: |
           node -e "
             const fs = require('fs');
-            const lock = JSON.parse(fs.readFileSync('upstream.lock.json', 'utf8'));
-            lock.commit = process.env.LATEST;
-            lock.verifiedAt = new Date().toISOString();
-            fs.writeFileSync('upstream.lock.json', JSON.stringify(lock, null, 2) + '\n');
+            const path = require('path');
+            const lockPath = process.env.LOCK;
+            fs.mkdirSync(path.dirname(lockPath), { recursive: true });
+            const prev = fs.existsSync(lockPath) ? JSON.parse(fs.readFileSync(lockPath, 'utf8')) : { repository: process.env.REPO, branch: process.env.BRANCH };
+            prev.repository = process.env.REPO;
+            prev.branch = process.env.BRANCH;
+            prev.commit = process.env.LATEST;
+            prev.verifiedAt = new Date().toISOString();
+            fs.writeFileSync(lockPath, JSON.stringify(prev, null, 2) + '\n');
           "
-          npm run fetch-upstream
-          (cd .upstream && npm ci --omit=dev --ignore-scripts)
-          node scripts/scan-contracts.mjs --update
-          npm run verify
-      - name: Commit and push verified upstream sync
+          node scripts/fetch-upstream.mjs --target=${{ matrix.target }}
+          UPSTREAM_DIR=$(node -e "import('./scripts/targets.mjs').then(m => console.log(m.loadTarget('${{ matrix.target }}').upstreamDirAbs))")
+          if [ -f "$UPSTREAM_DIR/package-lock.json" ]; then
+            (cd "$UPSTREAM_DIR" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
+          fi
+          node scripts/scan-contracts.mjs --target=${{ matrix.target }} --update
+          node scripts/build.mjs --target=${{ matrix.target }}
+          if [ "${{ matrix.target }}" = "luker" ]; then npm test; fi
+          node scripts/e2e-verify.mjs --target=${{ matrix.target }}
+      - name: Commit and push verified upstream sync (${{ matrix.target }})
         if: steps.check.outputs.changed == 'true'
         env:
           LATEST: ${{ steps.check.outputs.latest }}
+          LOCK: ${{ steps.check.outputs.lock }}
+          REPO: ${{ steps.check.outputs.repo }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add upstream.lock.json shim/route-manifest.json docs-site/index.html
+          MANIFEST=$(node -e "import('./scripts/targets.mjs').then(m => console.log(m.loadTarget('${{ matrix.target }}').manifestFile))")
+          git add "$LOCK" "$MANIFEST"
+          if [ "${{ matrix.target }}" = "luker" ]; then git add docs-site/index.html; fi
           if git diff --cached --quiet; then
             echo "No changes to commit."
             exit 0
           fi
-          git commit -m "chore(upstream): sync funnycups/Luker to ${LATEST:0:8}"
+          git pull --rebase origin main
+          git commit -m "chore(upstream): sync ${REPO} to ${LATEST:0:8}"
           git push origin main

@@ -25,11 +25,25 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run fetch-upstream
+      - name: Fetch Luker & SillyTavern upstreams
+        run: |
+          node scripts/fetch-upstream.mjs --target=luker
+          node scripts/fetch-upstream.mjs --target=sillytavern
       - name: Install upstream JS dependencies (no native builds)
-        working-directory: .upstream
-        run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
-      - run: npm run verify
+        run: |
+          (cd .upstream && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
+          if [ -f .upstream-sillytavern/package-lock.json ]; then
+            (cd .upstream-sillytavern && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
+          fi
+      - name: Verify Luker (typecheck, contracts, build, unit, E2E)
+        run: npm run verify
+      - name: Verify & build SillyTavern under /st/
+        run: |
+          node scripts/scan-contracts.mjs --target=sillytavern --update
+          node scripts/build.mjs --target=sillytavern
+          node scripts/e2e-verify.mjs --target=sillytavern
+          mkdir -p dist/web/st
+          cp -r dist/sillytavern/* dist/web/st/
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

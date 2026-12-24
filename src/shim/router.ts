@@ -2,6 +2,7 @@ import { Hono, type Context } from 'hono';
 import { createStore, type StorageAdapter, type StoreName } from './store.js';
 import { GenerationClient, type ChatCompletionPayload } from './generation-client.js';
 import { applyJsonPatch } from './json-patch.js';
+import { resolveJustBashUrl } from './host-mode.js';
 import {
   PURELUKER_CAPABILITIES,
   READ_ONLY_EMPTY_ROUTES,
@@ -275,23 +276,35 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
     return c.json(fieldPath ? (saved[fieldPath] ?? null) : null);
   });
   app.all('/api/settings/get', async (c) => {
-    const [settings, themes, worldNames, presets] = await Promise.all([
+    const [settings, themes, worldNames, presets, quickReplies] = await Promise.all([
       store.get<Record<string, unknown>>('kv', 'settings'),
       store.list('themes'),
       store.keys('worldinfo'),
-      store.keys('presets'),
+      store.list('presets'),
+      store.list('quick_replies'),
     ]);
     return c.json({
       settings: JSON.stringify(settings ?? {}),
       themes: themes.map((e) => e.value),
+      movingUIPresets: [],
+      quickReplyPresets: quickReplies.map((e) => e.value),
       world_names: worldNames,
-      openai_settings: presets,
+      openai_settings: presets.map((e) => (typeof e.value === 'string' ? e.value : JSON.stringify(e.value))),
+      openai_setting_names: presets.map((e) => e.key),
       novelai_settings: [],
+      novelai_setting_names: [],
       koboldai_settings: [],
+      koboldai_setting_names: [],
       textgenerationwebui_presets: [],
+      textgenerationwebui_preset_names: [],
       instruct: [],
       context: [],
       sysprompt: [],
+      reasoning: [],
+      enable_extensions: false,
+      enable_extensions_auto_update: false,
+      enable_accounts: false,
+      request_compression: { enabled: false, minPayloadSize: 0 },
     });
   });
   app.post('/api/settings/save', async (c) => {
@@ -854,8 +867,12 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
 
   // Workbench AI Turns & Virtual Filesystem (IndexedDB-backed + lazy just-bash/browser)
   const loadJustBash = async () => {
-    const base = String((globalThis as Record<string, unknown>).__PURELUKER_BASE_PATH__ || './');
-    const url = `${base.endsWith('/') ? base : `${base}/`}just-bash.browser.js`;
+    const g = globalThis as Record<string, unknown>;
+    const url = resolveJustBashUrl(
+      typeof g.__PURELUKER_JUST_BASH_URL__ === 'string' ? g.__PURELUKER_JUST_BASH_URL__ : null,
+      typeof g.__PURELUKER_ASSET_BASE__ === 'string' ? g.__PURELUKER_ASSET_BASE__ : null,
+      typeof g.__PURELUKER_BASE_PATH__ === 'string' ? g.__PURELUKER_BASE_PATH__ : './',
+    );
     return (await import(/* @vite-ignore */ url)) as {
       Bash: new (opts?: { fs?: unknown; cwd?: string }) => {
         exec: (cmd: string) => Promise<{ stdout: string; stderr: string; exitCode: number }>;
@@ -908,16 +925,20 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
         runtime: 'just-bash-browser',
       });
     } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Browser virtual bash execution failed.';
+      const isMissingChunk = /Failed to fetch dynamically imported module|Cannot find module|ERR_MODULE_NOT_FOUND|404/i.test(msg);
       return c.json(
         {
           ok: false,
           stdout: '',
-          stderr: err instanceof Error ? err.message : 'Browser virtual bash execution failed.',
+          stderr: isMissingChunk
+            ? `Optional just-bash.browser.js chunk is not hosted next to the shim (${msg}). Co-host just-bash.browser.js or set globalThis.__PURELUKER_JUST_BASH_URL__, or switch to host/native mode.`
+            : msg,
           exitCode: 1,
           cwd,
           runtime: 'just-bash-browser',
         },
-        500,
+        isMissingChunk ? 501 : 500,
       );
     }
   });

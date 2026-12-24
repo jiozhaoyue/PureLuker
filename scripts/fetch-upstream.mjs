@@ -1,34 +1,34 @@
-import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { loadTarget } from './targets.mjs';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const lock = JSON.parse(fs.readFileSync(path.join(ROOT, 'upstream.lock.json'), 'utf8'));
-const targetDir = process.env.PURELUKER_UPSTREAM_DIR || path.join(ROOT, '.upstream');
+const target = loadTarget();
+const targetDir = target.upstreamDirAbs;
 const overrideRef = (process.env.PURELUKER_UPSTREAM_REF || '').trim();
-const desiredRef = overrideRef || lock.commit;
+const desiredRef = overrideRef || target.lock?.commit || target.branch || 'release';
 
 if (fs.existsSync(path.join(targetDir, 'public', 'index.html')) && !overrideRef) {
-  console.log(`[fetch-upstream] Using existing upstream at ${targetDir}`);
+  console.log(`[fetch-upstream:${target.id}] Using existing upstream at ${targetDir}`);
   process.exit(0);
 }
 
-const repoUrl = `https://github.com/${lock.repository}.git`;
+const repoUrl = `https://github.com/${target.repository}.git`;
 if (overrideRef && fs.existsSync(path.join(targetDir, '.git'))) {
-  console.log(`[fetch-upstream] Updating upstream to ref "${overrideRef}"...`);
+  console.log(`[fetch-upstream:${target.id}] Updating upstream to ref "${overrideRef}"...`);
   execFileSync('git', ['-C', targetDir, 'fetch', '--depth', '1', 'origin', overrideRef], { stdio: 'inherit' });
   execFileSync('git', ['-C', targetDir, 'checkout', 'FETCH_HEAD'], { stdio: 'inherit' });
-  console.log(`[fetch-upstream] Updated at ${targetDir}`);
+  console.log(`[fetch-upstream:${target.id}] Updated at ${targetDir}`);
   process.exit(0);
 }
 
 fs.mkdirSync(targetDir, { recursive: true });
-console.log(`[fetch-upstream] Cloning ${repoUrl} (${overrideRef || `${lock.branch} @ ${lock.commit.slice(0, 8)}`})...`);
+const refLabel = overrideRef || (target.lock?.commit ? `${target.branch} @ ${target.lock.commit.slice(0, 8)}` : target.branch);
+console.log(`[fetch-upstream:${target.id}] Cloning ${repoUrl} (${refLabel})...`);
 
 execFileSync('git', ['init', targetDir], { stdio: 'inherit' });
 execFileSync('git', ['-C', targetDir, 'remote', 'add', 'origin', repoUrl], { stdio: 'inherit' });
 execFileSync('git', ['-C', targetDir, 'fetch', '--depth', '1', 'origin', desiredRef], { stdio: 'inherit' });
 execFileSync('git', ['-C', targetDir, 'checkout', 'FETCH_HEAD'], { stdio: 'inherit' });
 
-console.log(`[fetch-upstream] Ready at ${targetDir}`);
+console.log(`[fetch-upstream:${target.id}] Ready at ${targetDir}`);

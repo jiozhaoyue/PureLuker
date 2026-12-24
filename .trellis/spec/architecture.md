@@ -1,0 +1,41 @@
+# PureLuker 架构与中心主旨（Spec）
+
+> **定位**：面向 `funnycups/Luker` 与 `SillyTavern/SillyTavern` 的**纯胶水、少代码、CI 自动同步、无后端 Web/PWA 运行时与寄生切换层**。
+
+## 一、四大中心主旨（不可妥协）
+
+1. **少代码、纯胶水与 CI 驱动**
+   - 仓内**零上游源码**、**零构建产物（`dist/`）**、**零魔改分叉**。
+   - 只维护一份通用的 `src/shim/`（Hono 虚拟路由 + `IndexedDB` + `fetch`/`XHR`/`WebSocket` 拦截器 + 传输状态机 + 寄生切换层）。
+   - 多上游版本锁定、构建、契约对账、真 Chromium E2E、发布与 Pages/Docker 部署全部由声明式 `targets/*.json` + GitHub Actions 矩阵自动完成。
+
+2. **全兼容与零私有协议**
+   - 不自造私有桥接全局变量或专有 RPC 协议；对外仅保留原生标准接口：
+     - `frontend`：浏览器 `IndexedDB` + 标准 OpenAI-compatible `/v1/chat/completions` CORS 直连
+     - `remote`：兼容 `pure-tavern-generation-proxy` / `pure-luker-generation-proxy` v1（`GET /v1/health`, `POST /v1/proxy`）
+     - `native`：直连外部运行中的 Luker / SillyTavern 后端
+     - `host`（寄生旁路）：同源寄生在运行中的 Luker / SillyTavern 时，零拦截原样放行 `fetch`/`XHR`/`WebSocket`
+   - 兼容上游多端（`Luker`、`SillyTavern`）时通过 `targets/*.json` 参数化品牌词、数据库名、上游仓库与清单路径，**不拆第二套源码**。
+
+3. **贴近 Web 技术栈与浏览器的物理极限**
+   - **能纯前端化的尽量纯前端化**：角色卡/聊天/群聊/世界书/预设/主题/快速回复/设置/密钥/头像/资源、状态表、本地余弦向量库、VFS 以及懒加载上游同款纯 JS 沙盒引擎 `just-bash/browser`。
+   - **诚实标注真实浏览器物理边界**：服务端 `git` 扩展、Node.js 插件、多租户磁盘认证与定时备份、跨设备 WebSocket 监听、无 CORS 网页抓取代理、以及 WebView（Tauri/APK）安装 Chrome 扩展（如 ASB）等明确归为 `backend_required (501)` 或指向 `native` / `host` 模式，**不写假绿占位欺骗用户**。
+
+4. **寄生切换与存储物理隔离**
+   - 单文件 `pureluker-shim.js` / `pure-shim.js` 可通过反代 `sub_filter`、`public/` 单行 `<script>` 或油猴 `@run-at document-start` 注入同源 Luker / SillyTavern。
+   - **切换契约**：`localStorage` 标志位（`pureluker.host_mode = 'pure' | 'host'`）+ `location.reload()`，并提供 URL 逃生门 `?pureluker=host|pure`。
+   - **可选块自动解析**：`just-bash.browser.js` 的 URL 自动从 `document.currentScript.src` 的目录 URL 推导（亦可用 `globalThis.__PURELUKER_JUST_BASH_URL__` 覆盖）；缺失时优雅返回 HTTP `501` 说明，不抛晦涩模块加载异常。
+   - **存储边界**：`pure` 模式使用浏览器 `IndexedDB`（按目标隔离为 `pureluker_v1` / `puretavern_v1`），`host` 模式使用宿主后端磁盘 `data/`，默认物理隔离互不污染；跨端迁移与备份优先对齐既有 `ST-pack-transfer` 数据包格式，不在本仓重复实现重型转换工作台。
+
+## 二、多目标矩阵契约
+
+| 目标 ID | 上游仓库 | 分支 | 品牌替换 | IndexedDB 库名 | 构建输出 | 契约清单 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `luker` | `funnycups/Luker` | `release` | `Luker` → `PureLuker` | `pureluker_v1` | `dist/web/` | `shim/route-manifest.json` |
+| `sillytavern` | `SillyTavern/SillyTavern` | `release` | `SillyTavern` → `PureTavern` | `puretavern_v1` | `dist/sillytavern/` | `shim/route-manifest.sillytavern.json` |
+
+## 三、待与用户拍板项（设计预留，未定案前不写死重逻辑）
+
+- **`pure` ↔ `host` 数据自动化互转入口**：最小只暴露 `exportSnapshot`/`importSnapshot` 底座，还是直接在 `PureLuker` 寄生界面增加对接 `ST-pack-transfer` 标准 ZIP 格式的一键拉取/回灌按钮（按 Luker 整包端点 / ST 分项端点分级）。
+- **ST 自动化产物的发布位置**：GitHub Pages 子路径 `/st/` 是否固定长期保留，Docker 是否另发 `:st` / `:st-dev` 标签或独立镜像名。
+- **是否同时保留 `upstream.lock.json` 与 `targets/*.json`**：当前过渡阶段 `luker` 锁定文件沿用 `upstream.lock.json` 以零破坏兼容既有脚本与工作流，`sillytavern` 使用独立锁 `targets/sillytavern.lock.json`。

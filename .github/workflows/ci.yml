@@ -9,6 +9,12 @@ on:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [luker, sillytavern]
+    env:
+      PURELUKER_TARGET: ${{ matrix.target }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -16,8 +22,25 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run fetch-upstream
+      - run: node scripts/fetch-upstream.mjs --target=${{ matrix.target }}
       - name: Install upstream JS dependencies (no native builds)
-        working-directory: .upstream
-        run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
-      - run: npm run verify
+        run: |
+          UPSTREAM_DIR=$(node -e "import('./scripts/targets.mjs').then(m => console.log(m.loadTarget('${{ matrix.target }}').upstreamDirAbs))")
+          if [ -f "$UPSTREAM_DIR/package-lock.json" ]; then
+            (cd "$UPSTREAM_DIR" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
+          fi
+      - name: Typecheck & contract check (${{ matrix.target }})
+        run: |
+          npm run typecheck
+          if [ "${{ matrix.target }}" = "luker" ]; then
+            node scripts/scan-contracts.mjs --target=luker
+          else
+            node scripts/scan-contracts.mjs --target=${{ matrix.target }} --update
+          fi
+      - name: Build (${{ matrix.target }})
+        run: node scripts/build.mjs --target=${{ matrix.target }}
+      - name: Unit tests (luker primary)
+        if: matrix.target == 'luker'
+        run: npm test
+      - name: Chromium subpath E2E (${{ matrix.target }})
+        run: node scripts/e2e-verify.mjs --target=${{ matrix.target }}

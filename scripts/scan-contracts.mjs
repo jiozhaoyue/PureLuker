@@ -3,11 +3,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import * as esbuild from 'esbuild';
+import { loadTarget, ROOT } from './targets.mjs';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const upstreamDir = process.env.PURELUKER_UPSTREAM_DIR || path.join(ROOT, '.upstream');
+const target = loadTarget();
+const upstreamDir = target.upstreamDirAbs;
 const publicDir = path.join(upstreamDir, 'public');
-const manifestPath = path.join(ROOT, 'shim', 'route-manifest.json');
+const manifestPath = target.manifestAbs;
 const updateMode = process.argv.includes('--update');
 
 function walkFiles(dir, out = []) {

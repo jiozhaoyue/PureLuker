@@ -146,9 +146,13 @@ export class IndexedDBStore implements StorageAdapter {
   }
 }
 
-export function createStore(): StorageAdapter {
+export function createStore(dbName?: string): StorageAdapter {
   if (typeof indexedDB !== 'undefined') {
-    return new IndexedDBStore();
+    const resolved =
+      dbName ||
+      String((globalThis as Record<string, unknown>).__PURELUKER_DB_NAME__ || '').trim() ||
+      'pureluker_v1';
+    return new IndexedDBStore(resolved);
   }
   return new MemoryStore();
 }

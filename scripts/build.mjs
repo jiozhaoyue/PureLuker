@@ -5,30 +5,35 @@ import os from 'node:os';
 import { execFileSync } from 'node:child_process';
 import * as esbuild from 'esbuild';
 import { generateDocsSite } from './generate-docs.mjs';
+import { loadTarget, ROOT } from './targets.mjs';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const upstreamDir = process.env.PURELUKER_UPSTREAM_DIR || path.join(ROOT, '.upstream');
+const target = loadTarget();
+const upstreamDir = target.upstreamDirAbs;
 const upstreamPublic = path.join(upstreamDir, 'public');
 const upstreamNodeModules = path.join(upstreamDir, 'node_modules');
 const distDir = path.join(ROOT, 'dist');
-const distWeb = path.join(distDir, 'web');
+const distWeb = target.outDirAbs;
 const iconsDir = path.join(ROOT, 'assets', 'icons');
 const docsSiteDir = path.join(ROOT, 'docs-site');
+const BRAND_NAME = target.brandName || 'PureLuker';
+const UPSTREAM_BRAND = target.upstreamBrand || 'Luker';
+const DB_NAME = target.dbName || 'pureluker_v1';
+const SHIM_FILENAME = target.shimFilename || 'pureluker-shim.js';
 
 if (!fs.existsSync(path.join(upstreamPublic, 'index.html'))) {
-  throw new Error(`Upstream public/ not found at ${upstreamPublic}. Run npm run fetch-upstream first.`);
+  throw new Error(`Upstream public/ not found at ${upstreamPublic}. Run npm run fetch-upstream -- --target=${target.id} first.`);
 }
 
 // 0. Ensure upstream JS dependencies are installed (no native compilation needed)
-if (!fs.existsSync(path.join(upstreamNodeModules, 'lodash'))) {
-  console.log('[build] Installing upstream Luker frontend JS dependencies (--omit=dev --ignore-scripts)...');
+if (fs.existsSync(path.join(upstreamDir, 'package-lock.json')) && !fs.existsSync(path.join(upstreamNodeModules, 'lodash'))) {
+  console.log(`[build:${target.id}] Installing upstream JS dependencies (--omit=dev --ignore-scripts)...`);
   execFileSync('npm', ['ci', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund'], {
     cwd: upstreamDir,
     stdio: 'inherit',
   });
 }
 
-fs.rmSync(distDir, { recursive: true, force: true });
+fs.rmSync(distWeb, { recursive: true, force: true });
 fs.mkdirSync(distWeb, { recursive: true });
 
 // 1. Copy upstream Luker public/ intact into dist/web/
@@ -69,6 +74,29 @@ const vendorBuildResults = await Promise.all(
     return outName;
   }),
 );
+
+// 2b. Bundle SillyTavern's webpack-style public/lib.js when present (no webpack needed)
+const stLibEntry = path.join(upstreamPublic, 'lib.js');
+if (vendorBuildResults.every((r) => r === null) && fs.existsSync(stLibEntry)) {
+  const stLibSrc = fs.readFileSync(stLibEntry, 'utf8');
+  if (/from\s+['"]lodash['"]/.test(stLibSrc)) {
+    await esbuild.build({
+      entryPoints: [stLibEntry],
+      bundle: true,
+      format: 'esm',
+      platform: 'browser',
+      target: 'es2022',
+      minify: true,
+      nodePaths: [upstreamNodeModules],
+      define: {
+        'process.env.NODE_ENV': '"production"',
+        global: 'globalThis',
+      },
+      outfile: path.join(distWeb, 'lib.js'),
+    });
+    vendorBuildResults.push('lib.js');
+  }
+}
 console.log('[build] Bundled upstream vendor modules:', vendorBuildResults.filter(Boolean).join(', '));
 
 // 3. Rewrite root-relative static asset paths in dist/web (.js, .mjs, .css, .html)
@@ -77,9 +105,11 @@ const STATIC_PREFIXES =
 
 const SKIP_REWRITE = new Set([
   'pureluker-shim.js',
+  'pure-shim.js',
   'lib.core.bundle.js',
   'lib.optional.bundle.js',
   'codemirror.bundle.js',
+  'lib.js',
 ]);
 
 function walkFiles(dir, out = []) {
@@ -116,7 +146,7 @@ for (const filePath of walkFiles(distWeb)) {
 
   if (ext === '.js' || ext === '.mjs') {
     next = next.replace(jsImportRe, `$1${relPrefix}$2`);
-    next = next.replace(jsDynamicPathRe, `$1${relPrefix}$2$3`);
+    next = next.replace(jsDynamicPathRe, `$1./$2$3`);
   } else if (ext === '.css') {
     next = next.replace(cssUrlRe, `$1${relPrefix}$2`);
   } else if (ext === '.html') {
@@ -150,19 +180,19 @@ try {
       if (!file.endsWith('.json')) continue;
       const full = path.join(localesDir, file);
       const raw = fs.readFileSync(full, 'utf8');
-      if (!raw.includes('Luker')) continue;
+      if (!raw.includes(UPSTREAM_BRAND)) continue;
       const parsed = JSON.parse(raw);
-      const next = replaceBrandInLocaleObject(parsed);
+      const next = replaceBrandInLocaleObject(parsed, UPSTREAM_BRAND, BRAND_NAME);
       const nextRaw = `${JSON.stringify(next, null, 2)}\n`;
-      const beforeCount = (raw.match(/\bLuker\b/g) || []).length;
-      const afterCount = (nextRaw.match(/\bLuker\b/g) || []).length;
+      const beforeCount = (raw.match(new RegExp(`\\b${UPSTREAM_BRAND}\\b`, 'g')) || []).length;
+      const afterCount = (nextRaw.match(new RegExp(`\\b${UPSTREAM_BRAND}\\b`, 'g')) || []).length;
       if (nextRaw !== raw) {
         fs.writeFileSync(full, nextRaw, 'utf8');
         localeFilesUpdated++;
         totalReplacements += Math.max(0, beforeCount - afterCount);
       }
     }
-    console.log(`[build] Rebranded ${localeFilesUpdated} i18n locale files (${totalReplacements} brand tokens replaced, URLs & keys preserved).`);
+    console.log(`[build:${target.id}] Rebranded ${localeFilesUpdated} i18n locale files (${totalReplacements} brand tokens replaced, URLs & keys preserved).`);
   }
 } finally {
   try {
@@ -170,15 +200,27 @@ try {
   } catch {}
 }
 
-// 5. Bundle PureLuker TypeScript + Hono + idb shim into a single production bundle via esbuild
+// 5. Bundle shared TypeScript + Hono + idb shim into a single production IIFE bundle via esbuild
+const shimOutPath = path.join(distWeb, SHIM_FILENAME);
 await esbuild.build({
   entryPoints: [path.join(ROOT, 'src', 'shim', 'entry.ts')],
   bundle: true,
   format: 'iife',
   target: 'es2022',
   minify: true,
-  outfile: path.join(distWeb, 'pureluker-shim.js'),
+  define: {
+    __PURELUKER_TARGET_ID__: JSON.stringify(target.id),
+    __PURELUKER_TARGET_BRAND__: JSON.stringify(BRAND_NAME),
+    __PURELUKER_UPSTREAM_BRAND__: JSON.stringify(UPSTREAM_BRAND),
+    __PURELUKER_TARGET_DB_NAME__: JSON.stringify(DB_NAME),
+  },
+  outfile: shimOutPath,
 });
+
+if (target.emitUniversalShim) {
+  fs.copyFileSync(shimOutPath, path.join(distWeb, 'pure-shim.js'));
+  console.log('[build] Emitted universal parasitic shim: dist/web/pure-shim.js');
+}
 
 // 5b. Bundle upstream pure-JS virtual Bash engine (just-bash/browser) as a lazy-loaded standalone chunk
 const justBashEntry = path.join(upstreamNodeModules, 'just-bash', 'dist', 'bundle', 'browser.js');
@@ -217,8 +259,7 @@ if (fs.existsSync(justBashEntry)) {
 }
 
 // 6. Dynamic branding replacement helper for HTML
-const BRAND_NAME = 'PureLuker';
-const BRAND_DESC = 'PureLuker — Pure frontend Web/PWA shell with direct CORS APIs, PT/PL v1 remote proxy, native ST/Luker backend mode, and generic Bridge protocol.';
+const BRAND_DESC = `${BRAND_NAME} — Pure frontend Web/PWA shell (${target.repository}) with direct CORS APIs, PT/PL v1 remote proxy, native ST/Luker backend mode, and parasitic host toggle.`;
 
 function applyHtmlBranding(rawHtml, injectShim = false) {
   let out = rawHtml;
@@ -268,38 +309,42 @@ if (fs.existsSync(webManifestPath)) {
   fs.writeFileSync(webManifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
 }
 
-// 8. Copy original Luker B&W vector silhouette icons
-const iconCopies = [
-  ['favicon.ico', 'favicon.ico'],
-  ['favicon.png', 'favicon.png'],
-  ['favicon-dark.png', 'favicon-dark.png'],
-  ['favicon.svg', 'favicon.svg'],
-  ['favicon-dark.svg', 'favicon-dark.svg'],
-  ['logo.png', 'img/logo.png'],
-  ['logo-dark.png', 'img/logo-dark.png'],
-  ['logo-light.png', 'img/logo-light.png'],
-  ['logo.svg', 'img/logo.svg'],
-  ['apple-icon-57x57.png', 'img/apple-icon-57x57.png'],
-  ['apple-icon-72x72.png', 'img/apple-icon-72x72.png'],
-  ['apple-icon-114x114.png', 'img/apple-icon-114x114.png'],
-  ['apple-icon-144x144.png', 'img/apple-icon-144x144.png'],
-  ['apple-icon-192x192.png', 'img/apple-icon-192x192.png'],
-  ['apple-icon-512x512.png', 'img/apple-icon-512x512.png'],
-];
-for (const [src, dst] of iconCopies) {
-  const srcFile = path.join(iconsDir, src);
-  const dstFile = path.join(distWeb, dst);
-  if (fs.existsSync(srcFile)) {
-    fs.mkdirSync(path.dirname(dstFile), { recursive: true });
-    fs.copyFileSync(srcFile, dstFile);
+// 8. Copy original Luker B&W vector silhouette icons (optional per target)
+if (target.includeIcons !== false) {
+  const iconCopies = [
+    ['favicon.ico', 'favicon.ico'],
+    ['favicon.png', 'favicon.png'],
+    ['favicon-dark.png', 'favicon-dark.png'],
+    ['favicon.svg', 'favicon.svg'],
+    ['favicon-dark.svg', 'favicon-dark.svg'],
+    ['logo.png', 'img/logo.png'],
+    ['logo-dark.png', 'img/logo-dark.png'],
+    ['logo-light.png', 'img/logo-light.png'],
+    ['logo.svg', 'img/logo.svg'],
+    ['apple-icon-57x57.png', 'img/apple-icon-57x57.png'],
+    ['apple-icon-72x72.png', 'img/apple-icon-72x72.png'],
+    ['apple-icon-114x114.png', 'img/apple-icon-114x114.png'],
+    ['apple-icon-144x144.png', 'img/apple-icon-144x144.png'],
+    ['apple-icon-192x192.png', 'img/apple-icon-192x192.png'],
+    ['apple-icon-512x512.png', 'img/apple-icon-512x512.png'],
+  ];
+  for (const [src, dst] of iconCopies) {
+    const srcFile = path.join(iconsDir, src);
+    const dstFile = path.join(distWeb, dst);
+    if (fs.existsSync(srcFile)) {
+      fs.mkdirSync(path.dirname(dstFile), { recursive: true });
+      fs.copyFileSync(srcFile, dstFile);
+    }
   }
 }
 
 // 9. Generate single-source-of-truth Docs site and copy into dist/web/docs/
-await generateDocsSite();
-if (fs.existsSync(docsSiteDir)) {
-  fs.cpSync(docsSiteDir, path.join(distWeb, 'docs'), { recursive: true });
-  console.log('[build] Copied generated Luker-style docs site to dist/web/docs/');
+if (target.includeDocs !== false) {
+  await generateDocsSite();
+  if (fs.existsSync(docsSiteDir)) {
+    fs.cpSync(docsSiteDir, path.join(distWeb, 'docs'), { recursive: true });
+    console.log(`[build:${target.id}] Copied generated Luker-style docs site to ${path.relative(ROOT, distWeb)}/docs/`);
+  }
 }
 
 // Ensure Luker's transparent background placeholder exists for static hosting

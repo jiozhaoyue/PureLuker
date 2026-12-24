@@ -1,0 +1,17 @@
+{
+  "id": "sillytavern",
+  "repository": "SillyTavern/SillyTavern",
+  "branch": "release",
+  "brandName": "PureTavern",
+  "upstreamBrand": "SillyTavern",
+  "dbName": "puretavern_v1",
+  "upstreamDir": ".upstream-sillytavern",
+  "outDir": "dist/sillytavern",
+  "lockFile": "targets/sillytavern.lock.json",
+  "manifestFile": "shim/route-manifest.sillytavern.json",
+  "mountPrefix": "/PureLuker/st",
+  "shimFilename": "pureluker-shim.js",
+  "emitUniversalShim": false,
+  "includeDocs": false,
+  "includeIcons": false
+}
