@@ -1,16 +1,15 @@
-/**
- * Isomorphic PureLuker in-page overlay launcher.
- * Compiled into BOTH:
- *   1. Tampermonkey userscript (PureLuker.user.js) -> loads Pages/Serverless/Docker URL
- *   2. MV3 Extension content script (content-launcher.js) -> loads local chrome-extension://.../web/index.html
- */
-export function mountPureLukerOverlay({ getAppUrl, label = 'PureLuker' }) {
+export interface OverlayOptions {
+  getAppUrl: () => string;
+  label?: string;
+}
+
+export function mountPureLukerOverlay({ getAppUrl, label = 'PureLuker' }: OverlayOptions): void {
   if (document.getElementById('pureluker-toggle-btn')) return;
 
-  let overlay = null;
+  let overlay: HTMLDivElement | null = null;
   let visible = false;
 
-  const ensureOverlay = () => {
+  const ensureOverlay = (): HTMLDivElement => {
     if (overlay) return overlay;
     overlay = document.createElement('div');
     overlay.id = 'pureluker-overlay-root';

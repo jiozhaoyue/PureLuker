@@ -1,15 +1,27 @@
 {
   "name": "pureluker",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "Pure frontend, backend-free browser runtime for funnycups/Luker synced via CI without storing upstream source code.",
+  "description": "Pure frontend, backend-free browser runtime for funnycups/Luker built with TypeScript, Hono, idb, and esbuild.",
   "scripts": {
     "fetch-upstream": "node scripts/fetch-upstream.mjs",
     "scan-contracts": "node scripts/scan-contracts.mjs",
+    "typecheck": "tsc --noEmit",
     "build": "node scripts/build.mjs",
-    "test": "node --test tests/*.test.mjs",
-    "verify": "npm run scan-contracts && npm run build && npm test"
+    "test": "vitest run",
+    "verify": "npm run typecheck && npm run scan-contracts && npm run build && npm test"
+  },
+  "dependencies": {
+    "hono": "^4.6.0",
+    "idb": "^8.0.0"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.0.278",
+    "@types/node": "^20.17.0",
+    "esbuild": "^0.24.0",
+    "typescript": "^5.6.3",
+    "vitest": "^2.1.8"
   },
   "engines": {
     "node": ">=18.0.0"

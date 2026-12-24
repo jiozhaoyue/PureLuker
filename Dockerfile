@@ -1,6 +1,8 @@
 FROM node:20-alpine AS builder
 RUN apk add --no-cache git
 WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
 COPY . .
 RUN npm run fetch-upstream && npm run verify
 
