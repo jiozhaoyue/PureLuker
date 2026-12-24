@@ -34,8 +34,8 @@
 | `luker` | `funnycups/Luker` | `release` | `Luker` → `PureLuker` | `pureluker_v1` | `dist/web/` | `shim/route-manifest.json` |
 | `sillytavern` | `SillyTavern/SillyTavern` | `release` | `SillyTavern` → `PureTavern` | `puretavern_v1` | `dist/sillytavern/` | `shim/route-manifest.sillytavern.json` |
 
-## 三、待与用户拍板项（设计预留，未定案前不写死重逻辑）
+## 三、已确认架构决策（2026-12-25）
 
-- **`pure` ↔ `host` 数据自动化互转入口**：最小只暴露 `exportSnapshot`/`importSnapshot` 底座，还是直接在 `PureLuker` 寄生界面增加对接 `ST-pack-transfer` 标准 ZIP 格式的一键拉取/回灌按钮（按 Luker 整包端点 / ST 分项端点分级）。
-- **ST 自动化产物的发布位置**：GitHub Pages 子路径 `/st/` 是否固定长期保留，Docker 是否另发 `:st` / `:st-dev` 标签或独立镜像名。
-- **是否同时保留 `upstream.lock.json` 与 `targets/*.json`**：当前过渡阶段 `luker` 锁定文件沿用 `upstream.lock.json` 以零破坏兼容既有脚本与工作流，`sillytavern` 使用独立锁 `targets/sillytavern.lock.json`。
+- **`pure` ↔ `host` 数据同步（薄胶水，不重造转换台）**：仅在寄生层做薄胶水——同源 Luker 优先走宿主原生整包端点一键拉取/回灌，SillyTavern 走按类目分项回灌；离线全量 ZIP 仅暴露标准导出/导入接口，跨端格式转换统一交由 `ST-pack-transfer` 处理（尚未编写具体回灌代码）。
+- **发布布局**：维持单仓 GitHub Pages 布局，主路径 `/` 部署 `PureLuker`，`/st/` 部署自动化版 `PureTavern`（SillyTavern），根目录暴露通用寄生单文件 `pure-shim.js`。
+- **锁文件策略**：`luker` 沿用 `upstream.lock.json` 兼容既有工作流，`sillytavern` 使用独立锁 `targets/sillytavern.lock.json`。
