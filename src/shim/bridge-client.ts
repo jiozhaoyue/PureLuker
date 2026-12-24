@@ -17,9 +17,9 @@ export interface ChatCompletionPayload {
 
 /**
  * Site-agnostic companion bridge contract.
- * Any optional userscript, MV3 extension, or local helper may mount
- * `window.__PURELUKER_BRIDGE__` to supply CORS-free fetch, cross-tab relay,
- * or desktop keep-alive assistance without bundling Luker UI into the extension.
+ * Any optional external helper may mount `window.__PURELUKER_BRIDGE__`
+ * to supply CORS-free fetch or custom chatCompletions transport without
+ * coupling PureLuker to any specific site or companion repository.
  */
 export interface PureLukerBridge {
   readonly protocolVersion?: number;
