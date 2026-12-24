@@ -36,6 +36,6 @@
 
 ## 三、已确认架构决策（2026-12-25）
 
-- **`pure` ↔ `host` 数据同步（薄胶水，不重造转换台）**：仅在寄生层做薄胶水——同源 Luker 优先走宿主原生整包端点一键拉取/回灌，SillyTavern 走按类目分项回灌；离线全量 ZIP 仅暴露标准导出/导入接口，跨端格式转换统一交由 `ST-pack-transfer` 处理（尚未编写具体回灌代码）。
+- **`pure` ↔ `host` 数据同步（薄胶水，不重造转换台）**：已实现 [host-sync.ts](../../src/shim/host-sync.ts) 并挂载于 `window.__PURELUKER_HOST__.sync`（`host`/`pure` 双态均可调用原生未劫持 `fetch`）：支持 `exportSnapshot()` / `importSnapshot()` 离线标准快照接口，以及 `pullFromHost()` / `pushToHost()` 自动探测同源 Luker / SillyTavern 并按 CSRF + 分项接口同步（离线跨端 ZIP 格式转换统一交由 `ST-pack-transfer` 处理）。
 - **发布布局**：维持单仓 GitHub Pages 布局，主路径 `/` 部署 `PureLuker`，`/st/` 部署自动化版 `PureTavern`（SillyTavern），根目录暴露通用寄生单文件 `pure-shim.js`。
 - **锁文件策略**：`luker` 沿用 `upstream.lock.json` 兼容既有工作流，`sillytavern` 使用独立锁 `targets/sillytavern.lock.json`。

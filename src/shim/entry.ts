@@ -5,6 +5,8 @@ import { RemoteBackendClient } from './remote-backend-client.js';
 import { NativeBackendClient } from './native-backend-client.js';
 import { installTransportUi } from './transport-ui.js';
 import { installDynamicBranding } from './branding.js';
+import { createStore } from './store.js';
+import { createHostSyncApi } from './host-sync.js';
 import {
   createHostController,
   resolveAssetBaseUrl,
@@ -35,16 +37,27 @@ g.__PURELUKER_ASSET_BASE__ = ASSET_BASE_URL;
 g.__PURELUKER_JUST_BASH_URL__ = JUST_BASH_URL;
 
 const storageLike = typeof localStorage !== 'undefined' ? localStorage : null;
-const HOST_MODE = resolveHostMode(globalThis.location?.search || '', storageLike, 'pure');
-const hostController = createHostController({
-  mode: HOST_MODE,
-  assetBase: ASSET_BASE_URL,
-  justBashUrl: JUST_BASH_URL,
-  storage: storageLike,
-  reload: () => globalThis.location?.reload(),
-  getHref: () => globalThis.location?.href || '',
-  replaceUrl: (nextUrl) => globalThis.history?.replaceState?.(null, '', nextUrl),
+const rawNativeFetch = globalThis.fetch.bind(globalThis);
+const syncStore = createStore(TARGET_DB_NAME);
+const hostSync = createHostSyncApi({
+  store: syncStore,
+  nativeFetch: rawNativeFetch,
+  targetId: TARGET_ID,
+  dbName: TARGET_DB_NAME,
 });
+const HOST_MODE = resolveHostMode(globalThis.location?.search || '', storageLike, 'pure');
+const hostController = {
+  ...createHostController({
+    mode: HOST_MODE,
+    assetBase: ASSET_BASE_URL,
+    justBashUrl: JUST_BASH_URL,
+    storage: storageLike,
+    reload: () => globalThis.location?.reload(),
+    getHref: () => globalThis.location?.href || '',
+    replaceUrl: (nextUrl) => globalThis.history?.replaceState?.(null, '', nextUrl),
+  }),
+  sync: hostSync,
+};
 g.__PURELUKER_HOST__ = hostController;
 
 function detectBasePath(): string {
@@ -78,6 +91,7 @@ if (HOST_MODE !== 'host') {
     remoteClient,
   });
   const app = createVirtualApp({
+    store: syncStore,
     generation: generationClient,
     transportState,
   });
@@ -139,6 +153,7 @@ g.__PURELUKER_SHIM__ = {
   assetBase: ASSET_BASE_URL,
   justBashUrl: JUST_BASH_URL,
   host: hostController,
+  sync: hostSync,
   app,
   transportState,
   remoteClient,
