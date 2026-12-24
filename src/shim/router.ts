@@ -2,6 +2,7 @@ import { Hono, type Context } from 'hono';
 import { createStore, type StorageAdapter, type StoreName } from './store.js';
 import { GenerationClient, type ChatCompletionPayload } from './generation-client.js';
 import { applyJsonPatch } from './json-patch.js';
+import { embedCharacterInPng, extractCharacterFromPng, isPngBytes } from './png-card.js';
 import { resolveJustBashUrl } from './host-mode.js';
 import {
   PURELUKER_CAPABILITIES,
@@ -368,7 +369,75 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
   app.post('/api/characters/create', upsertCharacter);
   app.post('/api/characters/edit', upsertCharacter);
   app.post('/api/characters/merge-attributes', upsertCharacter);
-  app.post('/api/characters/import', upsertCharacter);
+  app.post('/api/characters/import', async (c) => {
+    const contentType = (c.req.header('content-type') || '').toLowerCase();
+    let cardData: Record<string, unknown> | null = null;
+    let pngBytes: Uint8Array | null = null;
+    let fileNameHint = '';
+
+    if (contentType.includes('multipart/form-data')) {
+      const form = await c.req.formData().catch(() => null);
+      const file = form?.get('avatar') ?? form?.get('file');
+      if (file && typeof file !== 'string') {
+        fileNameHint = file.name || '';
+        const buf = new Uint8Array(await file.arrayBuffer());
+        if (isPngBytes(buf)) {
+          pngBytes = buf;
+          cardData = extractCharacterFromPng(buf);
+        } else {
+          try {
+            cardData = JSON.parse(new TextDecoder().decode(buf)) as Record<string, unknown>;
+          } catch {
+            cardData = null;
+          }
+        }
+      }
+      if (!cardData && form) {
+        const rawJson = form.get('data') ?? form.get('character');
+        if (typeof rawJson === 'string') {
+          try {
+            cardData = JSON.parse(rawJson) as Record<string, unknown>;
+          } catch {
+            cardData = null;
+          }
+        }
+      }
+    } else if (contentType.includes('image/png') || contentType.includes('application/octet-stream')) {
+      const buf = new Uint8Array(await c.req.arrayBuffer());
+      if (isPngBytes(buf)) {
+        pngBytes = buf;
+        cardData = extractCharacterFromPng(buf);
+      }
+    }
+
+    if (!cardData) {
+      return upsertCharacter(c);
+    }
+
+    const inner = (cardData.data && typeof cardData.data === 'object' ? cardData.data : cardData) as Record<string, unknown>;
+    const name = String(inner.name || cardData.name || fileNameHint.replace(/\.[^.]+$/, '') || 'Imported Character');
+    const baseName = fileNameHint.endsWith('.png') ? fileNameHint : `${name.replace(/[^a-zA-Z0-9_-]/g, '_') || 'char'}_${Date.now()}.png`;
+    const merged: Record<string, unknown> = {
+      ...cardData,
+      ...inner,
+      name,
+      avatar: baseName,
+      date_last_chat: Date.now(),
+    };
+    await store.set('characters', baseName, merged);
+    if (pngBytes) {
+      let b64 = '';
+      if (typeof Buffer !== 'undefined') {
+        b64 = Buffer.from(pngBytes).toString('base64');
+      } else {
+        let bin = '';
+        for (let i = 0; i < pngBytes.length; i++) bin += String.fromCharCode(pngBytes[i]);
+        b64 = btoa(bin);
+      }
+      await store.set('avatars', baseName, { dataUrl: `data:image/png;base64,${b64}`, updatedAt: Date.now() });
+    }
+    return c.json({ ok: true, file_name: baseName, avatar: baseName, name });
+  });
   app.post('/api/characters/edit-avatar', upsertCharacter);
 
   app.post('/api/characters/patch', async (c) => {
@@ -381,9 +450,29 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
     return c.json({ ok: true, character: next });
   });
   app.post('/api/characters/export', async (c) => {
-    const body = await parseBody<{ avatar_url?: string }>(c);
-    const item = body.avatar_url ? await store.get('characters', body.avatar_url) : undefined;
+    const body = await parseBody<{ avatar_url?: string; format?: string }>(c);
+    const item = body.avatar_url ? await store.get<Record<string, unknown>>('characters', body.avatar_url) : undefined;
     if (!item) return c.json({ error: 'Not found' }, 404);
+    if (String(body.format || '').toLowerCase() === 'png') {
+      let basePng: Uint8Array | null = null;
+      const storedAvatar = await store.get<{ dataUrl?: string }>('avatars', body.avatar_url!);
+      const dataUrl = storedAvatar?.dataUrl;
+      if (typeof dataUrl === 'string' && dataUrl.startsWith('data:image/png;base64,')) {
+        const b64 = dataUrl.slice('data:image/png;base64,'.length);
+        basePng =
+          typeof Buffer !== 'undefined'
+            ? new Uint8Array(Buffer.from(b64, 'base64'))
+            : Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
+      }
+      const pngOut = embedCharacterInPng(item, basePng);
+      return new Response(pngOut as unknown as BodyInit, {
+        status: 200,
+        headers: {
+          'Content-Type': 'image/png',
+          'Content-Disposition': `attachment; filename="${encodeURIComponent(body.avatar_url!)}"`,
+        },
+      });
+    }
     return c.json(item);
   });
   app.post('/api/characters/duplicate', async (c) => {
@@ -417,7 +506,7 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
     }
     return c.json({ ok: true });
   });
-  app.post('/api/characters/rename-atomic', async (c) => {
+  const renameCharacter = async (c: Context) => {
     const body = await parseBody<{ avatar_url?: string; new_name?: string }>(c);
     const oldKey = String(body.avatar_url || '');
     const newName = String(body.new_name || '').trim();
@@ -426,7 +515,9 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
     if (!src) return c.json({ error: 'Not found' }, 404);
     await store.set('characters', oldKey, { ...src, name: newName });
     return c.json({ ok: true, name: newName, avatar: oldKey });
-  });
+  };
+  app.post('/api/characters/rename', renameCharacter);
+  app.post('/api/characters/rename-atomic', renameCharacter);
   app.post('/api/characters/delete', async (c) => {
     const body = await parseBody<{ avatar_url?: string; avatar?: string }>(c);
     const key = body.avatar_url || body.avatar;
@@ -500,7 +591,7 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
   };
   app.post('/api/chats/delete', deleteChat);
   app.post('/api/chats/delete-atomic', deleteChat);
-  app.post('/api/chats/rename-atomic', async (c) => {
+  const renameChat = async (c: Context) => {
     const body = await parseBody<Record<string, unknown>>(c);
     const oldKey = chatKeyOf({ avatar_url: body.avatar_url, file_name: body.original_file || body.file_name });
     const newName = String(body.renamed_file || body.new_name || '').trim();
@@ -512,7 +603,9 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
       await store.delete('chats', oldKey);
     }
     return c.json({ ok: true, file_name: newName });
-  });
+  };
+  app.post('/api/chats/rename', renameChat);
+  app.post('/api/chats/rename-atomic', renameChat);
   app.post('/api/chats/branch', async (c) => {
     const body = await parseBody<Record<string, unknown>>(c);
     const src = (await store.get<unknown[]>('chats', chatKeyOf(body))) ?? [];
@@ -543,7 +636,42 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
     await store.set('chats', key, Array.isArray(body.chat) ? body.chat : Array.isArray(body.data) ? body.data : []);
     return c.json({ ok: true, file_name: body.file_name || 'imported.jsonl' });
   });
-  app.post('/api/chats/export/ticket', (c) => c.json({ ok: true, ticket: `export_${Date.now()}` }));
+  const serializeChatJsonl = (messages: unknown[]) =>
+    messages.map((m) => JSON.stringify(m)).join('\n');
+
+  app.post('/api/chats/export', async (c) => {
+    const body = await parseBody<Record<string, unknown>>(c);
+    const isGroup = Boolean(body.is_group);
+    const messages = (await store.get<unknown[]>('chats', chatKeyOf(body, isGroup))) ?? [];
+    const format = String(body.format || 'jsonl').toLowerCase();
+    const content = format === 'json' ? JSON.stringify(messages, null, 2) : serializeChatJsonl(messages);
+    return c.json({ ok: true, result: content, count: messages.length, format });
+  });
+  app.post('/api/chats/export/ticket', async (c) => {
+    const body = await parseBody<Record<string, unknown>>(c);
+    const isGroup = Boolean(body.is_group);
+    const messages = (await store.get<unknown[]>('chats', chatKeyOf(body, isGroup))) ?? [];
+    const ticket = `export_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const jsonl = serializeChatJsonl(messages);
+    await store.set('kv', `export_ticket::${ticket}`, {
+      file_name: String(body.file_name || 'chat.jsonl'),
+      jsonl,
+      createdAt: Date.now(),
+    });
+    return c.json({ ok: true, ticket, count: messages.length, result: jsonl });
+  });
+  app.get('/api/chats/export/download/:ticket', async (c) => {
+    const ticket = c.req.param('ticket');
+    const saved = await store.get<{ file_name?: string; jsonl?: string }>('kv', `export_ticket::${ticket}`);
+    if (!saved) return c.json({ error: 'Export ticket not found' }, 404);
+    return new Response(saved.jsonl || '', {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/x-ndjson; charset=utf-8',
+        'Content-Disposition': `attachment; filename="${encodeURIComponent(saved.file_name || 'chat.jsonl')}"`,
+      },
+    });
+  });
   app.all('/api/chats/recent', async (c) => {
     const all = await store.list<Array<{ send_date?: string }>>('chats');
     return c.json(
@@ -609,10 +737,25 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
     await store.set('kv', key, applyJsonPatch(prev, body.patch ?? body.ops ?? body.meta ?? {}));
     return c.json({ ok: true });
   });
-  app.post('/api/chats/group/delete-atomic', async (c) => {
+  const deleteGroupChat = async (c: Context) => {
     const body = await parseBody<Record<string, unknown>>(c);
     await store.delete('chats', chatKeyOf(body, true));
     return c.json({ ok: true });
+  };
+  app.post('/api/chats/group/delete', deleteGroupChat);
+  app.post('/api/chats/group/delete-atomic', deleteGroupChat);
+  app.post('/api/chats/group/info', async (c) => {
+    const body = await parseBody<Record<string, unknown>>(c);
+    const key = chatKeyOf(body, true);
+    const items = (await store.get<Array<{ mes?: string; send_date?: string }>>('chats', key)) ?? [];
+    const last = items[items.length - 1];
+    return c.json({
+      file_name: String(body.id || body.file_name || key),
+      chat_items: items.length,
+      file_size: JSON.stringify(items).length,
+      last_mes: last?.send_date || '',
+      mes: last?.mes || '',
+    });
   });
   app.all('/api/chats/group/list', async (c) => {
     const keys = await store.keys('chats');
@@ -623,8 +766,24 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
     await store.set('chats', chatKeyOf(body, true), Array.isArray(body.chat) ? body.chat : []);
     return c.json({ ok: true });
   });
-  app.post('/api/chats/group/merge', async (c) => c.json({ ok: true }));
-  app.post('/api/chats/group/split', async (c) => c.json({ ok: true }));
+  app.post('/api/chats/group/merge', async (c) => {
+    const body = await parseBody<{ id?: string; target?: string; source?: string }>(c);
+    const targetId = body.target || body.id || 'default';
+    const sourceId = body.source || '';
+    const a = (await store.get<unknown[]>('chats', chatKeyOf({ id: targetId }, true))) ?? [];
+    const b = sourceId ? ((await store.get<unknown[]>('chats', chatKeyOf({ id: sourceId }, true))) ?? []) : [];
+    const merged = [...a, ...b];
+    await store.set('chats', chatKeyOf({ id: targetId }, true), merged);
+    return c.json({ ok: true, id: targetId, count: merged.length });
+  });
+  app.post('/api/chats/group/split', async (c) => {
+    const body = await parseBody<{ id?: string; index?: number; new_id?: string }>(c);
+    const src = (await store.get<unknown[]>('chats', chatKeyOf({ id: body.id }, true))) ?? [];
+    const idx = typeof body.index === 'number' ? body.index : Math.floor(src.length / 2);
+    const newId = String(body.new_id || `${String(body.id || 'group')}_split_${Date.now()}`);
+    await store.set('chats', chatKeyOf({ id: newId }, true), src.slice(idx));
+    return c.json({ ok: true, id: newId, count: Math.max(0, src.length - idx) });
+  });
 
   // World Info CRUD + list/batch/patch/rename/import
   app.all('/api/worldinfo/list', async (c) => c.json(await store.keys('worldinfo')));
@@ -801,6 +960,11 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
       await store.set('themes', body.newName, { ...val, name: body.newName });
       await store.delete('themes', body.oldName);
     }
+    return c.json({ ok: true });
+  });
+  app.post('/api/themes/delete', async (c) => {
+    const body = await parseBody<{ name?: string }>(c);
+    if (body.name) await store.delete('themes', body.name);
     return c.json({ ok: true });
   });
   app.post('/api/themes/delete-batch', async (c) => {
@@ -1207,11 +1371,145 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
     return c.json({ ok: true, cancelled: Boolean(ctrl) });
   });
 
-  // Skills (IndexedDB-backed)
+  // Skills (IndexedDB-backed, including embed pack/extract)
   app.get('/api/skills/bundled-manifest', (c) => c.json({ skills: [] }));
   app.get('/api/skills', async (c) => c.json({ skills: (await store.list('skills')).map((e) => e.value) }));
   app.post('/api/skills/copy-scope', async (c) => c.json({ ok: true }));
   app.post('/api/skills/rename-scope', async (c) => c.json({ ok: true }));
+  app.post('/api/skills/import-bundled', async (c) => {
+    const body = await parseBody<{ skills?: Array<Record<string, unknown>> }>(c);
+    let imported = 0;
+    for (const sk of body.skills ?? []) {
+      const id = String(sk.id || sk.name || `skill_${Date.now()}_${imported}`);
+      await store.set('skills', id, { ...sk, id });
+      imported++;
+    }
+    return c.json({ ok: true, imported });
+  });
+  app.post('/api/skills/pack-for-embed', async (c) => {
+    const body = await parseBody<{ ids?: string[]; scope?: string }>(c);
+    const all = await store.list<Record<string, unknown>>('skills');
+    const selected = body.ids?.length ? all.filter((e) => body.ids!.includes(e.key)) : all;
+    const payload = { version: 1, skills: selected.map((e) => ({ id: e.key, ...e.value })) };
+    const encoded =
+      typeof Buffer !== 'undefined'
+        ? Buffer.from(JSON.stringify(payload), 'utf8').toString('base64')
+        : btoa(unescape(encodeURIComponent(JSON.stringify(payload))));
+    return c.json({ ok: true, count: selected.length, embed: encoded, payload });
+  });
+  const decodeSkillEmbed = (raw: unknown): Array<Record<string, unknown>> => {
+    if (Array.isArray(raw)) return raw as Array<Record<string, unknown>>;
+    if (raw && typeof raw === 'object' && Array.isArray((raw as { skills?: unknown[] }).skills)) {
+      return (raw as { skills: Array<Record<string, unknown>> }).skills;
+    }
+    if (typeof raw === 'string' && raw.trim()) {
+      try {
+        const json =
+          typeof Buffer !== 'undefined'
+            ? Buffer.from(raw.trim(), 'base64').toString('utf8')
+            : decodeURIComponent(escape(atob(raw.trim())));
+        const parsed = JSON.parse(json) as { skills?: Array<Record<string, unknown>> };
+        return Array.isArray(parsed.skills) ? parsed.skills : [];
+      } catch {
+        return [];
+      }
+    }
+    return [];
+  };
+  app.post('/api/skills/extract-embed/preview', async (c) => {
+    const body = await parseBody<{ embed?: unknown; payload?: unknown; skills?: unknown }>(c);
+    const skills = decodeSkillEmbed(body.embed ?? body.payload ?? body.skills);
+    return c.json({ ok: true, count: skills.length, skills });
+  });
+  app.post('/api/skills/extract-embed/execute', async (c) => {
+    const body = await parseBody<{ embed?: unknown; payload?: unknown; skills?: unknown }>(c);
+    const skills = decodeSkillEmbed(body.embed ?? body.payload ?? body.skills);
+    for (const sk of skills) {
+      const id = String(sk.id || sk.name || `skill_${Date.now()}`);
+      await store.set('skills', id, { ...sk, id });
+    }
+    return c.json({ ok: true, imported: skills.length });
+  });
+
+  // Media cleanup (IndexedDB avatars / backgrounds / assets)
+  app.all('/api/media/deletion-candidates', async (c) => {
+    const [chars, avatars, assets, bgs] = await Promise.all([
+      store.list<Record<string, unknown>>('characters'),
+      store.keys('avatars'),
+      store.keys('files'),
+      store.keys('backgrounds'),
+    ]);
+    const usedAvatars = new Set(chars.map((e) => String(e.value?.avatar || e.key)));
+    const candidates = [
+      ...avatars.filter((k) => !usedAvatars.has(k)).map((k) => ({ store: 'avatars', key: k })),
+      ...assets.map((k) => ({ store: 'files', key: k })),
+      ...bgs.map((k) => ({ store: 'backgrounds', key: k })),
+    ];
+    return c.json({ ok: true, candidates });
+  });
+  app.post('/api/media/delete', async (c) => {
+    const body = await parseBody<{ items?: Array<{ store?: string; key?: string; path?: string }> }>(c);
+    let deleted = 0;
+    for (const item of body.items ?? []) {
+      const key = item.key || item.path || '';
+      const target = item.store === 'avatars' || item.store === 'backgrounds' || item.store === 'files' ? item.store : 'files';
+      if (key) {
+        await store.delete(target, key);
+        deleted++;
+      }
+    }
+    return c.json({ ok: true, deleted });
+  });
+
+  // Transient sessions / Built-in Docs / Local Diagnostics Export
+  app.post('/api/transient-sessions/close', async (c) => {
+    const body = await parseBody<{ id?: string; sessionId?: string }>(c);
+    const id = body.id || body.sessionId || '';
+    if (id) await store.delete('kv', `transient_session::${id}`);
+    return c.json({ ok: true, closed: Boolean(id) });
+  });
+  app.all('/api/docs/list', (c) =>
+    c.json({
+      files: [
+        { path: 'index.html', title: 'PureLuker Docs', url: './docs/' },
+        { path: 'capabilities.json', title: 'Runtime Capabilities', url: './api/pureluker/capabilities' },
+      ],
+    }),
+  );
+  app.all('/api/docs/file', (c) =>
+    c.json({
+      ok: true,
+      path: c.req.query('path') || 'index.html',
+      url: './docs/',
+      capabilities: PURELUKER_CAPABILITIES,
+    }),
+  );
+  app.all('/api/debug/capture/status', (c) =>
+    c.json({ ok: true, capturing: false, runtime: 'pureluker-browser', mode: options.transportState?.mode ?? 'frontend' }),
+  );
+  app.all('/api/debug/export', async (c) => {
+    const [characters, chats, worldinfo, presets, skills] = await Promise.all([
+      store.keys('characters'),
+      store.keys('chats'),
+      store.keys('worldinfo'),
+      store.keys('presets'),
+      store.keys('skills'),
+    ]);
+    return c.json({
+      ok: true,
+      exportedAt: new Date().toISOString(),
+      runtime: 'pureluker-browser',
+      mode: options.transportState?.mode ?? 'frontend',
+      counts: {
+        characters: characters.length,
+        chats: chats.length,
+        worldinfo: worldinfo.length,
+        presets: presets.length,
+        skills: skills.length,
+      },
+      capabilities: PURELUKER_CAPABILITIES,
+    });
+  });
 
   // Health / Update / Stats / Tokenizers
   app.all('/api/storage/health', (c) =>
@@ -1235,18 +1533,37 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
     await store.set('kv', 'stats', stats);
     return c.json({ ok: true, stats });
   });
+  const tokenizeApprox = (text: string): string[] => {
+    const chunks = text.match(/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]|[A-Za-z0-9_]{1,4}|\s+|[^\s]/g);
+    return chunks ?? [];
+  };
+  const tokenVocab: string[] = [];
+  const tokenIndex = new Map<string, number>();
+  const encodeApprox = (text: string): number[] =>
+    tokenizeApprox(text).map((tok) => {
+      let id = tokenIndex.get(tok);
+      if (id === undefined) {
+        id = tokenVocab.length + 1;
+        tokenVocab.push(tok);
+        tokenIndex.set(tok, id);
+      }
+      return id;
+    });
   app.post('/api/tokenizers/:provider/encode', async (c) => {
     const body = await parseBody<{ text?: string }>(c);
-    const count = Math.ceil(String(body.text || '').length / 3.5);
-    return c.json({ ids: Array.from({ length: count }, (_, i) => i + 1), count, approximate: true });
+    const ids = encodeApprox(String(body.text || ''));
+    return c.json({ ids, count: ids.length, approximate: true });
   });
   app.post('/api/tokenizers/:provider/decode', async (c) => {
     const body = await parseBody<{ ids?: unknown[] }>(c);
-    return c.json({ text: '', count: Array.isArray(body.ids) ? body.ids.length : 0, approximate: true });
+    const ids = Array.isArray(body.ids) ? body.ids : [];
+    const text = ids.map((id) => (typeof id === 'number' && id >= 1 ? tokenVocab[id - 1] ?? '' : '')).join('');
+    return c.json({ text, count: ids.length, approximate: true });
   });
   app.post('/api/tokenizers/:provider/count', async (c) => {
     const body = await parseBody<{ text?: string }>(c);
-    return c.json({ count: Math.ceil(String(body.text || '').length / 3.5), approximate: true });
+    const ids = encodeApprox(String(body.text || ''));
+    return c.json({ count: ids.length, approximate: true });
   });
 
   // Chat completion generation -> Direct CORS OpenAI-compatible fetch / Remote Proxy (PT/PL v1)

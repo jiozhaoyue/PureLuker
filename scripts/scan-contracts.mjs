@@ -88,6 +88,10 @@ function classifyRoute(route, meta) {
   if (meta.registered.has(route) || meta.paramPatterns.some((re) => re.test(route))) {
     return 'implemented';
   }
+  if (route.endsWith('/')) {
+    const hasChild = Array.from(meta.registered).some((r) => r.startsWith(route));
+    if (hasChild) return 'implemented';
+  }
   if (meta.matchBackendRequired(route)) {
     return 'backend_required';
   }

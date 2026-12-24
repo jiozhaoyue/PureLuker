@@ -188,6 +188,19 @@ export function installTransportUi(
         </div>
         <div class="pl-transport-hint">将 API 请求直接转发至运行中的 SillyTavern / Luker / 兼容后端（需目标允许 CORS）。</div>
       </form>
+
+      <div class="pl-transport-panel" id="pl_sync_panel">
+        <div class="pl-transport-row">
+          <span class="pl-transport-label">数据快照 / 宿主同步</span>
+          <button id="pl_sync_export" class="menu_button" type="button">导出快照</button>
+          <button id="pl_sync_import_btn" class="menu_button" type="button">导入快照</button>
+          <input id="pl_sync_import_file" type="file" accept="application/json,.json" hidden />
+          <button id="pl_sync_pull" class="menu_button" type="button">同源拉取</button>
+          <button id="pl_sync_push" class="menu_button" type="button">同源回灌</button>
+          <button id="pl_host_toggle" class="menu_button" type="button">切换宿主/纯前端</button>
+        </div>
+        <span id="pl_sync_status" class="pl-transport-status" role="status" aria-live="polite"></span>
+      </div>
     `;
 
     const modeSelect = section.querySelector<HTMLSelectElement>('#pl_transport_mode')!;
@@ -266,6 +279,78 @@ export function installTransportUi(
       );
 
       renderPanels(snap);
+    });
+
+    const syncExportBtn = section.querySelector<HTMLButtonElement>('#pl_sync_export')!;
+    const syncImportBtn = section.querySelector<HTMLButtonElement>('#pl_sync_import_btn')!;
+    const syncImportFile = section.querySelector<HTMLInputElement>('#pl_sync_import_file')!;
+    const syncPullBtn = section.querySelector<HTMLButtonElement>('#pl_sync_pull')!;
+    const syncPushBtn = section.querySelector<HTMLButtonElement>('#pl_sync_push')!;
+    const hostToggleBtn = section.querySelector<HTMLButtonElement>('#pl_host_toggle')!;
+    const syncStatusEl = section.querySelector<HTMLElement>('#pl_sync_status')!;
+
+    type HostGlobal = {
+      toggle?: () => void;
+      sync?: {
+        exportSnapshot: () => Promise<unknown>;
+        importSnapshot: (snap: unknown) => Promise<{ stores: number; records: number }>;
+        pullFromHost: () => Promise<{ hostType: string; imported: Record<string, number> }>;
+        pushToHost: () => Promise<{ hostType: string; pushed: Record<string, number> }>;
+      };
+    };
+    const getHostApi = () => (globalThis as unknown as { __PURELUKER_HOST__?: HostGlobal }).__PURELUKER_HOST__;
+    const setSyncStatus = (text: string, status: '' | 'connected' | 'error' = '') => {
+      syncStatusEl.dataset.status = status;
+      syncStatusEl.textContent = text;
+    };
+
+    syncExportBtn.addEventListener('click', () => {
+      const api = getHostApi()?.sync;
+      if (!api) return setSyncStatus('同步模块未就绪', 'error');
+      void api.exportSnapshot().then((snap) => {
+        const blob = new Blob([JSON.stringify(snap, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `pureluker-snapshot-${new Date().toISOString().slice(0, 10)}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        setSyncStatus('已导出本地快照 JSON', 'connected');
+      }).catch((err: unknown) => setSyncStatus(`导出失败: ${err instanceof Error ? err.message : String(err)}`, 'error'));
+    });
+
+    syncImportBtn.addEventListener('click', () => syncImportFile.click());
+    syncImportFile.addEventListener('change', () => {
+      const file = syncImportFile.files?.[0];
+      const api = getHostApi()?.sync;
+      if (!file || !api) return;
+      void file.text()
+        .then((raw) => api.importSnapshot(JSON.parse(raw)))
+        .then((res) => setSyncStatus(`已导入 ${res.records} 条记录（${res.stores} 表），刷新后生效`, 'connected'))
+        .catch((err: unknown) => setSyncStatus(`导入失败: ${err instanceof Error ? err.message : String(err)}`, 'error'))
+        .finally(() => { syncImportFile.value = ''; });
+    });
+
+    syncPullBtn.addEventListener('click', () => {
+      const api = getHostApi()?.sync;
+      if (!api) return setSyncStatus('同步模块未就绪', 'error');
+      setSyncStatus('正在从同源宿主拉取…');
+      void api.pullFromHost()
+        .then((res) => setSyncStatus(`已从 ${res.hostType} 拉取: ${JSON.stringify(res.imported)}`, 'connected'))
+        .catch((err: unknown) => setSyncStatus(`同源拉取失败: ${err instanceof Error ? err.message : String(err)}`, 'error'));
+    });
+
+    syncPushBtn.addEventListener('click', () => {
+      const api = getHostApi()?.sync;
+      if (!api) return setSyncStatus('同步模块未就绪', 'error');
+      setSyncStatus('正在回灌至同源宿主…');
+      void api.pushToHost()
+        .then((res) => setSyncStatus(`已回灌至 ${res.hostType}: ${JSON.stringify(res.pushed)}`, 'connected'))
+        .catch((err: unknown) => setSyncStatus(`同源回灌失败: ${err instanceof Error ? err.message : String(err)}`, 'error'));
+    });
+
+    hostToggleBtn.addEventListener('click', () => {
+      getHostApi()?.toggle?.();
     });
 
     anchor.before(section);
