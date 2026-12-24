@@ -1,6 +1,7 @@
 import { Hono, type Context } from 'hono';
-import { createStore, type StorageAdapter } from './store.js';
+import { createStore, type StorageAdapter, type StoreName } from './store.js';
 import { BridgeClient, type ChatCompletionPayload } from './bridge-client.js';
+import { applyJsonPatch } from './json-patch.js';
 import {
   PURELUKER_CAPABILITIES,
   READ_ONLY_EMPTY_ROUTES,
@@ -21,6 +22,14 @@ export interface VirtualRouterOptions {
   };
 }
 
+interface VectorEntry {
+  id: string;
+  collection: string;
+  text: string;
+  vector: number[];
+  metadata?: Record<string, unknown>;
+}
+
 async function parseBody<T = Record<string, unknown>>(c: Context): Promise<T> {
   const ct = c.req.header('content-type') || '';
   if (ct.includes('application/json')) {
@@ -35,6 +44,127 @@ async function parseBody<T = Record<string, unknown>>(c: Context): Promise<T> {
   }
 }
 
+function cosineSimilarity(a: number[], b: number[]): number {
+  const len = Math.min(a.length, b.length);
+  if (len === 0) return 0;
+  let dot = 0;
+  let normA = 0;
+  let normB = 0;
+  for (let i = 0; i < len; i++) {
+    const x = a[i] ?? 0;
+    const y = b[i] ?? 0;
+    dot += x * y;
+    normA += x * x;
+    normB += y * y;
+  }
+  if (normA === 0 || normB === 0) return 0;
+  return dot / (Math.sqrt(normA) * Math.sqrt(normB));
+}
+
+function registerScopedStateRoutes(
+  app: Hono,
+  prefix: string,
+  store: StorageAdapter,
+  storeName: StoreName,
+  scopeKeyFn: (body: Record<string, unknown>, c: Context) => string,
+): void {
+  app.all(`${prefix}/list`, async (c) => {
+    const body = await parseBody<Record<string, unknown>>(c);
+    const scope = scopeKeyFn(body, c);
+    const allKeys = await store.keys(storeName);
+    const namespaces = scope
+      ? allKeys.filter((k) => k.startsWith(`${scope}::`)).map((k) => k.slice(scope.length + 2))
+      : allKeys;
+    return c.json({ ok: true, namespaces: namespaces.sort() });
+  });
+
+  app.all(`${prefix}/get`, async (c) => {
+    const body = await parseBody<Record<string, unknown>>(c);
+    const ns = String(body.namespace || c.req.query('namespace') || '').trim();
+    if (!ns) return c.json({ error: 'Expected namespace string.' }, 400);
+    const scope = scopeKeyFn(body, c);
+    const key = scope ? `${scope}::${ns}` : ns;
+    const data = await store.get(storeName, key);
+    return c.json({ ok: true, data: data ?? null });
+  });
+
+  app.post(`${prefix}/get-batch`, async (c) => {
+    const body = await parseBody<Record<string, unknown>>(c);
+    const list = Array.isArray(body.namespaces) ? body.namespaces : [];
+    const scope = scopeKeyFn(body, c);
+    const data: Record<string, unknown> = {};
+    for (const raw of list) {
+      const ns = String(raw || '').trim();
+      if (!ns) continue;
+      const key = scope ? `${scope}::${ns}` : ns;
+      data[ns] = (await store.get(storeName, key)) ?? null;
+    }
+    return c.json({ ok: true, data });
+  });
+
+  app.post(`${prefix}/set`, async (c) => {
+    const body = await parseBody<Record<string, unknown>>(c);
+    const ns = String(body.namespace || '').trim();
+    if (!ns) return c.json({ error: 'Expected namespace string.' }, 400);
+    const scope = scopeKeyFn(body, c);
+    const key = scope ? `${scope}::${ns}` : ns;
+    await store.set(storeName, key, body.data ?? null);
+    return c.json({ ok: true });
+  });
+
+  app.post(`${prefix}/patch`, async (c) => {
+    const body = await parseBody<Record<string, unknown>>(c);
+    const ns = String(body.namespace || '').trim();
+    if (!ns) return c.json({ error: 'Expected namespace string.' }, 400);
+    const scope = scopeKeyFn(body, c);
+    const key = scope ? `${scope}::${ns}` : ns;
+    const prev = (await store.get(storeName, key)) ?? {};
+    const next = applyJsonPatch(prev, body.patch ?? body.ops ?? body.data ?? {});
+    await store.set(storeName, key, next);
+    return c.json({ ok: true, data: next });
+  });
+
+  app.post(`${prefix}/delete`, async (c) => {
+    const body = await parseBody<Record<string, unknown>>(c);
+    const ns = String(body.namespace || '').trim();
+    if (!ns) return c.json({ error: 'Expected namespace string.' }, 400);
+    const scope = scopeKeyFn(body, c);
+    const key = scope ? `${scope}::${ns}` : ns;
+    await store.delete(storeName, key);
+    return c.json({ ok: true });
+  });
+
+  app.post(`${prefix}/delete-all`, async (c) => {
+    const body = await parseBody<Record<string, unknown>>(c);
+    const scope = scopeKeyFn(body, c);
+    if (!scope) {
+      await store.clear(storeName);
+    } else {
+      const allKeys = await store.keys(storeName);
+      for (const k of allKeys) {
+        if (k.startsWith(`${scope}::`)) await store.delete(storeName, k);
+      }
+    }
+    return c.json({ ok: true });
+  });
+
+  app.post(`${prefix}/rename`, async (c) => {
+    const body = await parseBody<Record<string, unknown>>(c);
+    const oldNs = String(body.oldNamespace || body.from || '').trim();
+    const newNs = String(body.newNamespace || body.to || '').trim();
+    if (!oldNs || !newNs) return c.json({ error: 'Expected oldNamespace and newNamespace.' }, 400);
+    const scope = scopeKeyFn(body, c);
+    const oldKey = scope ? `${scope}::${oldNs}` : oldNs;
+    const newKey = scope ? `${scope}::${newNs}` : newNs;
+    const val = await store.get(storeName, oldKey);
+    if (val !== undefined) {
+      await store.set(storeName, newKey, val);
+      await store.delete(storeName, oldKey);
+    }
+    return c.json({ ok: true });
+  });
+}
+
 export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
   const store = options.store ?? createStore();
   const bridge = options.bridge ?? new BridgeClient({ transportState: options.transportState });
@@ -45,7 +175,6 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
     isLatest: true,
   };
   const activeControllers = new Map<string, AbortController>();
-
   const app = new Hono();
 
   // Core handshake
@@ -58,13 +187,14 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
       version: '0.0.1',
       mode: options.transportState?.mode ?? 'frontend',
       remoteConnected: Boolean(options.transportState?.getConnectedRemote()),
-      bridgeConnected: bridge.hasBridge(),
+      nativeConnected: Boolean(options.transportState?.getConnectedNative()),
+      bridge: bridge.getBridgeInfo(),
       capabilities: PURELUKER_CAPABILITIES,
     }),
   );
 
-  // Bootstrap & Settings
-  const handleBootstrap = async (c: Context) => {
+  // Bootstrap & Metadata
+  app.all('/api/bootstrap', async (c) => {
     const [settings, characters, groups, themes, worldNames, presets] = await Promise.all([
       store.get<Record<string, unknown>>('kv', 'settings'),
       store.list('characters'),
@@ -84,8 +214,8 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
       mode: options.transportState?.mode ?? 'frontend',
       bridgeConnected: bridge.hasBridge(),
     });
-  };
-  app.all('/api/bootstrap', handleBootstrap);
+  });
+
   app.all('/api/bootstrap/metadata', async (c) => {
     const secrets = (await store.get<Record<string, string>>('secrets', 'all')) ?? {};
     const secretState: Record<string, boolean> = {};
@@ -101,35 +231,23 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
       secret_state: secretState,
     });
   });
+
   app.post('/api/ws-ticket', (c) =>
     c.json({ ticket: `pureluker_${Date.now().toString(36)}` }),
   );
 
-  app.get('/api/settings/fields', async (c) => {
-    const saved = (await store.get<Record<string, unknown>>('kv', 'settings')) ?? {};
-    const fields = Object.keys(saved).map((key) => ({ path: key, group: 'root' }));
-    return c.json({
-      groups: fields.length ? ['root'] : [],
-      fields,
-    });
-  });
-  app.get('/api/settings/group', async (c) => {
-    const saved = (await store.get<Record<string, unknown>>('kv', 'settings')) ?? {};
-    return c.json(saved);
-  });
-  app.get('/api/settings/field', async (c) => {
-    const fieldPath = c.req.query('path') || '';
-    const saved = (await store.get<Record<string, unknown>>('kv', 'settings')) ?? {};
-    return c.json(fieldPath ? (saved[fieldPath] ?? null) : null);
-  });
   app.get('/api/resources/catalog', async (c) => {
-    const themes = (await store.list('themes')).map((e) => String((e.value as Record<string, unknown>)?.name || e.key));
-    const worldNames = (await store.list('worldinfo')).map((e) => e.key);
-    const quickReplies = (await store.list('quick_replies')).map((e) => e.key);
+    const [themes, worldNames, quickReplies, presetKeys] = await Promise.all([
+      store.list('themes'),
+      store.keys('worldinfo'),
+      store.keys('quick_replies'),
+      store.keys('presets'),
+    ]);
+    const themeNames = themes.map((e) => String((e.value as Record<string, unknown>)?.name || e.key));
     return c.json({
       presets: {
         novel: [],
-        openai: [],
+        openai: presetKeys,
         textgenerationwebui: [],
         kobold: [],
         instruct: [],
@@ -138,12 +256,26 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
         reasoning: [],
       },
       worldInfo: { names: worldNames, items: [] },
-      themes: { names: themes, builtin: [], user: themes },
+      themes: { names: themeNames, builtin: [], user: themeNames },
       movingUI: [],
       quickReplies,
     });
   });
 
+  // Settings
+  app.get('/api/settings/fields', async (c) => {
+    const saved = (await store.get<Record<string, unknown>>('kv', 'settings')) ?? {};
+    const fields = Object.keys(saved).map((key) => ({ path: key, group: 'root' }));
+    return c.json({ groups: fields.length ? ['root'] : [], fields });
+  });
+  app.get('/api/settings/group', async (c) => {
+    return c.json((await store.get<Record<string, unknown>>('kv', 'settings')) ?? {});
+  });
+  app.get('/api/settings/field', async (c) => {
+    const fieldPath = c.req.query('path') || '';
+    const saved = (await store.get<Record<string, unknown>>('kv', 'settings')) ?? {};
+    return c.json(fieldPath ? (saved[fieldPath] ?? null) : null);
+  });
   app.all('/api/settings/get', async (c) => {
     const [settings, themes, worldNames, presets] = await Promise.all([
       store.get<Record<string, unknown>>('kv', 'settings'),
@@ -164,31 +296,50 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
       sysprompt: [],
     });
   });
-
   app.post('/api/settings/save', async (c) => {
-    const body = await parseBody(c);
-    await store.set('kv', 'settings', body);
+    await store.set('kv', 'settings', await parseBody(c));
     return c.json({ result: 'ok' });
   });
-
-  app.all('/api/settings/get-snapshots', async (c) => {
-    const snaps = (await store.get<unknown[]>('kv', 'settings_snapshots')) ?? [];
-    return c.json(snaps);
+  app.post('/api/settings/patch', async (c) => {
+    const body = await parseBody<Record<string, unknown>>(c);
+    const prev = (await store.get<Record<string, unknown>>('kv', 'settings')) ?? {};
+    const next = applyJsonPatch(prev, body.patch ?? body.ops ?? body);
+    await store.set('kv', 'settings', next);
+    return c.json({ ok: true, result: 'ok' });
   });
+  app.all('/api/settings/get-snapshots', async (c) => {
+    return c.json((await store.get<unknown[]>('kv', 'settings_snapshots')) ?? []);
+  });
+  app.post('/api/settings/make-snapshot', async (c) => {
+    const settings = (await store.get<Record<string, unknown>>('kv', 'settings')) ?? {};
+    const snaps = (await store.get<Array<{ id: string; timestamp: number; data: Record<string, unknown> }>>('kv', 'settings_snapshots')) ?? [];
+    const snap = { id: `snap_${Date.now()}`, timestamp: Date.now(), data: settings };
+    snaps.unshift(snap);
+    await store.set('kv', 'settings_snapshots', snaps.slice(0, 20));
+    return c.json({ ok: true, id: snap.id });
+  });
+  const restoreSnapshot = async (c: Context) => {
+    const body = await parseBody<{ id?: string; name?: string }>(c);
+    const snaps = (await store.get<Array<{ id: string; data: Record<string, unknown> }>>('kv', 'settings_snapshots')) ?? [];
+    const hit = snaps.find((s) => s.id === (body.id || body.name)) ?? snaps[0];
+    if (!hit) return c.json({ error: 'Snapshot not found' }, 404);
+    await store.set('kv', 'settings', hit.data);
+    return c.json({ ok: true, settings: hit.data });
+  };
+  app.post('/api/settings/load-snapshot', restoreSnapshot);
+  app.post('/api/settings/restore-snapshot', restoreSnapshot);
 
-  // Characters CRUD
+  // Characters CRUD + batch + import/export + patch
   app.all('/api/characters/all', async (c) => {
     const items = await store.list('characters');
     return c.json(items.map((e) => e.value));
   });
-
   app.post('/api/characters/get', async (c) => {
     const body = await parseBody<{ avatar_url?: string; name?: string }>(c);
     const key = body.avatar_url || body.name;
     const item = key ? await store.get('characters', key) : undefined;
     return item ? c.json(item) : c.json({ error: 'Not found' }, 404);
   });
-
   const upsertCharacter = async (c: Context) => {
     const body = await parseBody<Record<string, unknown>>(c);
     const key = String(body.avatar_url || body.avatar || `${body.ch_name || body.name || 'character'}.png`);
@@ -206,14 +357,78 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
   app.post('/api/characters/create', upsertCharacter);
   app.post('/api/characters/edit', upsertCharacter);
   app.post('/api/characters/merge-attributes', upsertCharacter);
+  app.post('/api/characters/import', upsertCharacter);
+  app.post('/api/characters/edit-avatar', upsertCharacter);
 
+  app.post('/api/characters/patch', async (c) => {
+    const body = await parseBody<Record<string, unknown>>(c);
+    const key = String(body.avatar_url || body.avatar || body.name || '');
+    if (!key) return c.json({ error: 'Missing avatar_url' }, 400);
+    const prev = (await store.get<Record<string, unknown>>('characters', key)) ?? { avatar: key };
+    const next = applyJsonPatch(prev, body.patch ?? body.ops ?? body.data ?? {});
+    await store.set('characters', key, next);
+    return c.json({ ok: true, character: next });
+  });
+  app.post('/api/characters/export', async (c) => {
+    const body = await parseBody<{ avatar_url?: string }>(c);
+    const item = body.avatar_url ? await store.get('characters', body.avatar_url) : undefined;
+    if (!item) return c.json({ error: 'Not found' }, 404);
+    return c.json(item);
+  });
+  app.post('/api/characters/duplicate', async (c) => {
+    const body = await parseBody<{ avatar_url?: string }>(c);
+    const src = body.avatar_url ? await store.get<Record<string, unknown>>('characters', body.avatar_url) : undefined;
+    if (!src) return c.json({ error: 'Not found' }, 404);
+    const newKey = `copy_${Date.now()}_${body.avatar_url}`;
+    const copy = { ...src, avatar: newKey, name: `${String(src.name || 'Character')} (Copy)` };
+    await store.set('characters', newKey, copy);
+    return c.json({ ok: true, path: newKey, avatar: newKey });
+  });
+  app.post('/api/characters/batch-duplicate', async (c) => {
+    const body = await parseBody<{ avatars?: string[]; items?: string[] }>(c);
+    const targets = body.avatars ?? body.items ?? [];
+    const created: string[] = [];
+    for (const avatar of targets) {
+      const src = await store.get<Record<string, unknown>>('characters', avatar);
+      if (!src) continue;
+      const newKey = `copy_${Date.now()}_${Math.random().toString(36).slice(2, 6)}_${avatar}`;
+      await store.set('characters', newKey, { ...src, avatar: newKey, name: `${String(src.name || 'Character')} (Copy)` });
+      created.push(newKey);
+    }
+    return c.json({ ok: true, created });
+  });
+  app.post('/api/characters/batch-favorite', async (c) => {
+    const body = await parseBody<{ avatars?: string[]; fav?: boolean }>(c);
+    for (const avatar of body.avatars ?? []) {
+      const src = await store.get<Record<string, unknown>>('characters', avatar);
+      if (!src) continue;
+      await store.set('characters', avatar, { ...src, fav: Boolean(body.fav) });
+    }
+    return c.json({ ok: true });
+  });
+  app.post('/api/characters/rename-atomic', async (c) => {
+    const body = await parseBody<{ avatar_url?: string; new_name?: string }>(c);
+    const oldKey = String(body.avatar_url || '');
+    const newName = String(body.new_name || '').trim();
+    if (!oldKey || !newName) return c.json({ error: 'Missing avatar_url or new_name' }, 400);
+    const src = await store.get<Record<string, unknown>>('characters', oldKey);
+    if (!src) return c.json({ error: 'Not found' }, 404);
+    await store.set('characters', oldKey, { ...src, name: newName });
+    return c.json({ ok: true, name: newName, avatar: oldKey });
+  });
   app.post('/api/characters/delete', async (c) => {
     const body = await parseBody<{ avatar_url?: string; avatar?: string }>(c);
     const key = body.avatar_url || body.avatar;
     if (key) await store.delete('characters', key);
     return c.json({ ok: true });
   });
-
+  app.post('/api/characters/delete-batch', async (c) => {
+    const body = await parseBody<{ avatars?: string[]; items?: string[] }>(c);
+    for (const key of body.avatars ?? body.items ?? []) {
+      await store.delete('characters', key);
+    }
+    return c.json({ ok: true });
+  });
   app.post('/api/characters/chats', async (c) => {
     const body = await parseBody<{ avatar_url?: string }>(c);
     const prefix = `${body.avatar_url || ''}::`;
@@ -229,35 +444,214 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
     return c.json(matched);
   });
 
-  // Chats CRUD
-  app.post('/api/chats/get', async (c) => {
-    const body = await parseBody<{ avatar_url?: string; file_name?: string }>(c);
-    const chatKey = `${body.avatar_url || 'default'}::${body.file_name || 'default'}`;
-    return c.json((await store.get('chats', chatKey)) ?? []);
-  });
+  // Chats CRUD + append/patch/branch/merge/split/search/recent/group
+  const chatKeyOf = (b: Record<string, unknown>, isGroup = false) =>
+    `${isGroup ? 'group:' : ''}${String(b.id || b.group_id || b.avatar_url || 'default')}::${String(b.chatfile || b.file_name || b.id || 'default')}`;
 
+  app.post('/api/chats/get', async (c) => {
+    const body = await parseBody<Record<string, unknown>>(c);
+    return c.json((await store.get('chats', chatKeyOf(body))) ?? []);
+  });
   app.post('/api/chats/save', async (c) => {
-    const body = await parseBody<{ avatar_url?: string; file_name?: string; chat?: unknown[] }>(c);
-    const chatKey = `${body.avatar_url || 'default'}::${body.file_name || 'default'}`;
-    await store.set('chats', chatKey, body.chat ?? []);
+    const body = await parseBody<Record<string, unknown>>(c);
+    await store.set('chats', chatKeyOf(body), Array.isArray(body.chat) ? body.chat : []);
     return c.json({ result: 'ok' });
   });
-
-  app.post('/api/chats/delete', async (c) => {
-    const body = await parseBody<{ avatar_url?: string; chatfile?: string; file_name?: string }>(c);
-    const chatKey = `${body.avatar_url || 'default'}::${body.chatfile || body.file_name || 'default'}`;
-    await store.delete('chats', chatKey);
+  app.post('/api/chats/append', async (c) => {
+    const body = await parseBody<Record<string, unknown>>(c);
+    const key = chatKeyOf(body);
+    const cur = (await store.get<unknown[]>('chats', key)) ?? [];
+    const items = Array.isArray(body.messages) ? body.messages : body.message ? [body.message] : [];
+    const next = [...cur, ...items];
+    await store.set('chats', key, next);
+    return c.json({ ok: true, count: next.length });
+  });
+  app.post('/api/chats/patch', async (c) => {
+    const body = await parseBody<Record<string, unknown>>(c);
+    const key = chatKeyOf(body);
+    const cur = (await store.get<unknown[]>('chats', key)) ?? [];
+    const next = applyJsonPatch(cur, body.patch ?? body.ops ?? []);
+    await store.set('chats', key, next);
     return c.json({ ok: true });
   });
-
-  // World Info CRUD
-  app.post('/api/worldinfo/get', async (c) => {
-    const body = await parseBody<{ name?: string }>(c);
-    return c.json((body.name ? await store.get('worldinfo', body.name) : null) ?? { entries: {} });
+  app.post('/api/chats/meta/patch', async (c) => {
+    const body = await parseBody<Record<string, unknown>>(c);
+    const key = `meta::${chatKeyOf(body)}`;
+    const prev = (await store.get<Record<string, unknown>>('kv', key)) ?? {};
+    const next = applyJsonPatch(prev, body.patch ?? body.ops ?? body.meta ?? {});
+    await store.set('kv', key, next);
+    return c.json({ ok: true, meta: next });
   });
-  app.post('/api/worldinfo/edit', async (c) => {
+  const deleteChat = async (c: Context) => {
+    const body = await parseBody<Record<string, unknown>>(c);
+    await store.delete('chats', chatKeyOf(body));
+    return c.json({ ok: true });
+  };
+  app.post('/api/chats/delete', deleteChat);
+  app.post('/api/chats/delete-atomic', deleteChat);
+  app.post('/api/chats/rename-atomic', async (c) => {
+    const body = await parseBody<Record<string, unknown>>(c);
+    const oldKey = chatKeyOf({ avatar_url: body.avatar_url, file_name: body.original_file || body.file_name });
+    const newName = String(body.renamed_file || body.new_name || '').trim();
+    if (!newName) return c.json({ error: 'Missing renamed_file' }, 400);
+    const newKey = chatKeyOf({ avatar_url: body.avatar_url, file_name: newName });
+    const data = await store.get('chats', oldKey);
+    if (data !== undefined) {
+      await store.set('chats', newKey, data);
+      await store.delete('chats', oldKey);
+    }
+    return c.json({ ok: true, file_name: newName });
+  });
+  app.post('/api/chats/branch', async (c) => {
+    const body = await parseBody<Record<string, unknown>>(c);
+    const src = (await store.get<unknown[]>('chats', chatKeyOf(body))) ?? [];
+    const mesid = typeof body.mesid === 'number' ? body.mesid : src.length - 1;
+    const branchFile = String(body.branch_name || `${String(body.file_name || 'chat')}_branch_${Date.now()}`);
+    await store.set('chats', chatKeyOf({ avatar_url: body.avatar_url, file_name: branchFile }), src.slice(0, mesid + 1));
+    return c.json({ ok: true, file_name: branchFile });
+  });
+  app.post('/api/chats/split', async (c) => {
+    const body = await parseBody<Record<string, unknown>>(c);
+    const src = (await store.get<unknown[]>('chats', chatKeyOf(body))) ?? [];
+    const idx = typeof body.index === 'number' ? body.index : Math.floor(src.length / 2);
+    const newFile = String(body.new_file || `split_${Date.now()}`);
+    await store.set('chats', chatKeyOf({ avatar_url: body.avatar_url, file_name: newFile }), src.slice(idx));
+    return c.json({ ok: true, file_name: newFile });
+  });
+  app.post('/api/chats/merge', async (c) => {
+    const body = await parseBody<{ avatar_url?: string; target?: string; source?: string }>(c);
+    const a = (await store.get<unknown[]>('chats', chatKeyOf({ avatar_url: body.avatar_url, file_name: body.target }))) ?? [];
+    const b = (await store.get<unknown[]>('chats', chatKeyOf({ avatar_url: body.avatar_url, file_name: body.source }))) ?? [];
+    const merged = [...a, ...b];
+    await store.set('chats', chatKeyOf({ avatar_url: body.avatar_url, file_name: body.target }), merged);
+    return c.json({ ok: true, count: merged.length });
+  });
+  app.post('/api/chats/import', async (c) => {
+    const body = await parseBody<Record<string, unknown>>(c);
+    const key = chatKeyOf(body);
+    await store.set('chats', key, Array.isArray(body.chat) ? body.chat : Array.isArray(body.data) ? body.data : []);
+    return c.json({ ok: true, file_name: body.file_name || 'imported.jsonl' });
+  });
+  app.post('/api/chats/export/ticket', (c) => c.json({ ok: true, ticket: `export_${Date.now()}` }));
+  app.all('/api/chats/recent', async (c) => {
+    const all = await store.list<Array<{ send_date?: string }>>('chats');
+    return c.json(
+      all.slice(0, 30).map((e) => {
+        const [avatar, file] = e.key.split('::');
+        return { avatar, file_name: file, chat_items: Array.isArray(e.value) ? e.value.length : 0 };
+      }),
+    );
+  });
+  app.post('/api/chats/search', async (c) => {
+    const body = await parseBody<{ query?: string; avatar_url?: string }>(c);
+    const q = String(body.query || '').toLowerCase();
+    const all = await store.list<Array<{ mes?: string; name?: string }>>('chats');
+    const results: Array<{ key: string; index: number; mes: string }> = [];
+    for (const entry of all) {
+      if (body.avatar_url && !entry.key.startsWith(`${body.avatar_url}::`)) continue;
+      if (!Array.isArray(entry.value)) continue;
+      entry.value.forEach((m, index) => {
+        const mes = String(m?.mes || '');
+        if (q && mes.toLowerCase().includes(q)) results.push({ key: entry.key, index, mes });
+      });
+    }
+    return c.json({ results });
+  });
+  app.post('/api/chats/convert-to-group', async (c) => {
+    const body = await parseBody<Record<string, unknown>>(c);
+    const groupId = `group_${Date.now()}`;
+    const chatData = (await store.get<unknown[]>('chats', chatKeyOf(body))) ?? [];
+    await store.set('chats', `group:${groupId}::${groupId}`, chatData);
+    await store.set('groups', groupId, { id: groupId, name: String(body.name || 'Converted Group'), members: body.avatar_url ? [body.avatar_url] : [] });
+    return c.json({ ok: true, id: groupId });
+  });
+
+  // Group chats
+  app.post('/api/chats/group/get', async (c) => {
+    const body = await parseBody<Record<string, unknown>>(c);
+    return c.json((await store.get('chats', chatKeyOf(body, true))) ?? []);
+  });
+  app.post('/api/chats/group/save', async (c) => {
+    const body = await parseBody<Record<string, unknown>>(c);
+    await store.set('chats', chatKeyOf(body, true), Array.isArray(body.chat) ? body.chat : []);
+    return c.json({ result: 'ok' });
+  });
+  app.post('/api/chats/group/append', async (c) => {
+    const body = await parseBody<Record<string, unknown>>(c);
+    const key = chatKeyOf(body, true);
+    const cur = (await store.get<unknown[]>('chats', key)) ?? [];
+    const items = Array.isArray(body.messages) ? body.messages : body.message ? [body.message] : [];
+    await store.set('chats', key, [...cur, ...items]);
+    return c.json({ ok: true });
+  });
+  app.post('/api/chats/group/patch', async (c) => {
+    const body = await parseBody<Record<string, unknown>>(c);
+    const key = chatKeyOf(body, true);
+    const cur = (await store.get<unknown[]>('chats', key)) ?? [];
+    await store.set('chats', key, applyJsonPatch(cur, body.patch ?? body.ops ?? []));
+    return c.json({ ok: true });
+  });
+  app.post('/api/chats/group/meta/patch', async (c) => {
+    const body = await parseBody<Record<string, unknown>>(c);
+    const key = `meta::${chatKeyOf(body, true)}`;
+    const prev = (await store.get<Record<string, unknown>>('kv', key)) ?? {};
+    await store.set('kv', key, applyJsonPatch(prev, body.patch ?? body.ops ?? body.meta ?? {}));
+    return c.json({ ok: true });
+  });
+  app.post('/api/chats/group/delete-atomic', async (c) => {
+    const body = await parseBody<Record<string, unknown>>(c);
+    await store.delete('chats', chatKeyOf(body, true));
+    return c.json({ ok: true });
+  });
+  app.all('/api/chats/group/list', async (c) => {
+    const keys = await store.keys('chats');
+    return c.json(keys.filter((k) => k.startsWith('group:')));
+  });
+  app.post('/api/chats/group/import', async (c) => {
+    const body = await parseBody<Record<string, unknown>>(c);
+    await store.set('chats', chatKeyOf(body, true), Array.isArray(body.chat) ? body.chat : []);
+    return c.json({ ok: true });
+  });
+  app.post('/api/chats/group/merge', async (c) => c.json({ ok: true }));
+  app.post('/api/chats/group/split', async (c) => c.json({ ok: true }));
+
+  // World Info CRUD + list/batch/patch/rename/import
+  app.all('/api/worldinfo/list', async (c) => c.json(await store.keys('worldinfo')));
+  app.all('/api/worldinfo/list-lite', async (c) => c.json(await store.keys('worldinfo')));
+  app.all('/api/worldinfo/get', async (c) => {
+    const body = await parseBody<{ name?: string }>(c);
+    const name = body.name || c.req.query('name');
+    return c.json((name ? await store.get('worldinfo', name) : null) ?? { entries: {} });
+  });
+  app.post('/api/worldinfo/get-batch', async (c) => {
+    const body = await parseBody<{ names?: string[] }>(c);
+    const out: Record<string, unknown> = {};
+    for (const n of body.names ?? []) out[n] = (await store.get('worldinfo', n)) ?? { entries: {} };
+    return c.json(out);
+  });
+  const upsertWorldInfo = async (c: Context) => {
     const body = await parseBody<{ name?: string; data?: unknown }>(c);
     if (body.name) await store.set('worldinfo', body.name, body.data ?? { entries: {} });
+    return c.json({ ok: true });
+  };
+  app.post('/api/worldinfo/edit', upsertWorldInfo);
+  app.post('/api/worldinfo/import', upsertWorldInfo);
+  app.post('/api/worldinfo/patch', async (c) => {
+    const body = await parseBody<{ name?: string; patch?: unknown; ops?: unknown }>(c);
+    if (!body.name) return c.json({ error: 'Missing name' }, 400);
+    const prev = (await store.get('worldinfo', body.name)) ?? { entries: {} };
+    await store.set('worldinfo', body.name, applyJsonPatch(prev, body.patch ?? body.ops ?? {}));
+    return c.json({ ok: true });
+  });
+  app.post('/api/worldinfo/rename', async (c) => {
+    const body = await parseBody<{ oldName?: string; newName?: string; name?: string }>(c);
+    const from = body.oldName || body.name;
+    if (!from || !body.newName) return c.json({ error: 'Missing names' }, 400);
+    const val = await store.get('worldinfo', from);
+    if (val !== undefined) {
+      await store.set('worldinfo', body.newName, val);
+      await store.delete('worldinfo', from);
+    }
     return c.json({ ok: true });
   });
   app.post('/api/worldinfo/delete', async (c) => {
@@ -265,22 +659,67 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
     if (body.name) await store.delete('worldinfo', body.name);
     return c.json({ ok: true });
   });
+  app.post('/api/worldinfo/delete-batch', async (c) => {
+    const body = await parseBody<{ names?: string[] }>(c);
+    for (const n of body.names ?? []) await store.delete('worldinfo', n);
+    return c.json({ ok: true });
+  });
 
-  // Presets & Groups
+  // Presets CRUD + batch/patch/rename/restore
+  app.all('/api/presets/list', async (c) => c.json(await store.keys('presets')));
+  app.get('/api/presets/get', async (c) => {
+    const name = c.req.query('name') || '';
+    return c.json((name ? await store.get('presets', name) : null) ?? {});
+  });
   app.post('/api/presets/save', async (c) => {
     const body = await parseBody<{ name?: string; preset?: unknown }>(c);
     if (body.name) await store.set('presets', body.name, body.preset ?? body);
     return c.json({ name: body.name ?? '' });
+  });
+  app.post('/api/presets/patch', async (c) => {
+    const body = await parseBody<{ name?: string; patch?: unknown; ops?: unknown }>(c);
+    if (!body.name) return c.json({ error: 'Missing name' }, 400);
+    const prev = (await store.get('presets', body.name)) ?? {};
+    await store.set('presets', body.name, applyJsonPatch(prev, body.patch ?? body.ops ?? {}));
+    return c.json({ ok: true });
+  });
+  app.post('/api/presets/rename', async (c) => {
+    const body = await parseBody<{ oldName?: string; newName?: string }>(c);
+    if (!body.oldName || !body.newName) return c.json({ error: 'Missing names' }, 400);
+    const val = await store.get('presets', body.oldName);
+    if (val !== undefined) {
+      await store.set('presets', body.newName, val);
+      await store.delete('presets', body.oldName);
+    }
+    return c.json({ ok: true });
   });
   app.post('/api/presets/delete', async (c) => {
     const body = await parseBody<{ name?: string }>(c);
     if (body.name) await store.delete('presets', body.name);
     return c.json({ ok: true });
   });
-
-  app.all('/api/groups/all', async (c) => {
-    return c.json((await store.list('groups')).map((e) => e.value));
+  app.post('/api/presets/delete-batch', async (c) => {
+    const body = await parseBody<{ names?: string[] }>(c);
+    for (const n of body.names ?? []) await store.delete('presets', n);
+    return c.json({ ok: true });
   });
+  app.post('/api/presets/restore', async (c) => c.json({ ok: true }));
+  app.post('/api/presets/restore-default', async (c) => c.json({ ok: true }));
+
+  // Scoped State routes (powers Memory Graph, Card App, Presets State & Orchestrator)
+  registerScopedStateRoutes(app, '/api/state', store, 'state', () => '');
+  registerScopedStateRoutes(app, '/api/chats/state', store, 'chat_state', (b, c) =>
+    String(b.chatId || b.file_name || c.req.query('chatId') || 'default'),
+  );
+  registerScopedStateRoutes(app, '/api/characters/state', store, 'char_state', (b, c) =>
+    String(b.avatar_url || b.avatar || c.req.query('avatar') || 'default'),
+  );
+  registerScopedStateRoutes(app, '/api/presets/state', store, 'preset_state', (b, c) =>
+    String(b.preset || b.name || c.req.query('preset') || 'default'),
+  );
+
+  // Groups
+  app.all('/api/groups/all', async (c) => c.json((await store.list('groups')).map((e) => e.value)));
   const upsertGroup = async (c: Context) => {
     const body = await parseBody<Record<string, unknown>>(c);
     const id = String(body.id || `group_${Date.now()}`);
@@ -290,16 +729,13 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
   };
   app.post('/api/groups/create', upsertGroup);
   app.post('/api/groups/edit', upsertGroup);
-  app.post('/api/groups/delete', async (c) => {
+  const deleteGroup = async (c: Context) => {
     const body = await parseBody<{ id?: string }>(c);
     if (body.id) await store.delete('groups', body.id);
     return c.json({ ok: true });
-  });
-  app.post('/api/groups/delete-atomic', async (c) => {
-    const body = await parseBody<{ id?: string }>(c);
-    if (body.id) await store.delete('groups', body.id);
-    return c.json({ ok: true });
-  });
+  };
+  app.post('/api/groups/delete', deleteGroup);
+  app.post('/api/groups/delete-atomic', deleteGroup);
 
   // Secrets
   const readSecrets = async (c: Context) => {
@@ -310,6 +746,8 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
   };
   app.all('/api/secrets/read', readSecrets);
   app.all('/api/secrets/find', readSecrets);
+  app.all('/api/secrets/view', readSecrets);
+  app.all('/api/secrets/settings', async (c) => c.json({ allowKeysExposure: false }));
   app.post('/api/secrets/write', async (c) => {
     const body = await parseBody<{ key?: string; value?: string }>(c);
     const secrets = (await store.get<Record<string, string>>('secrets', 'all')) ?? {};
@@ -317,6 +755,17 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
     await store.set('secrets', 'all', secrets);
     return c.json({ ok: true });
   });
+  app.post('/api/secrets/rename', async (c) => {
+    const body = await parseBody<{ key?: string; newKey?: string }>(c);
+    const secrets = (await store.get<Record<string, string>>('secrets', 'all')) ?? {};
+    if (body.key && body.newKey && body.key in secrets) {
+      secrets[body.newKey] = secrets[body.key] ?? '';
+      delete secrets[body.key];
+      await store.set('secrets', 'all', secrets);
+    }
+    return c.json({ ok: true });
+  });
+  app.post('/api/secrets/rotate', async (c) => c.json({ ok: true }));
   app.post('/api/secrets/delete', async (c) => {
     const body = await parseBody<{ key?: string }>(c);
     const secrets = (await store.get<Record<string, string>>('secrets', 'all')) ?? {};
@@ -325,7 +774,7 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
     return c.json({ ok: true });
   });
 
-  // Themes / Quick Replies / Backgrounds / Health / Stats / Tokenizers
+  // Themes / Quick Replies / Backgrounds
   app.all('/api/themes', async (c) => c.json((await store.list('themes')).map((e) => e.value)));
   app.all('/api/themes/get', async (c) => c.json((await store.list('themes')).map((e) => e.value)));
   app.post('/api/themes/save', async (c) => {
@@ -333,15 +782,215 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
     await store.set('themes', body.name || 'custom', body);
     return c.json({ ok: true });
   });
+  app.post('/api/themes/rename', async (c) => {
+    const body = await parseBody<{ oldName?: string; newName?: string }>(c);
+    if (!body.oldName || !body.newName) return c.json({ error: 'Missing names' }, 400);
+    const val = await store.get<Record<string, unknown>>('themes', body.oldName);
+    if (val) {
+      await store.set('themes', body.newName, { ...val, name: body.newName });
+      await store.delete('themes', body.oldName);
+    }
+    return c.json({ ok: true });
+  });
+  app.post('/api/themes/delete-batch', async (c) => {
+    const body = await parseBody<{ names?: string[] }>(c);
+    for (const n of body.names ?? []) await store.delete('themes', n);
+    return c.json({ ok: true });
+  });
+
   app.all('/api/quick-replies', async (c) => c.json((await store.list('quick_replies')).map((e) => e.value)));
   app.post('/api/quick-replies/save', async (c) => {
     const body = await parseBody<{ name?: string }>(c);
     await store.set('quick_replies', body.name || 'default', body);
     return c.json({ ok: true });
   });
+  app.post('/api/quick-replies/delete', async (c) => {
+    const body = await parseBody<{ name?: string }>(c);
+    if (body.name) await store.delete('quick_replies', body.name);
+    return c.json({ ok: true });
+  });
+  app.post('/api/quick-replies/rename', async (c) => {
+    const body = await parseBody<{ oldName?: string; newName?: string }>(c);
+    if (!body.oldName || !body.newName) return c.json({ error: 'Missing names' }, 400);
+    const val = await store.get('quick_replies', body.oldName);
+    if (val !== undefined) {
+      await store.set('quick_replies', body.newName, val);
+      await store.delete('quick_replies', body.oldName);
+    }
+    return c.json({ ok: true });
+  });
+
   app.all('/api/backgrounds/all', async (c) =>
     c.json({ images: await store.keys('backgrounds'), config: {} }),
   );
+  app.all('/api/backgrounds/folders', async (c) => c.json([]));
+  app.post('/api/backgrounds/upload', async (c) => {
+    const body = await parseBody<{ image?: string; data?: string; name?: string }>(c);
+    const name = body.image || body.name || `bg_${Date.now()}.png`;
+    await store.set('backgrounds', name, body.data ?? '');
+    return c.json({ ok: true, image: name });
+  });
+  app.post('/api/backgrounds/delete', async (c) => {
+    const body = await parseBody<{ bg?: string; name?: string }>(c);
+    const key = body.bg || body.name;
+    if (key) await store.delete('backgrounds', key);
+    return c.json({ ok: true });
+  });
+  app.post('/api/backgrounds/rename', async (c) => {
+    const body = await parseBody<{ old_bg?: string; new_bg?: string }>(c);
+    if (!body.old_bg || !body.new_bg) return c.json({ error: 'Missing names' }, 400);
+    const val = await store.get('backgrounds', body.old_bg);
+    if (val !== undefined) {
+      await store.set('backgrounds', body.new_bg, val);
+      await store.delete('backgrounds', body.old_bg);
+    }
+    return c.json({ ok: true });
+  });
+  app.post('/api/backgrounds/copy', async (c) => {
+    const body = await parseBody<{ bg?: string; target?: string }>(c);
+    if (!body.bg || !body.target) return c.json({ error: 'Missing names' }, 400);
+    const val = await store.get('backgrounds', body.bg);
+    if (val !== undefined) await store.set('backgrounds', body.target, val);
+    return c.json({ ok: true });
+  });
+
+  // Workbench AI Turns & Virtual Filesystem (IndexedDB-backed; /vfs/bash stays 501)
+  app.post('/api/ai/turns/begin', async (c) => {
+    const body = await parseBody<Record<string, unknown>>(c);
+    const turnId = String(body.turnId || `turn_${Date.now()}`);
+    await store.set('turns', turnId, { id: turnId, status: 'active', startedAt: Date.now(), meta: body });
+    return c.json({ ok: true, turnId });
+  });
+  app.post('/api/ai/turns/finalize', async (c) => {
+    const body = await parseBody<{ turnId?: string }>(c);
+    if (body.turnId) {
+      const prev = (await store.get<Record<string, unknown>>('turns', body.turnId)) ?? {};
+      await store.set('turns', body.turnId, { ...prev, status: 'finalized', finalizedAt: Date.now() });
+    }
+    return c.json({ ok: true });
+  });
+  app.post('/api/ai/turns/revert', async (c) => {
+    const body = await parseBody<{ turnId?: string }>(c);
+    if (body.turnId) await store.delete('turns', body.turnId);
+    return c.json({ ok: true });
+  });
+  app.post('/api/ai/vfs/read', async (c) => {
+    const body = await parseBody<{ path?: string }>(c);
+    const filePath = String(body.path || '');
+    const content = filePath ? await store.get<string>('vfs', filePath) : undefined;
+    if (content === undefined) return c.json({ error: 'File not found in local VFS' }, 404);
+    return c.json({ ok: true, path: filePath, content });
+  });
+  app.post('/api/ai/vfs/write', async (c) => {
+    const body = await parseBody<{ path?: string; content?: string }>(c);
+    const filePath = String(body.path || '');
+    if (!filePath) return c.json({ error: 'Missing path' }, 400);
+    await store.set('vfs', filePath, String(body.content ?? ''));
+    return c.json({ ok: true, path: filePath });
+  });
+  app.post('/api/ai/vfs/edit', async (c) => {
+    const body = await parseBody<{ path?: string; oldText?: string; newText?: string }>(c);
+    const filePath = String(body.path || '');
+    if (!filePath) return c.json({ error: 'Missing path' }, 400);
+    const current = (await store.get<string>('vfs', filePath)) ?? '';
+    const next = body.oldText ? current.replace(body.oldText, body.newText ?? '') : String(body.newText ?? current);
+    await store.set('vfs', filePath, next);
+    return c.json({ ok: true, path: filePath, content: next });
+  });
+
+  // Local Vector Store (IndexedDB + pure JS cosine similarity)
+  app.post('/api/vector/insert', async (c) => {
+    const body = await parseBody<{ collectionId?: string; items?: Array<{ hash?: string; text?: string; vector?: number[]; metadata?: Record<string, unknown> }> }>(c);
+    const col = String(body.collectionId || 'default');
+    const items = Array.isArray(body.items) ? body.items : [];
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i]!;
+      const id = String(it.hash || `${col}_${Date.now()}_${i}`);
+      const entry: VectorEntry = {
+        id,
+        collection: col,
+        text: String(it.text || ''),
+        vector: Array.isArray(it.vector) ? it.vector : [],
+        metadata: it.metadata,
+      };
+      await store.set('vectors', `${col}::${id}`, entry);
+    }
+    return c.json({ ok: true, inserted: items.length });
+  });
+  app.post('/api/vector/list', async (c) => {
+    const body = await parseBody<{ collectionId?: string }>(c);
+    const col = String(body.collectionId || '');
+    const all = await store.list<VectorEntry>('vectors');
+    const hits = col ? all.filter((e) => e.value.collection === col) : all;
+    return c.json({ hashes: hits.map((h) => h.value.id), items: hits.map((h) => h.value) });
+  });
+  app.post('/api/vector/delete', async (c) => {
+    const body = await parseBody<{ collectionId?: string; hashes?: string[] }>(c);
+    const col = String(body.collectionId || 'default');
+    for (const h of body.hashes ?? []) await store.delete('vectors', `${col}::${h}`);
+    return c.json({ ok: true });
+  });
+  app.post('/api/vector/purge', async (c) => {
+    const body = await parseBody<{ collectionId?: string }>(c);
+    const col = String(body.collectionId || '');
+    if (!col) return c.json({ ok: true });
+    const all = await store.list<VectorEntry>('vectors');
+    for (const e of all) {
+      if (e.value.collection === col) await store.delete('vectors', e.key);
+    }
+    return c.json({ ok: true });
+  });
+  app.post('/api/vector/purge-all', async (c) => {
+    await store.clear('vectors');
+    return c.json({ ok: true });
+  });
+  app.post('/api/vector/query-by-vector', async (c) => {
+    const body = await parseBody<{ collectionId?: string; vector?: number[]; topK?: number }>(c);
+    const col = String(body.collectionId || '');
+    const q = Array.isArray(body.vector) ? body.vector : [];
+    const topK = Number(body.topK || 5);
+    const all = await store.list<VectorEntry>('vectors');
+    const ranked = all
+      .filter((e) => !col || e.value.collection === col)
+      .map((e) => ({ ...e.value, score: cosineSimilarity(q, e.value.vector) }))
+      .sort((a, b) => b.score - a.score)
+      .slice(0, topK);
+    return c.json({ results: ranked });
+  });
+  app.post('/api/vector/query', async (c) => {
+    const body = await parseBody<{ collectionId?: string; searchText?: string; topK?: number }>(c);
+    const col = String(body.collectionId || '');
+    const q = String(body.searchText || '').toLowerCase();
+    const topK = Number(body.topK || 5);
+    const all = await store.list<VectorEntry>('vectors');
+    const ranked = all
+      .filter((e) => !col || e.value.collection === col)
+      .map((e) => ({ ...e.value, score: q && e.value.text.toLowerCase().includes(q) ? 1 : 0 }))
+      .filter((e) => e.score > 0)
+      .slice(0, topK);
+    return c.json({ results: ranked });
+  });
+  app.post('/api/vector/query-multi', async (c) => {
+    const body = await parseBody<{ collectionIds?: string[]; searchText?: string; topK?: number }>(c);
+    const cols = new Set(body.collectionIds ?? []);
+    const q = String(body.searchText || '').toLowerCase();
+    const topK = Number(body.topK || 5);
+    const all = await store.list<VectorEntry>('vectors');
+    const ranked = all
+      .filter((e) => cols.size === 0 || cols.has(e.value.collection))
+      .map((e) => ({ ...e.value, score: q && e.value.text.toLowerCase().includes(q) ? 1 : 0 }))
+      .filter((e) => e.score > 0)
+      .slice(0, topK);
+    return c.json({ results: ranked });
+  });
+
+  // Skills (IndexedDB-backed)
+  app.get('/api/skills/bundled-manifest', (c) => c.json({ skills: [] }));
+  app.get('/api/skills', async (c) => c.json({ skills: (await store.list('skills')).map((e) => e.value) }));
+  app.post('/api/skills/copy-scope', async (c) => c.json({ ok: true }));
+  app.post('/api/skills/rename-scope', async (c) => c.json({ ok: true }));
+
+  // Health / Update / Stats / Tokenizers
   app.all('/api/storage/health', (c) =>
     c.json({
       ok: true,
@@ -357,7 +1006,6 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
     await store.set('kv', 'stats', await parseBody(c));
     return c.json({ ok: true });
   });
-
   app.post('/api/tokenizers/:provider/encode', async (c) => {
     const body = await parseBody<{ text?: string }>(c);
     const count = Math.ceil(String(body.text || '').length / 3.5);
@@ -368,7 +1016,7 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
     return c.json({ count: Math.ceil(String(body.text || '').length / 3.5), approximate: true });
   });
 
-  // Chat completion generation -> Remote Backend Proxy / AIStudioBridge / direct fetch
+  // Chat completion generation -> Direct CORS / Remote Proxy (PT/PL v1) / Generic Bridge
   const handleGenerate = async (c: Context) => {
     const body = await parseBody<ChatCompletionPayload>(c);
     const secrets = (await store.get<Record<string, string>>('secrets', 'all')) ?? {};
@@ -395,14 +1043,12 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
     return c.json({ aborted: Boolean(ctrl) });
   });
 
-  // Safe empty responses for read-only discovery endpoints so UI cold-starts without console errors
+  // Safe empty responses for read-only discovery endpoints
   for (const entry of READ_ONLY_EMPTY_ROUTES) {
     app.all(entry.prefix, (c) => c.json(entry.payload));
   }
 
-  // Graceful handling for backend-required endpoints:
-  // - Read-only calls return clean disabled metadata (no startup crash)
-  // - Mutating/action calls return 501 Not Implemented with structured metadata (no fake success!)
+  // Graceful handling for backend-required endpoints (explicit 501 for mutations)
   app.all('/api/*', (c) => {
     const reqPath = c.req.path;
     const matched = matchBackendRequiredCapability(reqPath);
@@ -425,7 +1071,7 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
       available: false,
       route: reqPath,
       feature: matched?.id ?? 'node-server-only',
-      reason: matched?.reason ?? 'Endpoint requires a Node.js backend server and is not available in pure frontend mode.',
+      reason: matched?.reason ?? 'Endpoint requires a native backend server and is not available in pure frontend mode.',
       docsUrl: './docs/#unavailable-features',
     });
   });

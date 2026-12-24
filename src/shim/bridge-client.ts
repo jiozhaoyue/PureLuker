@@ -15,37 +15,47 @@ export interface ChatCompletionPayload {
   generation_id?: string;
 }
 
-export interface AIStudioBridgeClient {
+/**
+ * Site-agnostic companion bridge contract.
+ * Any optional userscript, MV3 extension, or local helper may mount
+ * `window.__PURELUKER_BRIDGE__` to supply CORS-free fetch, cross-tab relay,
+ * or desktop keep-alive assistance without bundling Luker UI into the extension.
+ */
+export interface PureLukerBridge {
+  readonly protocolVersion?: number;
+  readonly name?: string;
+  readonly capabilities?: readonly string[];
   chatCompletions(
     payload: ChatCompletionPayload,
     options?: { signal?: AbortSignal },
   ): Promise<Response>;
-  ping?(timeoutMs?: number): Promise<{ ready: boolean; host?: string }>;
+  fetch?(input: string, init?: RequestInit): Promise<Response>;
+  ping?(timeoutMs?: number): Promise<{ ready: boolean; host?: string; capabilities?: string[] }>;
 }
 
 declare global {
   interface Window {
-    __AISTUDIO_BRIDGE__?: AIStudioBridgeClient;
+    __PURELUKER_BRIDGE__?: PureLukerBridge;
   }
-  var __AISTUDIO_BRIDGE__: AIStudioBridgeClient | undefined;
+  var __PURELUKER_BRIDGE__: PureLukerBridge | undefined;
 }
 
 export interface BridgeClientOptions {
   directFetch?: typeof fetch;
-  getBridge?: () => AIStudioBridgeClient | null;
+  getBridge?: () => PureLukerBridge | null;
   transportState?: GenerationTransportState;
   remoteClient?: RemoteBackendClient;
 }
 
 export class BridgeClient {
   private readonly directFetch: typeof fetch;
-  private readonly getBridge: () => AIStudioBridgeClient | null;
+  private readonly getBridge: () => PureLukerBridge | null;
   private readonly transportState?: GenerationTransportState;
   private readonly remoteClient?: RemoteBackendClient;
 
   constructor(options: BridgeClientOptions = {}) {
     this.directFetch = options.directFetch ?? ((...args) => globalThis.fetch(...args));
-    this.getBridge = options.getBridge ?? (() => globalThis.__AISTUDIO_BRIDGE__ ?? null);
+    this.getBridge = options.getBridge ?? (() => globalThis.__PURELUKER_BRIDGE__ ?? null);
     this.transportState = options.transportState;
     this.remoteClient = options.remoteClient;
   }
@@ -53,6 +63,18 @@ export class BridgeClient {
   hasBridge(): boolean {
     const bridge = this.getBridge();
     return Boolean(bridge && typeof bridge.chatCompletions === 'function');
+  }
+
+  getBridgeInfo(): { connected: boolean; name: string | null; capabilities: string[] } {
+    const bridge = this.getBridge();
+    if (!bridge || typeof bridge.chatCompletions !== 'function') {
+      return { connected: false, name: null, capabilities: [] };
+    }
+    return {
+      connected: true,
+      name: bridge.name ?? 'generic-bridge',
+      capabilities: Array.isArray(bridge.capabilities) ? [...bridge.capabilities] : ['chatCompletions'],
+    };
   }
 
   async generateChatCompletion(
@@ -67,6 +89,7 @@ export class BridgeClient {
       secrets.api_key_custom ||
       secrets.api_key_openai ||
       secrets.api_key_openrouter ||
+      secrets.api_key_makersuite ||
       '';
 
     const requestBody = JSON.stringify({
@@ -81,14 +104,16 @@ export class BridgeClient {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
 
-    // Remote Backend Proxy mode (PureTavern / PureLuker v1 protocol)
-    if (this.transportState?.mode === 'remote' && this.remoteClient) {
-      if (!this.transportState.getConnectedRemote()) {
+    const mode = this.transportState?.mode ?? 'frontend';
+
+    // 1. Remote Backend Proxy mode (PureTavern / PureLuker v1 protocol)
+    if (mode === 'remote' && this.remoteClient) {
+      if (!this.transportState?.getConnectedRemote()) {
         return new Response(
           JSON.stringify({
             error: {
               message:
-                'PureLuker: Remote backend mode is active but not connected. Open Backend Config and connect first.',
+                'PureLuker: Remote backend proxy mode is active but not connected. Open transport settings and connect first.',
               code: 'REMOTE_BACKEND_NOT_CONNECTED',
             },
           }),
@@ -115,28 +140,57 @@ export class BridgeClient {
       }
     }
 
+    // 2. Generic Bridge mode (optional userscript / extension implementing window.__PURELUKER_BRIDGE__)
     const bridge = this.getBridge();
-    const useBridge =
-      payload.chat_completion_source === 'aistudio_bridge' ||
-      payload.provider === 'aistudio_bridge' ||
-      (!payload.custom_url && !secrets.api_key_openai && !secrets.api_key_makersuite && this.hasBridge());
+    const forceBridge =
+      mode === 'bridge' ||
+      payload.chat_completion_source === 'pureluker_bridge' ||
+      payload.provider === 'pureluker_bridge';
 
-    if (useBridge && bridge) {
+    if (forceBridge) {
+      if (!bridge || typeof bridge.chatCompletions !== 'function') {
+        return new Response(
+          JSON.stringify({
+            error: {
+              message:
+                'PureLuker: Bridge mode is selected, but no window.__PURELUKER_BRIDGE__ provider is mounted.',
+              code: 'BRIDGE_NOT_MOUNTED',
+              docsUrl: './docs/#bridge-protocol',
+            },
+          }),
+          { status: 503, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
       return bridge.chatCompletions(payload, { signal });
     }
 
+    // Opportunistic bridge fallback in frontend mode when no API key/custom URL is provided
+    if (bridge && typeof bridge.chatCompletions === 'function' && !apiKey && !payload.custom_url) {
+      return bridge.chatCompletions(payload, { signal });
+    }
+
+    // 3. CORS-free fetch via mounted bridge when available, otherwise direct browser fetch
     if (!apiKey && !payload.custom_url) {
       return new Response(
         JSON.stringify({
           error: {
             message:
-              'PureLuker: No AIStudioBridge detected, no Remote Backend connected, and no API key configured.',
+              'PureLuker: No API key configured, no Remote Backend Proxy connected, and no generic Bridge mounted.',
             code: 'NO_UPSTREAM_PROVIDER',
-            docsUrl: './docs/#unavailable-features',
+            docsUrl: './docs/#modes',
           },
         }),
         { status: 503, headers: { 'Content-Type': 'application/json' } },
       );
+    }
+
+    if (bridge && typeof bridge.fetch === 'function') {
+      return bridge.fetch(`${baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers,
+        body: requestBody,
+        signal,
+      });
     }
 
     return this.directFetch(`${baseUrl}/chat/completions`, {

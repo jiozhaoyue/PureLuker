@@ -1,41 +1,35 @@
 # PureLuker
 
-PureLuker is a browser-native, backend-free Web/PWA runtime for [`funnycups/Luker`](https://github.com/funnycups/Luker), built with **TypeScript (`strict: true`)**, **Hono**, **idb**, **esbuild**, and **Vitest**. It supports direct CORS-enabled APIs, **AIStudioBridge** cross-tab relay, and an optional **PureTavern-compatible Remote Backend Proxy**.
+PureLuker is a completely standalone, pure-glue, backend-free static **Web/PWA** shell for [`funnycups/Luker`](https://github.com/funnycups/Luker).
 
 - **Web App**: https://jiozhaoyue.github.io/PureLuker/
-- **Docs Site**: https://jiozhaoyue.github.io/PureLuker/docs/
+- **Docs Site (Luker editorial dark theme)**: https://jiozhaoyue.github.io/PureLuker/docs/
 - **Release (single rolling prerelease `0.0.1`)**: https://github.com/jiozhaoyue/PureLuker/releases/tag/0.0.1
+- **Docker Image**: `ghcr.io/jiozhaoyue/pureluker:0.0.1` (`:latest`)
 
 ## Architecture
 
-- Zero Luker source files are committed to this repository; builds fetch the pinned upstream tag/commit from `upstream.lock.json`.
-- Original Luker **black-and-white vector silhouette icons** are preserved verbatim without gradients or color inversion.
-- Upstream branding/title/meta/manifest strings are **dynamically replaced** with `PureLuker` during build and runtime (without breaking internal JS/CSS identifiers).
-- All versions stay locked at **`0.0.1`** with a **single rolling prerelease** (no version pile-up).
+- **Zero upstream source & zero `dist/` in git**: Only lightweight TypeScript shim glue, build scripts, icons, and CI workflows live in this repo. All artifacts (`dist/web`, zip release, Docker image) are produced strictly by CI.
+- **Full i18n dynamic rebranding**: All 16 upstream `locales/*.json` packs follow `funnycups/Luker` automatically and replace display references of `Luker` → `PureLuker` while preserving URLs and code identifiers.
+- **Original B&W vector silhouette icons**: Preserved verbatim from upstream.
+- **Honest route contracts**: `scripts/scan-contracts.mjs` inspects the **actual** registered Hono router routes (no prefix false-greens), and `scripts/generate-docs.mjs` builds the docs capability & backend-required matrix from a single source of truth.
 
-## Transport Modes (Including Remote Backend)
+```mermaid
+flowchart LR
+  UI["Upstream Luker UI (fetched at CI)"] --> SHIM["PureLuker Shim (Hono + idb)"]
+  SHIM --> IDB["IndexedDB (CRUD / State / VFS / Vectors)"]
+  SHIM --> M1["Direct CORS API (e.g. Official Gemini API)"]
+  SHIM --> M2["Remote Proxy (PT/PL v1)"]
+  SHIM --> M3["Native Backend (ST / Luker API)"]
+  SHIM --> M4["Generic Bridge (window.__PURELUKER_BRIDGE__)"]
+```
 
-PureLuker includes a Connection Manager transport panel mirroring **PureTavern**:
+## Four Transport Modes
 
-1. **Frontend / AIStudioBridge (default)**: Data lives in browser `IndexedDB`. Chat completions use CORS-enabled API keys or the `AIStudioBridge` cross-tab relay.
-2. **Remote Backend Proxy (`PT/PL v1`)**: Connects to any server implementing `pure-tavern-generation-proxy` or `pure-luker-generation-proxy` v1 (`GET /v1/health`, `POST /v1/proxy`), allowing you to reuse PureTavern's Go / Node.js / Python `remote-server` directly for SSE streaming and CORS bypass.
-
-## Unavailable / Backend-Required Features
-
-Pure frontend mode cannot run Node.js filesystem APIs, SQLite, git, or local media binaries. PureLuker handles these gracefully:
-
-- Read-only discovery endpoints return clean empty shapes (`[]`, `{ configured: false, available: false }`) to avoid startup errors.
-- Mutating backend-only endpoints return HTTP **`501 Not Implemented`** with `code: "PURELUKER_BACKEND_REQUIRED"` (never silent fake success).
-- Inspect live status anytime via `GET /api/pureluker/capabilities` or read the full matrix in the [Docs Site](https://jiozhaoyue.github.io/PureLuker/docs/#unavailable-features).
-
-| Feature | Frontend Mode | Notes |
-| --- | --- | --- |
-| Characters, Chats, World Info, Presets, Groups, Settings | Available | Persisted locally in `IndexedDB`. |
-| Chat Completions & SSE Streaming | Bridge / API / Remote Backend | Requires CORS API key, `AIStudioBridge`, or Remote Backend Proxy. |
-| Tokenizers | Approximate | Uses lightweight estimator (`approximate: true`). |
-| Server-side Extensions (install/update/git) | Unavailable (`501`) | Requires Node.js filesystem & git. |
-| Sync, SQLite Memory Graph, Multi-Agent Runtime | Unavailable (`501`) | Requires server DB/background workers. |
-| Local Media Gen / TTS / STT / File Processing | Unavailable (`501`) | Requires local binaries or server disk storage. |
+1. **Frontend Direct (default)**: Local `IndexedDB` storage + CORS-enabled APIs (including official Google Gemini OpenAI-compatible endpoint).
+2. **Remote Proxy (`PT/PL v1`)**: Connects to any server implementing `pure-tavern-generation-proxy` or `pure-luker-generation-proxy` v1 (`GET /v1/health`, `POST /v1/proxy`).
+3. **Native Backend (`ST / Luker`)**: Forwards `/api/*` directly to any running SillyTavern, Luker, or compatible server (CORS required on the target server).
+4. **Generic Bridge (`window.__PURELUKER_BRIDGE__`)**: Completely site-agnostic protocol allowing any optional companion userscript/extension to mount CORS-free `fetch` or `chatCompletions`.
 
 ## Development & Verification
 
@@ -45,8 +39,8 @@ npm run fetch-upstream
 npm run verify
 ```
 
-`npm run verify` runs `tsc --noEmit`, contract scanning, `esbuild` build (app + docs site), `vitest`, and headless Chromium subpath E2E verification.
+`npm run verify` runs `tsc --noEmit`, actual-route contract scanning, `esbuild` build (including all 16 i18n packs & Luker-style Docs site generation), `vitest`, and headless Chromium subpath E2E verification.
 
-## License & Attribution
+## License
 
-PureLuker is licensed under [AGPL-3.0](./LICENSE). Upstream UI and static assets are fetched at build time from [`funnycups/Luker`](https://github.com/funnycups/Luker) under AGPL-3.0.
+AGPL-3.0. See [LICENSE](./LICENSE). Upstream UI and assets are fetched at build time from [`funnycups/Luker`](https://github.com/funnycups/Luker) under AGPL-3.0.

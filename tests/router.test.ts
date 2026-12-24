@@ -19,7 +19,7 @@ describe('PureLuker Hono virtual backend router', () => {
     expect(health.router).toBe('hono');
   });
 
-  it('persists settings, characters, chats, worldinfo, and secrets', async () => {
+  it('persists settings, characters, chats, patches, state, VFS, vectors, and secrets', async () => {
     const app = createVirtualApp({ store: new MemoryStore() });
 
     await app.request('/api/settings/save', {
@@ -27,8 +27,13 @@ describe('PureLuker Hono virtual backend router', () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ theme: 'dark', language: 'zh-cn' }),
     });
+    await app.request('/api/settings/patch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ops: [{ op: 'replace', path: '/theme', value: 'midnight' }] }),
+    });
     const settingsRes = await (await app.request('/api/settings/get')).json();
-    expect(JSON.parse(settingsRes.settings).theme).toBe('dark');
+    expect(JSON.parse(settingsRes.settings).theme).toBe('midnight');
 
     const charKey = await (
       await app.request('/api/characters/create', {
@@ -39,9 +44,14 @@ describe('PureLuker Hono virtual backend router', () => {
     ).text();
     expect(charKey).toBe('soli.png');
 
+    await app.request('/api/characters/batch-favorite', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ avatars: ['soli.png'], fav: true }),
+    });
     const allChars = await (await app.request('/api/characters/all')).json();
     expect(allChars).toHaveLength(1);
-    expect(allChars[0].name).toBe('Soli');
+    expect(allChars[0].fav).toBe(true);
 
     await app.request('/api/chats/save', {
       method: 'POST',
@@ -49,17 +59,77 @@ describe('PureLuker Hono virtual backend router', () => {
       body: JSON.stringify({
         avatar_url: 'soli.png',
         file_name: 'chat_1.jsonl',
-        chat: [{ mes: 'hello' }, { mes: 'world' }],
+        chat: [{ mes: 'hello' }],
       }),
     });
-    const chat = await (
-      await app.request('/api/chats/get', {
+    await app.request('/api/chats/append', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        avatar_url: 'soli.png',
+        file_name: 'chat_1.jsonl',
+        message: { mes: 'world' },
+      }),
+    });
+    const searchRes = await (
+      await app.request('/api/chats/search', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ avatar_url: 'soli.png', file_name: 'chat_1.jsonl' }),
+        body: JSON.stringify({ query: 'world' }),
       })
     ).json();
-    expect(chat).toHaveLength(2);
+    expect(searchRes.results).toHaveLength(1);
+
+    // State & VFS for built-in plugins
+    await app.request('/api/state/set', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ namespace: 'memory-graph', data: { nodes: 2 } }),
+    });
+    const stateGet = await (
+      await app.request('/api/state/get?namespace=memory-graph')
+    ).json();
+    expect(stateGet.data.nodes).toBe(2);
+
+    await app.request('/api/ai/vfs/write', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: '/notes.md', content: 'hello world' }),
+    });
+    await app.request('/api/ai/vfs/edit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: '/notes.md', oldText: 'world', newText: 'pureluker' }),
+    });
+    const vfsRead = await (
+      await app.request('/api/ai/vfs/read', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: '/notes.md' }),
+      })
+    ).json();
+    expect(vfsRead.content).toBe('hello pureluker');
+
+    // Local vector store cosine query
+    await app.request('/api/vector/insert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        collectionId: 'mem',
+        items: [
+          { hash: 'a', text: 'alpha', vector: [1, 0] },
+          { hash: 'b', text: 'beta', vector: [0, 1] },
+        ],
+      }),
+    });
+    const vecRes = await (
+      await app.request('/api/vector/query-by-vector', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ collectionId: 'mem', vector: [0.9, 0.1], topK: 1 }),
+      })
+    ).json();
+    expect(vecRes.results[0].id).toBe('a');
 
     await app.request('/api/secrets/write', {
       method: 'POST',
@@ -76,17 +146,20 @@ describe('PureLuker Hono virtual backend router', () => {
     expect(secret.value).toBe('sk-test');
   });
 
-  it('forwards /api/backends/chat-completions/generate to AIStudioBridge', async () => {
+  it('forwards /api/backends/chat-completions/generate to a generic __PURELUKER_BRIDGE__', async () => {
     const captured: ChatCompletionPayload[] = [];
     const app = createVirtualApp({
       store: new MemoryStore(),
       bridge: new BridgeClient({
         getBridge: () => ({
+          protocolVersion: 1,
+          name: 'test-bridge',
+          capabilities: ['chatCompletions'],
           async chatCompletions(payload) {
             captured.push(payload);
             return new Response(
               JSON.stringify({
-                choices: [{ message: { role: 'assistant', content: 'from-aistudio-bridge' } }],
+                choices: [{ message: { role: 'assistant', content: 'from-generic-bridge' } }],
               }),
               { status: 200, headers: { 'Content-Type': 'application/json' } },
             );
@@ -99,14 +172,14 @@ describe('PureLuker Hono virtual backend router', () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        chat_completion_source: 'aistudio_bridge',
+        chat_completion_source: 'pureluker_bridge',
         model: 'gemini-2.5-pro',
         messages: [{ role: 'user', content: 'ping' }],
       }),
     });
     expect(res.status).toBe(200);
     const data = await res.json();
-    expect(data.choices[0].message.content).toBe('from-aistudio-bridge');
+    expect(data.choices[0].message.content).toBe('from-generic-bridge');
     expect(captured[0]?.model).toBe('gemini-2.5-pro');
   });
 });

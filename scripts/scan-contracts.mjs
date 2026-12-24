@@ -1,35 +1,14 @@
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import * as esbuild from 'esbuild';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const upstreamDir = process.env.PURELUKER_UPSTREAM_DIR || path.join(ROOT, '.upstream');
 const publicDir = path.join(upstreamDir, 'public');
 const manifestPath = path.join(ROOT, 'shim', 'route-manifest.json');
 const updateMode = process.argv.includes('--update');
-
-const IMPLEMENTED_PREFIXES = [
-  '/api/bootstrap',
-  '/api/settings',
-  '/api/characters',
-  '/api/chats',
-  '/api/worldinfo',
-  '/api/presets',
-  '/api/groups',
-  '/api/secrets',
-  '/api/themes',
-  '/api/quick-replies',
-  '/api/backgrounds',
-  '/api/skills',
-  '/api/state',
-  '/api/storage',
-  '/api/system',
-  '/api/stats',
-  '/api/tokenizers',
-  '/api/backends/chat-completions/generate',
-  '/api/provider-request/send',
-  '/api/generation',
-];
 
 function walkFiles(dir, out = []) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -56,30 +35,90 @@ export function scanUpstreamRoutes(dir = publicDir) {
   return Array.from(routes).sort();
 }
 
-function classifyRoute(route) {
-  if (route === '/csrf-token' || route === '/version') return 'implemented';
-  if (IMPLEMENTED_PREFIXES.some((p) => route === p || route.startsWith(`${p}/`))) {
+async function loadRouterMetadata() {
+  const tmpFile = path.join(os.tmpdir(), `pureluker-router-scan-${process.pid}.mjs`);
+  try {
+    await esbuild.build({
+      stdin: {
+        contents: `
+          export { createVirtualApp } from './src/shim/router.ts';
+          export { PURELUKER_CAPABILITIES, READ_ONLY_EMPTY_ROUTES, matchBackendRequiredCapability } from './src/shim/capabilities.ts';
+        `,
+        resolveDir: ROOT,
+        loader: 'ts',
+      },
+      bundle: true,
+      format: 'esm',
+      platform: 'node',
+      target: 'node18',
+      outfile: tmpFile,
+    });
+    const mod = await import(`${pathToFileURL(tmpFile).href}?t=${Date.now()}`);
+    const app = mod.createVirtualApp();
+    const registered = new Set();
+    const paramPatterns = [];
+    for (const r of app.routes) {
+      if (!r.path || r.path === '/api/*') continue;
+      if (r.path.includes(':')) {
+        const re = new RegExp(`^${r.path.replace(/:[^/]+/g, '[^/]+')}$`);
+        paramPatterns.push(re);
+      } else {
+        registered.add(r.path);
+      }
+    }
+    const readOnlyEmpty = new Set(mod.READ_ONLY_EMPTY_ROUTES.map((e) => e.prefix));
+    return {
+      registered,
+      paramPatterns,
+      readOnlyEmpty,
+      matchBackendRequired: mod.matchBackendRequiredCapability,
+    };
+  } finally {
+    try {
+      fs.rmSync(tmpFile, { force: true });
+    } catch {}
+  }
+}
+
+function classifyRoute(route, meta) {
+  if (meta.readOnlyEmpty.has(route)) {
+    return 'readonly_empty';
+  }
+  if (meta.registered.has(route) || meta.paramPatterns.some((re) => re.test(route))) {
     return 'implemented';
+  }
+  if (meta.matchBackendRequired(route)) {
+    return 'backend_required';
   }
   return 'degraded';
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const scanned = scanUpstreamRoutes();
+  const meta = await loadRouterMetadata();
+
+  const routesObj = {};
+  const counts = { implemented: 0, readonly_empty: 0, backend_required: 0, degraded: 0 };
+  for (const r of scanned) {
+    const status = classifyRoute(r, meta);
+    routesObj[r] = status;
+    counts[status]++;
+  }
 
   if (updateMode || !fs.existsSync(manifestPath)) {
-    const routesObj = {};
-    for (const r of scanned) routesObj[r] = classifyRoute(r);
     const manifest = {
       generatedAt: new Date().toISOString(),
+      source: 'actual-hono-router-routes',
       totalRoutes: scanned.length,
-      implementedCount: Object.values(routesObj).filter((v) => v === 'implemented').length,
-      degradedCount: Object.values(routesObj).filter((v) => v === 'degraded').length,
+      implementedCount: counts.implemented,
+      readonlyEmptyCount: counts.readonly_empty,
+      backendRequiredCount: counts.backend_required,
+      degradedCount: counts.degraded,
       routes: routesObj,
     };
     fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
     console.log(
-      `[scan-contracts] Updated route-manifest.json: ${manifest.totalRoutes} routes (${manifest.implementedCount} implemented, ${manifest.degradedCount} degraded).`,
+      `[scan-contracts] Updated route-manifest.json (actual routes): ${manifest.totalRoutes} total | ${counts.implemented} implemented | ${counts.readonly_empty} readonly_empty | ${counts.backend_required} backend_required (501) | ${counts.degraded} degraded`,
     );
     process.exit(0);
   }
@@ -88,8 +127,11 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const known = new Set(Object.keys(manifest.routes || {}));
   const missing = scanned.filter((r) => !known.has(r));
   const removed = Array.from(known).filter((r) => !scanned.includes(r));
+  const drifted = scanned.filter((r) => manifest.routes[r] && manifest.routes[r] !== routesObj[r]);
 
-  console.log(`[scan-contracts] Scanned ${scanned.length} upstream routes against ${known.size} registered contracts.`);
+  console.log(
+    `[scan-contracts] Scanned ${scanned.length} upstream routes (actual: ${counts.implemented} impl / ${counts.readonly_empty} empty / ${counts.backend_required} 501 / ${counts.degraded} degraded).`,
+  );
   if (removed.length > 0) {
     console.log(`[scan-contracts] Notice: ${removed.length} routes removed upstream.`);
   }
@@ -98,5 +140,10 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     for (const r of missing) console.error(`  - ${r}`);
     process.exit(1);
   }
-  console.log('[scan-contracts] PASS: 100% of upstream routes are accounted for.');
+  if (drifted.length > 0) {
+    console.error(`[scan-contracts] STATUS DRIFT: ${drifted.length} routes no longer match actual Hono router (run node scripts/scan-contracts.mjs --update):`);
+    for (const r of drifted.slice(0, 20)) console.error(`  - ${r}: manifest=${manifest.routes[r]} actual=${routesObj[r]}`);
+    process.exit(1);
+  }
+  console.log('[scan-contracts] PASS: 100% of upstream routes match actual Hono router implementation.');
 }

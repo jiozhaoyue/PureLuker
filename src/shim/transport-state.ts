@@ -1,16 +1,23 @@
-export const GENERATION_TRANSPORT_MODES = ['frontend', 'remote'] as const;
+export const GENERATION_TRANSPORT_MODES = ['frontend', 'remote', 'native', 'bridge'] as const;
 
 export type GenerationTransportMode = (typeof GENERATION_TRANSPORT_MODES)[number];
-export type RemoteBackendConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'error';
+export type BackendConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'error';
 
 export interface GenerationTransportSnapshot {
   mode: GenerationTransportMode;
   remote: {
     url: string;
     key: string;
-    status: RemoteBackendConnectionStatus;
+    status: BackendConnectionStatus;
     error: string | null;
     protocol: string | null;
+  };
+  native: {
+    url: string;
+    token: string;
+    status: BackendConnectionStatus;
+    error: string | null;
+    version: string | null;
   };
 }
 
@@ -20,6 +27,12 @@ export interface RemoteConnectionAttempt {
   key: string;
 }
 
+export interface NativeConnectionAttempt {
+  revision: number;
+  url: string;
+  token: string;
+}
+
 export interface ConnectedRemoteBackend {
   revision: number;
   baseUrl: URL;
@@ -27,10 +40,18 @@ export interface ConnectedRemoteBackend {
   protocol: string;
 }
 
+export interface ConnectedNativeBackend {
+  revision: number;
+  baseUrl: URL;
+  token: string;
+  version: string;
+}
+
 type TransportListener = (snapshot: GenerationTransportSnapshot) => void;
 
 const STORAGE_KEY_MODE = 'pureluker.transport.mode';
-const STORAGE_KEY_URL = 'pureluker.transport.remoteUrl';
+const STORAGE_KEY_REMOTE_URL = 'pureluker.transport.remoteUrl';
+const STORAGE_KEY_NATIVE_URL = 'pureluker.transport.nativeUrl';
 
 function safeReadStorage(key: string): string {
   try {
@@ -51,24 +72,39 @@ function safeWriteStorage(key: string, value: string): void {
   }
 }
 
+function isValidMode(value: string): value is GenerationTransportMode {
+  return (GENERATION_TRANSPORT_MODES as readonly string[]).includes(value);
+}
+
 export class GenerationTransportState {
   #mode: GenerationTransportMode = 'frontend';
+
   #remoteUrl = '';
   #remoteKey = '';
-  #remoteStatus: RemoteBackendConnectionStatus = 'disconnected';
+  #remoteStatus: BackendConnectionStatus = 'disconnected';
   #remoteError: string | null = null;
   #remoteProtocol: string | null = null;
   #remoteRevision = 0;
   #connectedRemote: ConnectedRemoteBackend | null = null;
+
+  #nativeUrl = '';
+  #nativeToken = '';
+  #nativeStatus: BackendConnectionStatus = 'disconnected';
+  #nativeError: string | null = null;
+  #nativeVersion: string | null = null;
+  #nativeRevision = 0;
+  #connectedNative: ConnectedNativeBackend | null = null;
+
   readonly #listeners = new Set<TransportListener>();
 
   constructor(options: { restorePersisted?: boolean } = {}) {
     if (options.restorePersisted) {
       const savedMode = safeReadStorage(STORAGE_KEY_MODE);
-      if (savedMode === 'remote' || savedMode === 'frontend') {
+      if (isValidMode(savedMode)) {
         this.#mode = savedMode;
       }
-      this.#remoteUrl = safeReadStorage(STORAGE_KEY_URL);
+      this.#remoteUrl = safeReadStorage(STORAGE_KEY_REMOTE_URL);
+      this.#nativeUrl = safeReadStorage(STORAGE_KEY_NATIVE_URL);
     }
   }
 
@@ -85,6 +121,13 @@ export class GenerationTransportState {
         status: this.#remoteStatus,
         error: this.#remoteError,
         protocol: this.#remoteProtocol,
+      },
+      native: {
+        url: this.#nativeUrl,
+        token: this.#nativeToken,
+        status: this.#nativeStatus,
+        error: this.#nativeError,
+        version: this.#nativeVersion,
       },
     };
   }
@@ -105,7 +148,7 @@ export class GenerationTransportState {
     this.#remoteStatus = 'disconnected';
     this.#remoteError = null;
     this.#remoteProtocol = null;
-    safeWriteStorage(STORAGE_KEY_URL, url.trim());
+    safeWriteStorage(STORAGE_KEY_REMOTE_URL, url.trim());
     this.#emit();
   }
 
@@ -158,6 +201,71 @@ export class GenerationTransportState {
       baseUrl: new URL(this.#connectedRemote.baseUrl),
       key: this.#connectedRemote.key,
       protocol: this.#connectedRemote.protocol,
+    };
+  }
+
+  updateNativeConfig(url: string, token: string): void {
+    if (this.#nativeUrl === url && this.#nativeToken === token) return;
+    this.#nativeUrl = url;
+    this.#nativeToken = token;
+    this.#nativeRevision += 1;
+    this.#connectedNative = null;
+    this.#nativeStatus = 'disconnected';
+    this.#nativeError = null;
+    this.#nativeVersion = null;
+    safeWriteStorage(STORAGE_KEY_NATIVE_URL, url.trim());
+    this.#emit();
+  }
+
+  beginNativeConnection(): NativeConnectionAttempt {
+    this.#connectedNative = null;
+    this.#nativeStatus = 'connecting';
+    this.#nativeError = null;
+    this.#emit();
+    return {
+      revision: this.#nativeRevision,
+      url: this.#nativeUrl,
+      token: this.#nativeToken,
+    };
+  }
+
+  completeNativeConnection(
+    attempt: NativeConnectionAttempt,
+    baseUrl: URL,
+    token: string,
+    version: string,
+  ): boolean {
+    if (attempt.revision !== this.#nativeRevision) return false;
+    this.#connectedNative = {
+      revision: attempt.revision,
+      baseUrl: new URL(baseUrl),
+      token,
+      version,
+    };
+    this.#nativeStatus = 'connected';
+    this.#nativeError = null;
+    this.#nativeVersion = version;
+    this.#emit();
+    return true;
+  }
+
+  failNativeConnection(revision: number, message: string): boolean {
+    if (revision !== this.#nativeRevision) return false;
+    this.#connectedNative = null;
+    this.#nativeStatus = 'error';
+    this.#nativeError = message;
+    this.#nativeVersion = null;
+    this.#emit();
+    return true;
+  }
+
+  getConnectedNative(): ConnectedNativeBackend | null {
+    if (!this.#connectedNative || this.#nativeStatus !== 'connected') return null;
+    return {
+      revision: this.#connectedNative.revision,
+      baseUrl: new URL(this.#connectedNative.baseUrl),
+      token: this.#connectedNative.token,
+      version: this.#connectedNative.version,
     };
   }
 

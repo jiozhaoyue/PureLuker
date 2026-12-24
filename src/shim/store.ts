@@ -15,6 +15,13 @@ export const STORE_NAMES = [
   'skills',
   'files',
   'backups',
+  'state',
+  'chat_state',
+  'char_state',
+  'preset_state',
+  'vectors',
+  'vfs',
+  'turns',
 ] as const;
 
 export type StoreName = (typeof STORE_NAMES)[number];
@@ -84,7 +91,7 @@ export class IndexedDBStore implements StorageAdapter {
 
   private open(): Promise<IDBPDatabase> {
     if (!this.dbPromise) {
-      this.dbPromise = openDB(this.dbName, 1, {
+      this.dbPromise = openDB(this.dbName, 2, {
         upgrade(db) {
           for (const name of STORE_NAMES) {
             if (!db.objectStoreNames.contains(name)) {

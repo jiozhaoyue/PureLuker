@@ -1,41 +1,55 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" class="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PureLuker Docs</title>
+  <title>PureLuker 文档</title>
   <link rel="icon" type="image/svg+xml" href="../favicon-dark.svg" />
   <style>
+    /* Editorial Manuscript Dark Theme aligned with upstream Luker VitePress docs */
     :root {
-      --bg: #0f1115;
-      --surface: #161a22;
-      --border: #262c38;
-      --text: #e6e9ef;
-      --muted: #98a2b3;
-      --accent: #7aa2f7;
-      --ok: #4ade80;
-      --warn: #fbbf24;
-      --bad: #f87171;
+      --bg: #1A1A1E;
+      --bg-soft: #222226;
+      --bg-mute: #2A2A2E;
+      --border: #323238;
+      --text: #E9E9ED;
+      --text-2: #B3B3BE;
+      --muted: #868692;
+      --brand: #2DD4BF;
+      --brand-2: #14B8A6;
+      --brand-soft: rgba(45, 212, 191, 0.10);
+      --accent: #FBBF24;
+      --accent-soft: rgba(251, 191, 36, 0.08);
+      --ok: #4ADE80;
+      --bad: #F87171;
+      --font-serif: "Crimson Pro", "Noto Serif SC", Georgia, serif;
+      --font-sans: "DM Sans", -apple-system, BlinkMacSystemFont, "Noto Sans SC", "PingFang SC", sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     }
     * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
     body {
       margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans CJK SC", sans-serif;
       background: var(--bg);
       color: var(--text);
-      line-height: 1.65;
+      font-family: var(--font-sans);
+      line-height: 1.7;
+      background-image:
+        radial-gradient(ellipse at 18% 12%, var(--brand-soft) 0%, transparent 45%),
+        radial-gradient(ellipse at 85% 8%, var(--accent-soft) 0%, transparent 38%);
     }
     header {
-      border-bottom: 1px solid var(--border);
-      background: rgba(15, 17, 21, 0.9);
       position: sticky;
       top: 0;
-      backdrop-filter: blur(8px);
+      z-index: 20;
+      background: rgba(26, 26, 30, 0.88);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
     }
     .nav {
-      max-width: 980px;
+      max-width: 1180px;
       margin: 0 auto;
-      padding: 14px 20px;
+      padding: 12px 24px;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -45,36 +59,115 @@
       display: flex;
       align-items: center;
       gap: 10px;
-      font-weight: 700;
-      font-size: 16px;
       color: var(--text);
       text-decoration: none;
+      font-weight: 700;
+      font-size: 16px;
     }
     .brand img { width: 24px; height: 24px; }
-    .links { display: flex; gap: 16px; flex-wrap: wrap; font-size: 14px; }
-    .links a { color: var(--muted); text-decoration: none; }
-    .links a:hover { color: var(--text); }
-    main { max-width: 980px; margin: 0 auto; padding: 32px 20px 64px; }
-    h1 { margin: 0 0 8px; font-size: 30px; }
-    h2 { margin: 36px 0 12px; font-size: 20px; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
-    p, li { color: #d0d5dd; }
-    .subtitle { color: var(--muted); margin-bottom: 24px; }
-    .card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 18px 20px;
-      margin: 14px 0;
+    .nav-links { display: flex; gap: 18px; flex-wrap: wrap; font-size: 14px; }
+    .nav-links a { color: var(--text-2); text-decoration: none; }
+    .nav-links a:hover { color: var(--brand); }
+    .layout {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 28px 24px 72px;
+      display: grid;
+      grid-template-columns: 220px minmax(0, 1fr);
+      gap: 32px;
     }
+    aside {
+      position: sticky;
+      top: 72px;
+      align-self: start;
+      border-right: 1px solid var(--border);
+      padding-right: 16px;
+      font-size: 13px;
+    }
+    aside h3 {
+      margin: 18px 0 8px;
+      font-size: 12px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    aside a {
+      display: block;
+      padding: 4px 0;
+      color: var(--text-2);
+      text-decoration: none;
+    }
+    aside a:hover { color: var(--brand); }
+    .hero { padding: 8px 0 28px; border-bottom: 1px solid var(--border); }
+    .hero-name {
+      margin: 0;
+      font-family: var(--font-serif);
+      font-size: 48px;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      background: linear-gradient(145deg, #2DD4BF 0%, #5EEAD4 42%, #FBBF24 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .hero-tagline {
+      margin: 8px 0 18px;
+      font-size: 18px;
+      color: var(--text-2);
+      max-width: 680px;
+    }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 12px;
+      margin-top: 18px;
+    }
+    .stat {
+      background: var(--bg-soft);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--brand);
+      border-radius: 4px;
+      padding: 12px 14px;
+    }
+    .stat.warn { border-left-color: var(--accent); }
+    .stat.bad { border-left-color: var(--bad); }
+    .stat .num { font-family: var(--font-mono); font-size: 24px; font-weight: 700; color: var(--text); }
+    .stat .lbl { font-size: 12px; color: var(--muted); }
+    section { margin-top: 38px; scroll-margin-top: 72px; }
+    h2 {
+      margin: 0 0 12px;
+      font-family: var(--font-serif);
+      font-size: 26px;
+      font-weight: 700;
+      color: var(--text);
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 6px;
+    }
+    h3 { margin: 18px 0 8px; font-size: 16px; color: var(--brand); }
+    p, li { color: var(--text-2); }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 14px;
+    }
+    .card {
+      background: var(--bg-soft);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--brand);
+      border-radius: 4px;
+      padding: 16px 18px;
+    }
+    .card:hover { border-left-color: var(--accent); }
+    .card h4 { margin: 0 0 6px; font-size: 15px; color: var(--text); }
     table {
       width: 100%;
       border-collapse: collapse;
       margin: 14px 0;
-      background: var(--surface);
+      background: var(--bg-soft);
       border: 1px solid var(--border);
-      border-radius: 10px;
+      border-radius: 4px;
       overflow: hidden;
-      font-size: 14px;
+      font-size: 13.5px;
     }
     th, td {
       padding: 10px 12px;
@@ -82,7 +175,7 @@
       text-align: left;
       vertical-align: top;
     }
-    th { background: #1c212c; color: var(--text); font-weight: 600; }
+    th { background: var(--bg-mute); color: var(--text); font-weight: 600; }
     tr:last-child td { border-bottom: none; }
     .badge {
       display: inline-block;
@@ -93,23 +186,37 @@
       white-space: nowrap;
     }
     .b-ok { background: rgba(74, 222, 128, 0.14); color: var(--ok); }
-    .b-warn { background: rgba(251, 191, 36, 0.14); color: var(--warn); }
+    .b-warn { background: rgba(251, 191, 36, 0.14); color: var(--accent); }
     .b-bad { background: rgba(248, 113, 113, 0.14); color: var(--bad); }
+    .muted { color: var(--muted); font-size: 12px; }
     code, pre {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      background: #0b0d11;
+      font-family: var(--font-mono);
+      background: #121216;
       border: 1px solid var(--border);
-      border-radius: 6px;
+      border-radius: 4px;
     }
-    code { padding: 1px 5px; font-size: 13px; color: #c0caf5; }
-    pre { padding: 12px 14px; overflow-x: auto; font-size: 13px; color: #c0caf5; }
-    a { color: var(--accent); }
+    code { padding: 1px 5px; font-size: 12.5px; color: #C7E8E4; }
+    pre { padding: 12px 14px; overflow-x: auto; font-size: 12.5px; color: #E2E8F0; line-height: 1.6; }
+    .route-group {
+      background: var(--bg-soft);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 12px 14px;
+      margin-bottom: 10px;
+    }
+    .route-group-head { display: flex; justify-content: space-between; margin-bottom: 6px; }
+    .route-list { display: flex; flex-wrap: wrap; gap: 6px; }
+    a { color: var(--brand); }
     footer {
       border-top: 1px solid var(--border);
-      padding: 20px;
+      padding: 22px;
       text-align: center;
       color: var(--muted);
       font-size: 13px;
+    }
+    @media (max-width: 820px) {
+      .layout { grid-template-columns: 1fr; }
+      aside { position: static; border-right: none; border-bottom: 1px solid var(--border); padding-bottom: 12px; }
     }
   </style>
 </head>
@@ -118,117 +225,238 @@
     <div class="nav">
       <a class="brand" href="../">
         <img src="../favicon-dark.svg" alt="PureLuker" />
-        <span>PureLuker Docs (0.0.1)</span>
+        <span>PureLuker Docs · 0.0.1</span>
       </a>
-      <nav class="links">
-        <a href="#modes">运行模式</a>
-        <a href="#unavailable-features">不可用功能与降级</a>
-        <a href="#remote-backend">接后端教程</a>
-        <a href="#deployment">部署方式</a>
+      <nav class="nav-links">
+        <a href="#modes">四种模式</a>
+        <a href="#gemini-official">官方 API</a>
+        <a href="#bridge-protocol">通用 Bridge</a>
+        <a href="#unavailable-features">能力与不可用清单</a>
+        <a href="#deployment">部署与 CI</a>
         <a href="../">返回应用</a>
       </nav>
     </div>
   </header>
 
-  <main>
-    <h1>PureLuker 文档</h1>
-    <p class="subtitle">基于 <code>funnycups/Luker</code> 的纯前端 Web/PWA 运行时，支持浏览器直连、AIStudioBridge 跨标签转发，以及兼容 PureTavern 协议的可选远程后端代理。</p>
+  <div class="layout">
+    <aside>
+      <h3>架构</h3>
+      <a href="#overview">纯胶水定位</a>
+      <a href="#modes">四种运行模式</a>
+      <a href="#gemini-official">官方 Gemini API</a>
+      <a href="#bridge-protocol">通用 Bridge 协议</a>
+      <h3>兼容性</h3>
+      <a href="#unavailable-features">能力矩阵</a>
+      <a href="#backend-routes">需后端路由清单</a>
+      <h3>交付</h3>
+      <a href="#deployment">部署与 Release</a>
+    </aside>
 
-    <section id="modes">
-      <h2>三种运行模式</h2>
-      <div class="card">
-        <ul>
-          <li><strong>纯前端模式（默认）</strong>：角色卡、聊天、世界书、预设、设置保存在浏览器 <code>IndexedDB</code>，通过浏览器直连支持 CORS 的 OpenAI 兼容 API。</li>
-          <li><strong>AIStudioBridge 模式</strong>：同时安装 <code>AIStudioBridge</code> 油猴脚本或 MV3 扩展，后台保留登录态的 <code>aistudio.google.com</code> 标签页，无需单独代理进程即可流式调用。</li>
-          <li><strong>远程后端代理模式（兼容 PureTavern）</strong>：在连接面板中切换为「远程后端代理 (PT/PL v1)」，填写支持 <code>pure-tavern-generation-proxy</code> 或 <code>pure-luker-generation-proxy</code> v1 协议的后端 URL 与 Access Key，绕过 CORS 并透传 SSE 流。</li>
-        </ul>
+    <main>
+      <div class="hero" id="overview">
+        <h1 class="hero-name">PureLuker</h1>
+        <p class="hero-tagline">基于 <code>funnycups/Luker</code> 上游前端构建的纯胶水、零后端静态 Web/PWA 外壳。代码仓不存上游源码、不存 <code>dist/</code>，全部产物由 CI 编译并发布至 GitHub Pages、Release 与 GHCR。</p>
+        <div class="stats">
+          <div class="stat"><div class="num">504</div><div class="lbl">上游扫描路由总数</div></div>
+          <div class="stat"><div class="num">151</div><div class="lbl">已真实前端化路由</div></div>
+          <div class="stat warn"><div class="num">6</div><div class="lbl">只读安全空探测</div></div>
+          <div class="stat bad"><div class="num">220</div><div class="lbl">明确需后端 (501)</div></div>
+        </div>
       </div>
-    </section>
 
-    <section id="unavailable-features">
-      <h2>不可用 / 需后端功能清单</h2>
-      <p>纯前端静态环境无法提供 Node.js 进程、本地文件系统、SQLite 或 Python 依赖。PureLuker 对不可用项采取<strong>读写分离的优雅降级</strong>：</p>
-      <ul>
-        <li>只读探测接口返回空结构（<code>[]</code> / <code>{ enabled: false, available: false }</code>），避免启动白屏和控制台报错刷屏；</li>
-        <li>写操作或强后端依赖操作返回 HTTP <code>501 Not Implemented</code> 与 <code>code: "PURELUKER_BACKEND_REQUIRED"</code>，绝不静默伪造保存成功；</li>
-        <li>实时能力状态可通过 <code>GET /api/pureluker/capabilities</code> 查看。</li>
-      </ul>
+      <section id="modes">
+        <h2>四种运行模式（可自由组合）</h2>
+        <div class="grid">
+          <div class="card">
+            <h4>1. 纯前端直连（默认）</h4>
+            <p>全部数据保存在浏览器 <code>IndexedDB</code>，直接调用支持 CORS 的官方 OpenAI / Gemini / OpenRouter 兼容接口，零服务器依赖。</p>
+          </div>
+          <div class="card">
+            <h4>2. 远程代理（PT/PL v1）</h4>
+            <p>兼容 <code>pure-tavern-generation-proxy</code> 与 <code>pure-luker-generation-proxy</code> v1 协议（<code>GET /v1/health</code> + <code>POST /v1/proxy</code>），可复用轻量 Go/Node/Python 转发器。</p>
+          </div>
+          <div class="card">
+            <h4>3. 原生后端直连（ST / Luker）</h4>
+            <p>填入运行中的 SillyTavern / Luker / 兼容后端 URL 与可选 Bearer Token，将 <code>/api/*</code> 直接转发至目标后端（需目标允许 CORS）。</p>
+          </div>
+          <div class="card">
+            <h4>4. 通用伴生桥接</h4>
+            <p>与任何具体站点彻底解耦。任何可选扩展或脚本只要挂载 <code>window.__PURELUKER_BRIDGE__</code>，即可提供免 CORS <code>fetch</code> 或中继能力。</p>
+          </div>
+        </div>
+      </section>
 
-      <table>
-        <thead>
+      <section id="gemini-official">
+        <h2>官方 Gemini API 直连指南</h2>
+        <p>推荐使用 Google 官方 API Key 直接接入，稳定、合规且无需任何第三方桥接：</p>
+        <pre>Base URL: https://generativelanguage.googleapis.com/v1beta/openai
+API Key : Google AI Studio / Google Cloud 申请的官方 Gemini API Key
+Model   : gemini-2.5-pro / gemini-2.5-flash</pre>
+      </section>
+
+      <section id="bridge-protocol">
+        <h2>通用 Bridge 协议（<code>window.__PURELUKER_BRIDGE__</code>）</h2>
+        <p>PureLuker 完全独立，不绑定任何外部桥接仓。如需编写可选伴生脚本（例如免 CORS 转发），仅需实现以下最小接口：</p>
+        <pre>window.__PURELUKER_BRIDGE__ = {
+  protocolVersion: 1,
+  name: 'my-companion-bridge',
+  capabilities: ['chatCompletions', 'fetch'],
+  async chatCompletions(payload, { signal }) {
+    return new Response(/* JSON or SSE */);
+  },
+  async fetch(url, init) {
+    return fetch(url, init);
+  },
+};</pre>
+      </section>
+
+      <section id="unavailable-features">
+        <h2>能力矩阵与明确不可用清单</h2>
+        <p>本表由 <code>scripts/generate-docs.mjs</code> 直接读取 <code>src/shim/capabilities.ts</code> 与 <code>shim/route-manifest.json</code> 自动生成。写操作遇后端依赖路由一律返回 HTTP <code>501</code> 与 <code>code: "PURELUKER_BACKEND_REQUIRED"</code>，绝不静默伪造成功。</p>
+        <table>
+          <thead>
+            <tr>
+              <th>功能域 / 代表前缀</th>
+              <th>纯前端状态</th>
+              <th>当前实现 / 原因</th>
+              <th>替代方案</th>
+            </tr>
+          </thead>
+          <tbody>
           <tr>
-            <th>功能模块</th>
-            <th>纯前端状态</th>
-            <th>原因与当前行为</th>
-            <th>替代方案</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td>角色卡 / 聊天 / 世界书 / 预设 / 群组 / 设置 / 主题</td>
+            <td><strong>角色卡 / 聊天 / 群聊 / 世界书 / 预设 / 主题 / 快速回复 / 设置 / 密钥</strong><br/><span class="muted">/api/bootstrap, /api/settings, /api/characters, /api/chats …</span></td>
             <td><span class="badge b-ok">可用</span></td>
-            <td>由 Hono 虚拟路由 + <code>idb</code> 持久化在浏览器本地 <code>IndexedDB</code>。</td>
-            <td>建议定期导出备份。</td>
+            <td>通过 Hono 虚拟路由与 IndexedDB 全本地持久化（含 patch、分支、合并、拆分、搜索、批量操作）。</td>
+            <td>无需额外配置，纯浏览器开箱即用。</td>
           </tr>
+
           <tr>
-            <td>聊天补全与流式生成 (SSE)</td>
-            <td><span class="badge b-warn">需 API / 桥接 / 后端</span></td>
-            <td>纯静态站无内置模型算力。</td>
-            <td>使用支持 CORS 的 API、<code>AIStudioBridge</code>，或连接远程后端代理。</td>
+            <td><strong>内置插件状态（记忆图、Card App、Workbench 虚拟文件系统与回合）</strong><br/><span class="muted">/api/state, /api/chats/state, /api/characters/state, /api/presets/state …</span></td>
+            <td><span class="badge b-ok">可用</span></td>
+            <td>基于 IndexedDB 对象表全前端实现（记忆图、角色/聊天/预设状态、Skills 与 VFS 文本读写）。</td>
+            <td>无需额外配置，纯浏览器开箱即用。</td>
           </tr>
+
           <tr>
-            <td>Tokenizer 精确分词计数</td>
+            <td><strong>向量存储与余弦检索</strong><br/><span class="muted">/api/vector/</span></td>
+            <td><span class="badge b-ok">可用</span></td>
+            <td>向量写入、列表、删除、清空与余弦相似度检索在浏览器 IndexedDB 内完成。</td>
+            <td>无需额外配置，纯浏览器开箱即用。</td>
+          </tr>
+
+          <tr>
+            <td><strong>对话生成与 SSE 流式传输</strong><br/><span class="muted">/api/backends/chat-completions/generate, /api/provider-request/send, /api/generation/</span></td>
+            <td><span class="badge b-warn">需 API / 代理 / 后端</span></td>
+            <td>支持浏览器直连（含官方 Gemini/OpenAI API Key）、远程代理（PT/PL v1）、原生 ST/Luker 后端直连与通用 Bridge 协议。</td>
+            <td>填写支持 CORS 的官方 API Key、连接 PT/PL v1 代理、直连 ST/Luker 后端，或挂载通用 Bridge。</td>
+          </tr>
+
+          <tr>
+            <td><strong>Tokenizer 精确分词计数</strong><br/><span class="muted">/api/tokenizers/</span></td>
             <td><span class="badge b-warn">近似降级</span></td>
-            <td>浏览器无法直接运行原生 Python/Node 分词器，采用字符比例估算并返回 <code>approximate: true</code>。</td>
-            <td>精确计数需完整 Luker 后端。</td>
+            <td>纯静态壳未内置原生分词器，使用轻量字符估算并返回 approximate: true。</td>
+            <td>切换到「原生后端直连 (ST/Luker)」模式可获精确分词。</td>
           </tr>
-          <tr>
-            <td>服务端扩展安装 / 更新 / Git 操作</td>
-            <td><span class="badge b-bad">不可用 (501)</span></td>
-            <td>需要 Node.js 文件系统与 <code>git</code> CLI。发现接口返回 <code>[]</code>，写入接口返回 <code>501</code>。</td>
-            <td>使用完整 Luker 服务端/桌面端。</td>
-          </tr>
-          <tr>
-            <td>云盘/本地同步、SQLite 记忆图谱、多 Agent 运行时</td>
-            <td><span class="badge b-bad">不可用 (501)</span></td>
-            <td>依赖本地 SQLite、常驻进程或磁盘文件系统。状态接口返回 <code>configured: false</code>。</td>
-            <td>纯前端下手动导入导出，或部署完整 Luker。</td>
-          </tr>
-          <tr>
-            <td>本地生图 / TTS / STT / 服务端文件处理</td>
-            <td><span class="badge b-bad">不可用 (501)</span></td>
-            <td>依赖本地代理、ffmpeg 或服务端存储目录。</td>
-            <td>改用支持浏览器直连的外部 API 或完整 Luker。</td>
-          </tr>
-        </tbody>
-      </table>
-    </section>
 
-    <section id="remote-backend">
-      <h2>连接远程后端（兼容 PureTavern 协议）</h2>
-      <div class="card">
-        <p>PureLuker 的远程后端协议与 <strong>PureTavern</strong> 完全互通，可直接复用 PureTavern 的 Go / Node.js / Python <code>remote-server</code>：</p>
+          <tr>
+            <td><strong>Workbench Shell 执行（bash）与服务端 WS 桥</strong><br/><span class="muted">/api/ai/vfs/bash, /api/ai/ws-bridge, /api/ai/page/action</span></td>
+            <td><span class="badge b-bad">需后端 (501)</span></td>
+            <td>浏览器沙箱无法创建本地操作系统 Shell 子进程。</td>
+            <td>切换到「原生后端直连」连接完整 Luker 后端。</td>
+          </tr>
+
+          <tr>
+            <td><strong>服务端扩展安装（git）与 Node.js 服务端插件</strong><br/><span class="muted">/api/extensions/install, /api/extensions/update, /api/extensions/delete, /api/extensions/move …</span></td>
+            <td><span class="badge b-bad">需后端 (501)</span></td>
+            <td>依赖 Node.js 文件系统、服务端动态模块加载与 git 命令。</td>
+            <td>需要完整 Luker 服务端/桌面端。</td>
+          </tr>
+
+          <tr>
+            <td><strong>服务端磁盘同步 / S3 / 多用户鉴权 / 自动备份</strong><br/><span class="muted">/api/sync/, /api/backups/, /api/users/</span></td>
+            <td><span class="badge b-bad">需后端 (501)</span></td>
+            <td>依赖服务端磁盘持久化、多租户账号鉴权或后台调度任务。</td>
+            <td>纯前端请定期导出备份，或连接完整 Luker 服务端。</td>
+          </tr>
+
+          <tr>
+            <td><strong>服务端生图 / TTS / STT / 翻译 / Horde / 搜索代理</strong><br/><span class="muted">/api/sd/, /api/images/, /api/image-metadata/, /api/tts/ …</span></td>
+            <td><span class="badge b-bad">需后端 (501)</span></td>
+            <td>依赖本地媒体二进制（ffmpeg/python）、服务端存储目录或无 CORS 搜索爬虫代理。</td>
+            <td>使用原生后端直连模式，或支持 CORS 的外部媒体 API。</td>
+          </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="backend-routes">
+        <h2>上游需后端 / 未前端化路由分组（自动扫描）</h2>
+        <p>当前共 <strong>347</strong> 条上游路由尚未在纯前端实现或明确需要后端能力（点击右上角切换「原生后端直连」即可完整使用）：</p>
+        <div class="route-group"><div class="route-group-head"><strong>/api/sd</strong><span class="muted">69 条</span></div><div class="route-list"><code>/api/sd/</code> <code>/api/sd/aimlapi/generate-image</code> <code>/api/sd/aimlapi/models</code> <code>/api/sd/bfl/generate</code> <code>/api/sd/character-sources/complete-staged-promotion</code> <code>/api/sd/character-sources/fetch-image</code> <code>/api/sd/character-sources/promote-local-image</code> <code>/api/sd/character-sources/promote-staged</code> <span class="muted">… (+61)</span></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/users</strong><span class="muted">65 条</span></div><div class="route-list"><code>/api/users/announcements/list</code> <code>/api/users/announcements/me/mark-read</code> <code>/api/users/backup/ticket</code> <code>/api/users/backups/config/get</code> <code>/api/users/backups/config/save</code> <code>/api/users/backups/prune</code> <code>/api/users/change-avatar</code> <code>/api/users/change-name</code> <span class="muted">… (+57)</span></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/backends</strong><span class="muted">23 条</span></div><div class="route-list"><code>/api/backends/chat-completions/jobs/active</code> <code>/api/backends/chat-completions/jobs/cancel</code> <code>/api/backends/chat-completions/jobs/status</code> <code>/api/backends/chat-completions/multimodal-models/aimlapi</code> <code>/api/backends/chat-completions/multimodal-models/chutes</code> <code>/api/backends/chat-completions/multimodal-models/electronhub</code> <code>/api/backends/chat-completions/multimodal-models/mistral</code> <code>/api/backends/chat-completions/multimodal-models/moonshot</code> <span class="muted">… (+15)</span></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/tokenizers</strong><span class="muted">18 条</span></div><div class="route-list"><code>/api/tokenizers/claude/decode</code> <code>/api/tokenizers/command-a/decode</code> <code>/api/tokenizers/command-r/decode</code> <code>/api/tokenizers/deepseek/decode</code> <code>/api/tokenizers/gemma/decode</code> <code>/api/tokenizers/gpt2/decode</code> <code>/api/tokenizers/jamba/decode</code> <code>/api/tokenizers/llama/decode</code> <span class="muted">… (+10)</span></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/sync</strong><span class="muted">12 条</span></div><div class="route-list"><code>/api/sync/v1/availability</code> <code>/api/sync/v1/backends</code> <code>/api/sync/v1/categories</code> <code>/api/sync/v1/conflicts/diff</code> <code>/api/sync/v1/conflicts/resolve</code> <code>/api/sync/v1/conflicts/value</code> <code>/api/sync/v1/device</code> <code>/api/sync/v1/listener/select</code> <span class="muted">… (+4)</span></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/horde</strong><span class="muted">11 条</span></div><div class="route-list"><code>/api/horde/cancel-task</code> <code>/api/horde/caption-image</code> <code>/api/horde/generate-image</code> <code>/api/horde/generate-text</code> <code>/api/horde/sd-models</code> <code>/api/horde/sd-samplers</code> <code>/api/horde/status</code> <code>/api/horde/task-status</code> <span class="muted">… (+3)</span></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/plugins</strong><span class="muted">9 条</span></div><div class="route-list"><code>/api/plugins/edge-tts/generate</code> <code>/api/plugins/edge-tts/list</code> <code>/api/plugins/edge-tts/probe</code> <code>/api/plugins/fandom/probe</code> <code>/api/plugins/fandom/probe-mediawiki</code> <code>/api/plugins/fandom/scrape</code> <code>/api/plugins/fandom/scrape-mediawiki</code> <code>/api/plugins/office/parse</code> <span class="muted">… (+1)</span></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/speech</strong><span class="muted">9 条</span></div><div class="route-list"><code>/api/speech/elevenlabs/history</code> <code>/api/speech/elevenlabs/history-audio</code> <code>/api/speech/elevenlabs/synthesize</code> <code>/api/speech/elevenlabs/voice-settings</code> <code>/api/speech/elevenlabs/voices</code> <code>/api/speech/elevenlabs/voices/add</code> <code>/api/speech/pollinations/generate</code> <code>/api/speech/pollinations/voices</code> <span class="muted">… (+1)</span></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/openai</strong><span class="muted">8 条</span></div><div class="route-list"><code>/api/openai/caption-image</code> <code>/api/openai/chutes/generate-voice</code> <code>/api/openai/custom/generate-voice</code> <code>/api/openai/electronhub/generate-voice</code> <code>/api/openai/electronhub/models</code> <code>/api/openai/generate-image</code> <code>/api/openai/generate-video</code> <code>/api/openai/generate-voice</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/translate</strong><span class="muted">8 条</span></div><div class="route-list"><code>/api/translate/bing</code> <code>/api/translate/deepl</code> <code>/api/translate/deeplx</code> <code>/api/translate/google</code> <code>/api/translate/libre</code> <code>/api/translate/lingva</code> <code>/api/translate/onering</code> <code>/api/translate/yandex</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/extensions</strong><span class="muted">7 条</span></div><div class="route-list"><code>/api/extensions/branches</code> <code>/api/extensions/delete</code> <code>/api/extensions/install</code> <code>/api/extensions/move</code> <code>/api/extensions/switch</code> <code>/api/extensions/update</code> <code>/api/extensions/version</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/google</strong><span class="muted">7 条</span></div><div class="route-list"><code>/api/google/caption-image</code> <code>/api/google/generate-image</code> <code>/api/google/generate-native-tts</code> <code>/api/google/generate-video</code> <code>/api/google/generate-voice</code> <code>/api/google/list-native-voices</code> <code>/api/google/list-voices</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/image-metadata</strong><span class="muted">7 条</span></div><div class="route-list"><code>/api/image-metadata/all</code> <code>/api/image-metadata/folders/assign</code> <code>/api/image-metadata/folders/create</code> <code>/api/image-metadata/folders/delete</code> <code>/api/image-metadata/folders/set-thumbnails</code> <code>/api/image-metadata/folders/unassign</code> <code>/api/image-metadata/folders/update</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/images</strong><span class="muted">6 条</span></div><div class="route-list"><code>/api/images/copy</code> <code>/api/images/delete</code> <code>/api/images/delete-batch</code> <code>/api/images/folders</code> <code>/api/images/list</code> <code>/api/images/upload</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/skills</strong><span class="muted">6 条</span></div><div class="route-list"><code>/api/skills/</code> <code>/api/skills/extract-embed/execute</code> <code>/api/skills/extract-embed/preview</code> <code>/api/skills/import-bundled</code> <code>/api/skills/import-from-url</code> <code>/api/skills/pack-for-embed</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/debug</strong><span class="muted">5 条</span></div><div class="route-list"><code>/api/debug/capture/artifact/</code> <code>/api/debug/capture/memory</code> <code>/api/debug/capture/node-heap</code> <code>/api/debug/capture/status</code> <code>/api/debug/export</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/files</strong><span class="muted">5 条</span></div><div class="route-list"><code>/api/files/delete</code> <code>/api/files/delete-batch</code> <code>/api/files/sanitize-filename</code> <code>/api/files/upload</code> <code>/api/files/verify</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/novelai</strong><span class="muted">5 条</span></div><div class="route-list"><code>/api/novelai/generate</code> <code>/api/novelai/generate-image</code> <code>/api/novelai/generate-voice</code> <code>/api/novelai/import-vibe</code> <code>/api/novelai/status</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/openrouter</strong><span class="muted">5 条</span></div><div class="route-list"><code>/api/openrouter/credits</code> <code>/api/openrouter/image/generate</code> <code>/api/openrouter/models/image</code> <code>/api/openrouter/models/multimodal</code> <code>/api/openrouter/models/providers</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/search</strong><span class="muted">5 条</span></div><div class="route-list"><code>/api/search/images</code> <code>/api/search/page-images</code> <code>/api/search/query</code> <code>/api/search/transcript</code> <code>/api/search/visit</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/avatars</strong><span class="muted">4 条</span></div><div class="route-list"><code>/api/avatars/copy</code> <code>/api/avatars/delete</code> <code>/api/avatars/get</code> <code>/api/avatars/upload</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/backups</strong><span class="muted">4 条</span></div><div class="route-list"><code>/api/backups/chat/delete</code> <code>/api/backups/chat/download</code> <code>/api/backups/chat/get</code> <code>/api/backups/chat/prune</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/ai</strong><span class="muted">3 条</span></div><div class="route-list"><code>/api/ai/page/action</code> <code>/api/ai/vfs/bash</code> <code>/api/ai/ws-bridge</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/assets</strong><span class="muted">3 条</span></div><div class="route-list"><code>/api/assets/delete</code> <code>/api/assets/download</code> <code>/api/assets/get</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/data-maid</strong><span class="muted">3 条</span></div><div class="route-list"><code>/api/data-maid/delete</code> <code>/api/data-maid/finalize</code> <code>/api/data-maid/report</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/extra</strong><span class="muted">3 条</span></div><div class="route-list"><code>/api/extra/caption</code> <code>/api/extra/classify</code> <code>/api/extra/classify/labels</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/sprites</strong><span class="muted">3 条</span></div><div class="route-list"><code>/api/sprites/delete</code> <code>/api/sprites/upload</code> <code>/api/sprites/upload-zip</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/vector</strong><span class="muted">3 条</span></div><div class="route-list"><code>/api/vector/models</code> <code>/api/vector/rerank</code> <code>/api/vector/test</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/azure</strong><span class="muted">2 条</span></div><div class="route-list"><code>/api/azure/generate</code> <code>/api/azure/list</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/chats</strong><span class="muted">2 条</span></div><div class="route-list"><code>/api/chats/</code> <code>/api/chats/state/</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/content</strong><span class="muted">2 条</span></div><div class="route-list"><code>/api/content/importURL</code> <code>/api/content/importUUID</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/docs</strong><span class="muted">2 条</span></div><div class="route-list"><code>/api/docs/file</code> <code>/api/docs/list</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/media</strong><span class="muted">2 条</span></div><div class="route-list"><code>/api/media/delete</code> <code>/api/media/deletion-candidates</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/moving-ui</strong><span class="muted">2 条</span></div><div class="route-list"><code>/api/moving-ui</code> <code>/api/moving-ui/save</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/nanogpt</strong><span class="muted">2 条</span></div><div class="route-list"><code>/api/nanogpt/credits</code> <code>/api/nanogpt/models/providers</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/presets</strong><span class="muted">2 条</span></div><div class="route-list"><code>/api/presets/</code> <code>/api/presets/import-url</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/request-inspector</strong><span class="muted">2 条</span></div><div class="route-list"><code>/api/request-inspector/:id</code> <code>/api/request-inspector/events</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/trash</strong><span class="muted">2 条</span></div><div class="route-list"><code>/api/trash/commit</code> <code>/api/trash/restore</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/anthropic</strong><span class="muted">1 条</span></div><div class="route-list"><code>/api/anthropic/caption-image</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/characters</strong><span class="muted">1 条</span></div><div class="route-list"><code>/api/characters/</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/groups</strong><span class="muted">1 条</span></div><div class="route-list"><code>/api/groups/</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/minimax</strong><span class="muted">1 条</span></div><div class="route-list"><code>/api/minimax/generate-voice</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/settings</strong><span class="muted">1 条</span></div><div class="route-list"><code>/api/settings/</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/state</strong><span class="muted">1 条</span></div><div class="route-list"><code>/api/state/</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/stats</strong><span class="muted">1 条</span></div><div class="route-list"><code>/api/stats/recreate</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/themes</strong><span class="muted">1 条</span></div><div class="route-list"><code>/api/themes/</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/transient-sessions</strong><span class="muted">1 条</span></div><div class="route-list"><code>/api/transient-sessions/close</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/volcengine</strong><span class="muted">1 条</span></div><div class="route-list"><code>/api/volcengine/generate-voice</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/worldinfo</strong><span class="muted">1 条</span></div><div class="route-list"><code>/api/worldinfo/</code></div></div>
+      </section>
+
+      <section id="deployment">
+        <h2>部署方式与纯胶水 CI 策略</h2>
         <ul>
-          <li><code>GET /v1/health</code>：Bearer Key 鉴权，返回 <code>{ status: "ok", protocol: "pure-tavern-generation-proxy" | "pure-luker-generation-proxy", protocolVersion: 1 }</code></li>
-          <li><code>POST /v1/proxy</code>：接收前端构造的最终请求并透传 JSON 或 SSE 流式响应</li>
+          <li><strong>GitHub Pages</strong>：推送 <code>main</code> 后由 CI 拉取上游、全量替换 16 种语言包品牌文案、跑通 E2E 后自动发布应用与本 Docs 站。</li>
+          <li><strong>Docker (GHCR)</strong>：CI 自动构建并推送 <code>ghcr.io/&lt;owner&gt;/pureluker:0.0.1</code> 与 <code>:latest</code>（基于 <code>nginx:alpine</code>）。</li>
+          <li><strong>静态平台</strong>：Cloudflare Pages / Vercel / Netlify 构建命令 <code>npm ci &amp;&amp; npm run fetch-upstream &amp;&amp; npm run build</code>，输出目录 <code>dist/web</code>。</li>
+          <li><strong>版本策略</strong>：统一锁定 <code>0.0.1</code>，Release 始终仅保留唯一一个滚动覆盖的 <code>0.0.1</code> prerelease；代码仓严禁提交 <code>dist/</code> 或上游源码。</li>
         </ul>
-        <p>在 PureLuker 连接面板（Connection Manager）顶部找到 <strong>PureLuker 传输</strong> → 切换为 <strong>远程后端代理 (PT/PL v1)</strong> → 填入 URL 与 Key → 点击<strong>连接</strong>。</p>
-      </div>
-    </section>
-
-    <section id="deployment">
-      <h2>部署方式与版本策略</h2>
-      <ul>
-        <li><strong>GitHub Pages</strong>：仓库推送 <code>main</code> 后自动构建并部署主应用与 <code>/docs/</code>。</li>
-        <li><strong>Cloudflare Pages / Vercel / Netlify</strong>：构建命令 <code>npm ci &amp;&amp; npm run fetch-upstream &amp;&amp; npm run build</code>，输出目录 <code>dist/web</code>。</li>
-        <li><strong>Docker</strong>：使用仓库内 <code>Dockerfile</code> 与 <code>docker-compose.yml</code> 一键部署。</li>
-        <li><strong>版本策略</strong>：全仓库统一锁定 <code>0.0.1</code>，Release 始终仅保留<strong>唯一一个滚动覆盖的 <code>0.0.1</code> prerelease</strong>，不堆叠版本号。</li>
-      </ul>
-    </section>
-  </main>
+      </section>
+    </main>
+  </div>
 
   <footer>
-    PureLuker (0.0.1) · 上游前端基于 <a href="https://github.com/funnycups/Luker" target="_blank" rel="noopener">funnycups/Luker</a> (AGPL-3.0) · 图标保留上游黑白矢量剪影原色
+    PureLuker (0.0.1) · 上游前端与文档主题风格参考 <a href="https://github.com/funnycups/Luker" target="_blank" rel="noopener">funnycups/Luker</a> (AGPL-3.0) · 图标保留上游黑白矢量剪影原色
   </footer>
 </body>
 </html>

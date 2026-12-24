@@ -2,12 +2,14 @@ import { createVirtualApp, canHandlePath } from './router.js';
 import { BridgeClient } from './bridge-client.js';
 import { GenerationTransportState } from './transport-state.js';
 import { RemoteBackendClient } from './remote-backend-client.js';
+import { NativeBackendClient } from './native-backend-client.js';
 import { installTransportUi } from './transport-ui.js';
 import { installDynamicBranding } from './branding.js';
 
 const nativeFetch = globalThis.fetch.bind(globalThis);
 const transportState = new GenerationTransportState({ restorePersisted: true });
 const remoteClient = new RemoteBackendClient(nativeFetch, transportState);
+const nativeClient = new NativeBackendClient(nativeFetch, transportState);
 const bridgeClient = new BridgeClient({
   directFetch: nativeFetch,
   transportState,
@@ -57,11 +59,39 @@ function rewriteStaticUrlIfNeeded(parsed: URL): string | null {
   return null;
 }
 
+async function dispatchApiRequest(apiPath: string, search: string, req: Request): Promise<Response> {
+  // PureLuker local capability inspection always runs locally
+  if (apiPath === '/api/pureluker/capabilities') {
+    return app.fetch(req);
+  }
+
+  // Native ST / Luker backend mode: forward API calls directly when connected
+  if (transportState.mode === 'native' && transportState.getConnectedNative()) {
+    try {
+      return await nativeClient.forward(apiPath, search, req);
+    } catch (err) {
+      return new Response(
+        JSON.stringify({
+          error: {
+            message: err instanceof Error ? err.message : 'Native backend request failed.',
+            code: 'NATIVE_BACKEND_ERROR',
+          },
+        }),
+        { status: 502, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+  }
+
+  return app.fetch(req);
+}
+
 (globalThis as Record<string, unknown>).__PURELUKER_APP__ = app;
 (globalThis as Record<string, unknown>).__PURELUKER_BASE_PATH__ = BASE_PATH;
 (globalThis as Record<string, unknown>).__PURELUKER_TRANSPORT__ = {
   state: transportState,
   remote: remoteClient,
+  native: nativeClient,
+  bridge: bridgeClient,
 };
 (globalThis as Record<string, unknown>).__PURELUKER_SHIM__ = {
   version: '0.0.1',
@@ -69,6 +99,8 @@ function rewriteStaticUrlIfNeeded(parsed: URL): string | null {
   app,
   transportState,
   remoteClient,
+  nativeClient,
+  bridgeClient,
 };
 
 globalThis.fetch = async function pureLukerFetch(
@@ -88,7 +120,7 @@ globalThis.fetch = async function pureLukerFetch(
           input instanceof Request
             ? new Request(canonicalUrl, input)
             : new Request(canonicalUrl, init);
-        return await app.fetch(req);
+        return await dispatchApiRequest(apiPath, parsed.search, req);
       }
       const rewrittenStatic = rewriteStaticUrlIfNeeded(parsed);
       if (rewrittenStatic) {
@@ -152,7 +184,7 @@ if (typeof XMLHttpRequest !== 'undefined') {
           if (method !== 'GET' && method !== 'HEAD' && body != null && !(body instanceof Document)) {
             reqInit.body = body;
           }
-          Promise.resolve(app.fetch(new Request(canonicalUrl, reqInit)))
+          Promise.resolve(dispatchApiRequest(apiPath, parsed.search, new Request(canonicalUrl, reqInit)))
             .then(async (res: Response) => {
               const text = await res.text();
               Object.defineProperty(this, 'readyState', { value: 4, configurable: true });
@@ -175,7 +207,7 @@ if (typeof XMLHttpRequest !== 'undefined') {
   };
 }
 
-// Virtual WebSocket shim for Luker's local ws-delivery channel (no Node backend in PureLuker)
+// Virtual WebSocket shim for Luker's local ws-delivery channel when not connected to a native backend
 const NativeWebSocket = globalThis.WebSocket;
 if (typeof NativeWebSocket === 'function') {
   class PureLukerVirtualWebSocket extends EventTarget {
@@ -240,7 +272,7 @@ if (typeof NativeWebSocket === 'function') {
     const protoList = Array.isArray(protocols) ? protocols : protocols ? [protocols] : [];
     const isLukerTicket = protoList.some((p) => String(p).startsWith('luker-ws-ticket.'));
     const isLocalWs = urlStr.includes('/ws/delivery') || urlStr.includes('/api/ws') || isLukerTicket;
-    if (isLocalWs) {
+    if (isLocalWs && transportState.mode !== 'native') {
       return new PureLukerVirtualWebSocket(urlStr, protocols);
     }
     return protocols !== undefined ? new NativeWebSocket(url, protocols) : new NativeWebSocket(url);
@@ -259,7 +291,7 @@ if (typeof NativeWebSocket === 'function') {
 if (typeof document !== 'undefined') {
   const bootUi = () => {
     installDynamicBranding();
-    installTransportUi(transportState, remoteClient);
+    installTransportUi(transportState, remoteClient, nativeClient, bridgeClient);
   };
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', bootUi, { once: true });

@@ -1,8 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import os from 'node:os';
 import { execFileSync } from 'node:child_process';
 import * as esbuild from 'esbuild';
+import { generateDocsSite } from './generate-docs.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const upstreamDir = process.env.PURELUKER_UPSTREAM_DIR || path.join(ROOT, '.upstream');
@@ -70,7 +72,6 @@ const vendorBuildResults = await Promise.all(
 console.log('[build] Bundled upstream vendor modules:', vendorBuildResults.filter(Boolean).join(', '));
 
 // 3. Rewrite root-relative static asset paths in dist/web (.js, .mjs, .css, .html)
-//    so the site works cleanly on ANY subpath (e.g. GitHub Pages /PureLuker/) as well as root /
 const STATIC_PREFIXES =
   '(?:scripts/|lib/|css/|img/|webfonts/|locales/|assets/|data/|default-user/|docs/|lib\\.core\\.bundle\\.js|lib\\.optional\\.bundle\\.js|codemirror\\.bundle\\.js|script\\.js|lib\\.js|init\\.js|style\\.css)';
 
@@ -84,31 +85,19 @@ const SKIP_REWRITE = new Set([
 function walkFiles(dir, out = []) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      walkFiles(full, out);
-    } else {
-      out.push(full);
-    }
+    if (entry.isDirectory()) walkFiles(full, out);
+    else out.push(full);
   }
   return out;
 }
 
-const jsImportRe = new RegExp(
-  `((?:from|import)\\s*\\(?\\s*['"\`])\\/(${STATIC_PREFIXES}[^'"\`]*['"\`])`,
-  'g',
-);
+const jsImportRe = new RegExp(`((?:from|import)\\s*\\(?\\s*['"\`])\\/(${STATIC_PREFIXES}[^'"\`]*['"\`])`, 'g');
 const jsDynamicPathRe = new RegExp(
   `(['"\`])\\/(${STATIC_PREFIXES}[^'"\`\\n]*\\.(?:js|mjs|css|json|png|jpg|jpeg|webp|svg|woff2?|ttf|wasm|html))(['"\`])`,
   'g',
 );
-const cssUrlRe = new RegExp(
-  `(url\\(\\s*['"]?|@import\\s+['"])\\/(${STATIC_PREFIXES}[^'")\\s]+)`,
-  'g',
-);
-const htmlAttrRe = new RegExp(
-  `((?:href|src)=["'])\\/(${STATIC_PREFIXES}[^"']+)`,
-  'g',
-);
+const cssUrlRe = new RegExp(`(url\\(\\s*['"]?|@import\\s+['"])\\/(${STATIC_PREFIXES}[^'")\\s]+)`, 'g');
+const htmlAttrRe = new RegExp(`((?:href|src)=["'])\\/(${STATIC_PREFIXES}[^"']+)`, 'g');
 
 let rewrittenCount = 0;
 for (const filePath of walkFiles(distWeb)) {
@@ -141,7 +130,47 @@ for (const filePath of walkFiles(distWeb)) {
 }
 console.log(`[build] Rewrote root-relative static paths in ${rewrittenCount} files for subpath portability.`);
 
-// 4. Bundle PureLuker TypeScript + Hono + idb shim into a single production bundle via esbuild
+// 4. Full i18n dynamic branding replacement across ALL upstream locales/*.json
+const tmpBranding = path.join(os.tmpdir(), `pureluker-branding-${process.pid}.mjs`);
+try {
+  await esbuild.build({
+    entryPoints: [path.join(ROOT, 'src', 'shim', 'branding.ts')],
+    bundle: true,
+    format: 'esm',
+    platform: 'node',
+    target: 'node18',
+    outfile: tmpBranding,
+  });
+  const { replaceBrandInLocaleObject } = await import(`${pathToFileURL(tmpBranding).href}?t=${Date.now()}`);
+  const localesDir = path.join(distWeb, 'locales');
+  if (fs.existsSync(localesDir)) {
+    let localeFilesUpdated = 0;
+    let totalReplacements = 0;
+    for (const file of fs.readdirSync(localesDir)) {
+      if (!file.endsWith('.json')) continue;
+      const full = path.join(localesDir, file);
+      const raw = fs.readFileSync(full, 'utf8');
+      if (!raw.includes('Luker')) continue;
+      const parsed = JSON.parse(raw);
+      const next = replaceBrandInLocaleObject(parsed);
+      const nextRaw = `${JSON.stringify(next, null, 2)}\n`;
+      const beforeCount = (raw.match(/\bLuker\b/g) || []).length;
+      const afterCount = (nextRaw.match(/\bLuker\b/g) || []).length;
+      if (nextRaw !== raw) {
+        fs.writeFileSync(full, nextRaw, 'utf8');
+        localeFilesUpdated++;
+        totalReplacements += Math.max(0, beforeCount - afterCount);
+      }
+    }
+    console.log(`[build] Rebranded ${localeFilesUpdated} i18n locale files (${totalReplacements} brand tokens replaced, URLs & keys preserved).`);
+  }
+} finally {
+  try {
+    fs.rmSync(tmpBranding, { force: true });
+  } catch {}
+}
+
+// 5. Bundle PureLuker TypeScript + Hono + idb shim into a single production bundle via esbuild
 await esbuild.build({
   entryPoints: [path.join(ROOT, 'src', 'shim', 'entry.ts')],
   bundle: true,
@@ -151,9 +180,9 @@ await esbuild.build({
   outfile: path.join(distWeb, 'pureluker-shim.js'),
 });
 
-// 5. Dynamic branding replacement helper (replaces upstream title/meta/description without breaking JS/CSS identifiers)
+// 6. Dynamic branding replacement helper for HTML
 const BRAND_NAME = 'PureLuker';
-const BRAND_DESC = 'PureLuker — Browser-native frontend with optional remote backend proxy and AIStudioBridge support.';
+const BRAND_DESC = 'PureLuker — Pure frontend Web/PWA shell with direct CORS APIs, PT/PL v1 remote proxy, native ST/Luker backend mode, and generic Bridge protocol.';
 
 function applyHtmlBranding(rawHtml, injectShim = false) {
   let out = rawHtml;
@@ -163,14 +192,8 @@ function applyHtmlBranding(rawHtml, injectShim = false) {
     /(<meta\s+name=["'](?:description|application-name|apple-mobile-web-app-title)["']\s+content=["'])[^"']*(['"])/gi,
     (_m, pre, post) => `${pre}${/description/i.test(pre) ? BRAND_DESC : BRAND_NAME}${post}`,
   );
-  out = out.replace(
-    /(<meta\s+property=["']og:title["']\s+content=["'])[^"']*(['"])/gi,
-    `$1${BRAND_NAME}$2`,
-  );
-  out = out.replace(
-    /(<meta\s+property=["']og:description["']\s+content=["'])[^"']*(['"])/gi,
-    `$1${BRAND_DESC}$2`,
-  );
+  out = out.replace(/(<meta\s+property=["']og:title["']\s+content=["'])[^"']*(['"])/gi, `$1${BRAND_NAME}$2`);
+  out = out.replace(/(<meta\s+property=["']og:description["']\s+content=["'])[^"']*(['"])/gi, `$1${BRAND_DESC}$2`);
 
   if (!/name=["']description["']/i.test(out)) {
     out = out.replace(/<head>/i, `<head>\n    <meta name="description" content="${BRAND_DESC}">`);
@@ -181,7 +204,6 @@ function applyHtmlBranding(rawHtml, injectShim = false) {
   if (!/name=["']application-name["']/i.test(out)) {
     out = out.replace(/<head>/i, `<head>\n    <meta name="application-name" content="${BRAND_NAME}">`);
   }
-
   if (injectShim && !out.includes('pureluker-shim.js')) {
     out = out.replace(/<head>/i, '<head>\n    <script src="./pureluker-shim.js"></script>');
   }
@@ -196,7 +218,7 @@ if (fs.existsSync(loginPath)) {
   fs.writeFileSync(loginPath, applyHtmlBranding(fs.readFileSync(loginPath, 'utf8'), false), 'utf8');
 }
 
-// 6. Patch dist/web/manifest.json dynamically for PureLuker PWA
+// 7. Patch dist/web/manifest.json dynamically for PureLuker PWA
 const webManifestPath = path.join(distWeb, 'manifest.json');
 if (fs.existsSync(webManifestPath)) {
   const manifest = JSON.parse(fs.readFileSync(webManifestPath, 'utf8'));
@@ -205,12 +227,12 @@ if (fs.existsSync(webManifestPath)) {
   manifest.description = BRAND_DESC;
   manifest.start_url = './';
   manifest.scope = './';
-  manifest.background_color = '#15171A';
-  manifest.theme_color = '#15171A';
+  manifest.background_color = '#1A1A1E';
+  manifest.theme_color = '#1A1A1E';
   fs.writeFileSync(webManifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
 }
 
-// 7. Use original Luker B&W vector silhouette icons (exact polarity, zero gradients/inversion)
+// 8. Copy original Luker B&W vector silhouette icons
 const iconCopies = [
   ['favicon.ico', 'favicon.ico'],
   ['favicon.png', 'favicon.png'],
@@ -237,10 +259,11 @@ for (const [src, dst] of iconCopies) {
   }
 }
 
-// 8. Copy static Docs site into dist/web/docs/
+// 9. Generate single-source-of-truth Docs site and copy into dist/web/docs/
+await generateDocsSite();
 if (fs.existsSync(docsSiteDir)) {
   fs.cpSync(docsSiteDir, path.join(distWeb, 'docs'), { recursive: true });
-  console.log('[build] Copied docs site to dist/web/docs/');
+  console.log('[build] Copied generated Luker-style docs site to dist/web/docs/');
 }
 
 // Ensure Luker's transparent background placeholder exists for static hosting
@@ -251,10 +274,8 @@ fs.writeFileSync(
   Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVQI12NgAAIAAAUAAeImBZsAAAAASUVORK5CYII=', 'base64'),
 );
 
-// Add .nojekyll so GitHub Pages serves everything cleanly
 fs.writeFileSync(path.join(distWeb, '.nojekyll'), '', 'utf8');
 
-// Rewrite dynamic stylesheet/asset hrefs like `= '/css/...'` in JS modules
 const actPillPath = path.join(distWeb, 'scripts', 'activity-pill.js');
 if (fs.existsSync(actPillPath)) {
   const txt = fs.readFileSync(actPillPath, 'utf8').replace(/['"]\.\.\/css\/activity-pill\.css['"]|['"]\/css\/activity-pill\.css['"]/g, "'css/activity-pill.css'");
