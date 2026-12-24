@@ -1,6 +1,6 @@
 {
   "name": "pureluker",
-  "version": "0.0.1",
+  "version": "0.1.0-rc.1",
   "private": true,
   "type": "module",
   "description": "Pure frontend, backend-free static Web/PWA runtime for funnycups/Luker built with TypeScript, Hono, idb, and esbuild.",
