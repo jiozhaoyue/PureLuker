@@ -1,4 +1,4 @@
-FROM node:22-alpine AS builder
+FROM --platform=$BUILDPLATFORM node:22-alpine AS builder
 RUN apk add --no-cache git
 WORKDIR /app
 COPY package.json package-lock.json ./
