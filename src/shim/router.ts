@@ -68,7 +68,63 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
     });
   };
   app.all('/api/bootstrap', handleBootstrap);
-  app.all('/api/bootstrap/metadata', handleBootstrap);
+  app.all('/api/bootstrap/metadata', async (c) => {
+    const secrets = (await store.get<Record<string, string>>('secrets', 'all')) ?? {};
+    const secretState: Record<string, boolean> = {};
+    for (const [k, v] of Object.entries(secrets)) {
+      if (v) secretState[k] = true;
+    }
+    return c.json({
+      account: 'pureluker-local',
+      enable_extensions: true,
+      enable_extensions_auto_update: false,
+      enable_accounts: false,
+      request_compression: { enabled: false },
+      secret_state: secretState,
+    });
+  });
+  app.post('/api/ws-ticket', (c) =>
+    c.json({ ticket: `pureluker_${Date.now().toString(36)}` }),
+  );
+
+    app.get('/api/settings/fields', async (c) => {
+    const saved = (await store.get<Record<string, unknown>>('kv', 'settings')) ?? {};
+    const fields = Object.keys(saved).map((key) => ({ path: key, group: 'root' }));
+    return c.json({
+      groups: fields.length ? ['root'] : [],
+      fields,
+    });
+  });
+  app.get('/api/settings/group', async (c) => {
+    const saved = (await store.get<Record<string, unknown>>('kv', 'settings')) ?? {};
+    return c.json(saved);
+  });
+  app.get('/api/settings/field', async (c) => {
+    const fieldPath = c.req.query('path') || '';
+    const saved = (await store.get<Record<string, unknown>>('kv', 'settings')) ?? {};
+    return c.json(fieldPath ? (saved[fieldPath] ?? null) : null);
+  });
+  app.get('/api/resources/catalog', async (c) => {
+    const themes = (await store.list('themes')).map((e) => String((e.value as Record<string, unknown>)?.name || e.key));
+    const worldNames = (await store.list('worldinfo')).map((e) => e.key);
+    const quickReplies = (await store.list('quick_replies')).map((e) => e.key);
+    return c.json({
+      presets: {
+        novel: [],
+        openai: [],
+        textgenerationwebui: [],
+        kobold: [],
+        instruct: [],
+        context: [],
+        sysprompt: [],
+        reasoning: [],
+      },
+      worldInfo: { names: worldNames, items: [] },
+      themes: { names: themes, builtin: [], user: themes },
+      movingUI: [],
+      quickReplies,
+    });
+  });
 
   app.all('/api/settings/get', async (c) => {
     const [settings, themes, worldNames, presets] = await Promise.all([
@@ -267,6 +323,13 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
   });
   app.all('/api/backgrounds/all', async (c) =>
     c.json({ images: await store.keys('backgrounds'), config: {} }),
+  );
+  app.all('/api/extensions/discover', (c) => c.json([]));
+  app.all('/api/sync/v1/status', (c) =>
+    c.json({ configured: false, enabled: false, backends: {}, errors: {}, pending: [], conflicts: [], notices: [] }),
+  );
+  app.all('/api/sync/status', (c) =>
+    c.json({ configured: false, enabled: false, backends: {}, errors: {}, pending: [], conflicts: [], notices: [] }),
   );
   app.all('/api/skills/bundled-manifest', (c) => c.json({ skills: [] }));
   app.all('/api/state/list', (c) => c.json([]));

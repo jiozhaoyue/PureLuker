@@ -1,38 +1,146 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process';
 import * as esbuild from 'esbuild';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const upstreamDir = process.env.PURELUKER_UPSTREAM_DIR || path.join(ROOT, '.upstream');
 const upstreamPublic = path.join(upstreamDir, 'public');
+const upstreamNodeModules = path.join(upstreamDir, 'node_modules');
 const distDir = path.join(ROOT, 'dist');
 const distWeb = path.join(distDir, 'web');
-const distExt = path.join(distDir, 'extension');
 const iconsDir = path.join(ROOT, 'assets', 'icons');
-const lock = JSON.parse(fs.readFileSync(path.join(ROOT, 'upstream.lock.json'), 'utf8'));
-const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
-
-const REPO_SLUG = process.env.GITHUB_REPOSITORY || 'jiozhaoyue/PureLuker';
-const [REPO_OWNER, REPO_NAME] = REPO_SLUG.split('/');
-const PAGES_BASE_URL = (
-  process.env.PURELUKER_PAGES_URL || `https://${REPO_OWNER}.github.io/${REPO_NAME}/`
-).replace(/\/+$/, '/');
-const USERSCRIPT_RAW_URL = `https://github.com/${REPO_SLUG}/releases/download/latest/PureLuker.user.js`;
-const USERSCRIPT_VERSION = `${pkg.version}.${lock.commit.slice(0, 7)}`;
 
 if (!fs.existsSync(path.join(upstreamPublic, 'index.html'))) {
   throw new Error(`Upstream public/ not found at ${upstreamPublic}. Run npm run fetch-upstream first.`);
 }
 
+// 0. Ensure upstream JS dependencies are installed (no native compilation needed)
+if (!fs.existsSync(path.join(upstreamNodeModules, 'lodash'))) {
+  console.log('[build] Installing upstream Luker frontend JS dependencies (--omit=dev --ignore-scripts)...');
+  execFileSync('npm', ['ci', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund'], {
+    cwd: upstreamDir,
+    stdio: 'inherit',
+  });
+}
+
 fs.rmSync(distDir, { recursive: true, force: true });
 fs.mkdirSync(distWeb, { recursive: true });
-fs.mkdirSync(distExt, { recursive: true });
 
 // 1. Copy upstream Luker public/ intact into dist/web/
 fs.cpSync(upstreamPublic, distWeb, { recursive: true });
 
-// 2. Bundle PureLuker TypeScript + Hono + idb shim into a single production bundle via esbuild
+// Ensure dynamic user.css exists so index.html never 404s on static hosts
+const userCssPath = path.join(distWeb, 'css', 'user.css');
+if (!fs.existsSync(userCssPath)) {
+  fs.mkdirSync(path.dirname(userCssPath), { recursive: true });
+  fs.writeFileSync(userCssPath, '/* PureLuker user stylesheet */\n', 'utf8');
+}
+
+// 2. Bundle upstream Luker vendor libraries (lib.core, lib.optional, codemirror) via esbuild
+const vendorEntries = [
+  ['lib-bundle-core.js', 'lib.core.bundle.js'],
+  ['lib-bundle-optional.js', 'lib.optional.bundle.js'],
+  ['lib-bundle-codemirror.js', 'codemirror.bundle.js'],
+];
+
+const vendorBuildResults = await Promise.all(
+  vendorEntries.map(async ([srcName, outName]) => {
+    const entryPath = path.join(upstreamPublic, srcName);
+    if (!fs.existsSync(entryPath)) return null;
+    await esbuild.build({
+      entryPoints: [entryPath],
+      bundle: true,
+      format: 'esm',
+      platform: 'browser',
+      target: 'es2022',
+      minify: true,
+      nodePaths: [upstreamNodeModules],
+      define: {
+        'process.env.NODE_ENV': '"production"',
+        global: 'globalThis',
+      },
+      outfile: path.join(distWeb, outName),
+    });
+    return outName;
+  }),
+);
+console.log('[build] Bundled upstream vendor modules:', vendorBuildResults.filter(Boolean).join(', '));
+
+// 3. Rewrite root-relative static asset paths in dist/web (.js, .mjs, .css, .html)
+//    so the site works cleanly on ANY subpath (e.g. GitHub Pages /PureLuker/) as well as root /
+const STATIC_PREFIXES =
+  '(?:scripts/|lib/|css/|img/|webfonts/|locales/|assets/|data/|default-user/|lib\\.core\\.bundle\\.js|lib\\.optional\\.bundle\\.js|codemirror\\.bundle\\.js|script\\.js|lib\\.js|init\\.js|style\\.css)';
+
+const SKIP_REWRITE = new Set([
+  'pureluker-shim.js',
+  'lib.core.bundle.js',
+  'lib.optional.bundle.js',
+  'codemirror.bundle.js',
+]);
+
+function walkFiles(dir, out = []) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      walkFiles(full, out);
+    } else {
+      out.push(full);
+    }
+  }
+  return out;
+}
+
+const jsImportRe = new RegExp(
+  `((?:from|import)\\s*\\(?\\s*['"\`])\\/(${STATIC_PREFIXES}[^'"\`]*['"\`])`,
+  'g',
+);
+const jsDynamicPathRe = new RegExp(
+  `(['"\`])\\/(${STATIC_PREFIXES}[^'"\`\\n]*\\.(?:js|mjs|css|json|png|jpg|jpeg|webp|svg|woff2?|ttf|wasm|html))(['"\`])`,
+  'g',
+);
+const cssUrlRe = new RegExp(
+  `(url\\(\\s*['"]?|@import\\s+['"])\\/(${STATIC_PREFIXES}[^'")\\s]+)`,
+  'g',
+);
+const htmlAttrRe = new RegExp(
+  `((?:href|src)=["'])\\/(${STATIC_PREFIXES}[^"']+)`,
+  'g',
+);
+
+let rewrittenCount = 0;
+for (const filePath of walkFiles(distWeb)) {
+  const relFromWeb = path.relative(distWeb, filePath).split(path.sep).join('/');
+  if (SKIP_REWRITE.has(relFromWeb)) continue;
+
+  const ext = path.extname(filePath).toLowerCase();
+  if (!['.js', '.mjs', '.css', '.html'].includes(ext)) continue;
+
+  const dirRel = path.dirname(relFromWeb);
+  const depth = dirRel === '.' ? 0 : dirRel.split('/').length;
+  const relPrefix = depth === 0 ? './' : '../'.repeat(depth);
+
+  const orig = fs.readFileSync(filePath, 'utf8');
+  let next = orig;
+
+  if (ext === '.js' || ext === '.mjs') {
+    next = next.replace(jsImportRe, `$1${relPrefix}$2`);
+    next = next.replace(jsDynamicPathRe, `$1${relPrefix}$2$3`);
+  } else if (ext === '.css') {
+    next = next.replace(cssUrlRe, `$1${relPrefix}$2`);
+  } else if (ext === '.html') {
+    next = next.replace(htmlAttrRe, `$1${relPrefix}$2`);
+  }
+
+  if (next !== orig) {
+    fs.writeFileSync(filePath, next, 'utf8');
+    rewrittenCount++;
+  }
+}
+console.log(`[build] Rewrote root-relative static paths in ${rewrittenCount} files for subpath portability.`);
+
+// 4. Bundle PureLuker TypeScript + Hono + idb shim into a single production bundle via esbuild
 await esbuild.build({
   entryPoints: [path.join(ROOT, 'src', 'shim', 'entry.ts')],
   bundle: true,
@@ -42,7 +150,7 @@ await esbuild.build({
   outfile: path.join(distWeb, 'pureluker-shim.js'),
 });
 
-// 3. Patch dist/web/index.html (inject bundled shim first, relative base href, PureLuker title)
+// 5. Patch dist/web/index.html (inject bundled shim first, relative base href, PureLuker title)
 const indexPath = path.join(distWeb, 'index.html');
 let html = fs.readFileSync(indexPath, 'utf8');
 html = html.replace(/<title>[^<]*<\/title>/i, '<title>PureLuker</title>');
@@ -53,17 +161,20 @@ if (!html.includes('pureluker-shim.js')) {
 }
 fs.writeFileSync(indexPath, html, 'utf8');
 
-// 4. Patch dist/web/manifest.json
+// 6. Patch dist/web/manifest.json for PWA
 const webManifestPath = path.join(distWeb, 'manifest.json');
 if (fs.existsSync(webManifestPath)) {
   const manifest = JSON.parse(fs.readFileSync(webManifestPath, 'utf8'));
   manifest.name = 'PureLuker';
   manifest.short_name = 'PureLuker';
   manifest.start_url = './';
+  manifest.scope = './';
+  manifest.background_color = '#0d1017';
+  manifest.theme_color = '#0d1017';
   fs.writeFileSync(webManifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
 }
 
-// 5. Replace all Luker icons with PureLuker dark-silhouette icons
+// 7. Replace all Luker icons with redesigned PureLuker vector/high-DPI dark-default icons
 const iconCopies = [
   ['favicon.ico', 'favicon.ico'],
   ['favicon.png', 'favicon.png'],
@@ -90,57 +201,21 @@ for (const [src, dst] of iconCopies) {
   }
 }
 
-// 6. Compile Tampermonkey Userscript via esbuild (true isomorphic TS build)
-const userscriptBanner = `// ==UserScript==
-// @name         PureLuker
-// @namespace    https://github.com/${REPO_SLUG}
-// @version      ${USERSCRIPT_VERSION}
-// @description  在 AI Studio 页内一键全屏热切 PureLuker（TypeScript + esbuild 同构编译，桌面/手机油猴通用，自动同步上游 Luker ${lock.tag}）
-// @match        https://aistudio.google.com/*
-// @grant        GM_getValue
-// @grant        GM_setValue
-// @grant        GM_registerMenuCommand
-// @downloadURL  ${USERSCRIPT_RAW_URL}
-// @updateURL    ${USERSCRIPT_RAW_URL}
-// @run-at       document-idle
-// ==/UserScript==`;
+// Ensure Luker's transparent background placeholder exists for static hosting
+const bgDir = path.join(distWeb, 'backgrounds');
+fs.mkdirSync(bgDir, { recursive: true });
+fs.writeFileSync(
+  path.join(bgDir, '__transparent.png'),
+  Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVQI12NgAAIAAAUAAeImBZsAAAAASUVORK5CYII=', 'base64'),
+);
 
-await esbuild.build({
-  entryPoints: [path.join(ROOT, 'src', 'launcher', 'userscript.ts')],
-  bundle: true,
-  format: 'iife',
-  target: 'es2022',
-  banner: { js: userscriptBanner },
-  define: { __PURELUKER_DEFAULT_URL__: JSON.stringify(PAGES_BASE_URL) },
-  outfile: path.join(distDir, 'PureLuker.user.js'),
-});
-fs.copyFileSync(path.join(distDir, 'PureLuker.user.js'), path.join(distWeb, 'PureLuker.user.js'));
+// Add .nojekyll so GitHub Pages serves everything cleanly
+fs.writeFileSync(path.join(distWeb, '.nojekyll'), '', 'utf8');
 
-// 7. Compile MV3 Extension via esbuild (shares exact same TS launcher + offline web/)
-fs.copyFileSync(path.join(ROOT, 'extension', 'manifest.json'), path.join(distExt, 'manifest.json'));
-await Promise.all([
-  esbuild.build({
-    entryPoints: [path.join(ROOT, 'src', 'extension', 'background.ts')],
-    bundle: true,
-    format: 'esm',
-    target: 'es2022',
-    outfile: path.join(distExt, 'background.js'),
-  }),
-  esbuild.build({
-    entryPoints: [path.join(ROOT, 'src', 'launcher', 'mv3-content.ts')],
-    bundle: true,
-    format: 'iife',
-    target: 'es2022',
-    outfile: path.join(distExt, 'content-launcher.js'),
-  }),
-]);
-fs.mkdirSync(path.join(distExt, 'icons'), { recursive: true });
-for (const sz of [16, 48, 128]) {
-  fs.copyFileSync(path.join(iconsDir, `ext-${sz}.png`), path.join(distExt, 'icons', `ext-${sz}.png`));
+// Rewrite dynamic stylesheet/asset hrefs like `= '/css/...'` in JS modules
+const actPillPath = path.join(distWeb, 'scripts', 'activity-pill.js');
+if (fs.existsSync(actPillPath)) {
+  const txt = fs.readFileSync(actPillPath, 'utf8').replace(/['"]\.\.\/css\/activity-pill\.css['"]|['"]\/css\/activity-pill\.css['"]/g, "'css/activity-pill.css'");
+  fs.writeFileSync(actPillPath, txt, 'utf8');
 }
-fs.cpSync(distWeb, path.join(distExt, 'web'), { recursive: true });
-
-console.log('[build] PureLuker TypeScript + Hono + esbuild build succeeded:');
-console.log(`  - Static Web (Pages/Serverless/Docker): ${distWeb}`);
-console.log(`  - Tampermonkey Userscript:              ${path.join(distDir, 'PureLuker.user.js')}`);
-console.log(`  - MV3 Extension (offline + overlay):    ${distExt}`);
+console.log('[build] PureLuker static Web/PWA build succeeded:', distWeb);

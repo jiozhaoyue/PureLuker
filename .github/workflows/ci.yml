@@ -7,28 +7,20 @@ on:
     branches: [main]
 
 jobs:
-  verify-and-build:
+  verify:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
-          cache: 'npm'
-      - name: Install dependencies
+          node-version: 20
+          cache: npm
+      - name: Install PureLuker dependencies
         run: npm ci
       - name: Fetch pinned upstream Luker
         run: npm run fetch-upstream
-      - name: Typecheck, contract scan, build, and test
+      - name: Install upstream JS dependencies (no native builds)
+        working-directory: .upstream
+        run: npm ci --omit=dev --ignore-scripts
+      - name: Typecheck, contract scan, build, unit tests & headless Chromium E2E
         run: npm run verify
-      - name: Package MV3 extension zip
-        run: |
-          cd dist/extension
-          zip -rq ../../dist/PureLuker-mv3.zip .
-      - uses: actions/upload-artifact@v4
-        with:
-          name: pureluker-dist
-          path: |
-            dist/PureLuker.user.js
-            dist/PureLuker-mv3.zip
-            dist/web/index.html

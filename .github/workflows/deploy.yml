@@ -1,4 +1,4 @@
-name: Deploy Pages, Userscript & MV3 Release
+name: Deploy GitHub Pages
 
 on:
   push:
@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
   pages: write
   id-token: write
 
@@ -15,45 +15,37 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build-and-deploy:
+  build-and-verify:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
-          cache: 'npm'
-      - name: Install dependencies
+          node-version: 20
+          cache: npm
+      - name: Install PureLuker dependencies
         run: npm ci
       - name: Fetch pinned upstream Luker
         run: npm run fetch-upstream
-      - name: Typecheck, contract scan, build, and test
+      - name: Install upstream JS dependencies (no native builds)
+        working-directory: .upstream
+        run: npm ci --omit=dev --ignore-scripts
+      - name: Run full verification (typecheck, build, unit tests, Chromium E2E)
         run: npm run verify
-      - name: Package MV3 extension zip
-        run: |
-          cd dist/extension
-          zip -rq ../../dist/PureLuker-mv3.zip .
-      - name: Configure GitHub Pages
+      - name: Configure Pages
         uses: actions/configure-pages@v5
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
           path: dist/web
+
+  deploy-pages:
+    needs: build-and-verify
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
-      - name: Publish rolling Release (Userscript + MV3)
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          TAG="latest"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/PureLuker.user.js dist/PureLuker-mv3.zip --clobber
-          else
-            gh release create "$TAG" dist/PureLuker.user.js dist/PureLuker-mv3.zip \
-              --title "PureLuker Latest Build" \
-              --notes "Automated TypeScript + Hono + esbuild isomorphic build: Tampermonkey Userscript (PureLuker.user.js) + offline MV3 extension (PureLuker-mv3.zip)."
-          fi
