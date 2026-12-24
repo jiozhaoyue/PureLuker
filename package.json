@@ -11,7 +11,8 @@
     "build": "node scripts/build.mjs",
     "test": "vitest run",
     "test:e2e": "node scripts/e2e-verify.mjs",
-    "verify": "npm run typecheck && npm run scan-contracts && npm run build && npm test && npm run test:e2e"
+    "verify": "npm run typecheck && npm run scan-contracts && npm run build && npm test && npm run test:e2e",
+    "tauri": "npx --yes @tauri-apps/cli@2"
   },
   "dependencies": {
     "hono": "^4.6.0",
