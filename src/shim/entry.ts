@@ -1,7 +1,22 @@
 import { createVirtualApp, canHandlePath } from './router.js';
+import { BridgeClient } from './bridge-client.js';
+import { GenerationTransportState } from './transport-state.js';
+import { RemoteBackendClient } from './remote-backend-client.js';
+import { installTransportUi } from './transport-ui.js';
+import { installDynamicBranding } from './branding.js';
 
-const app = createVirtualApp();
 const nativeFetch = globalThis.fetch.bind(globalThis);
+const transportState = new GenerationTransportState({ restorePersisted: true });
+const remoteClient = new RemoteBackendClient(nativeFetch, transportState);
+const bridgeClient = new BridgeClient({
+  directFetch: nativeFetch,
+  transportState,
+  remoteClient,
+});
+const app = createVirtualApp({
+  bridge: bridgeClient,
+  transportState,
+});
 
 function detectBasePath(): string {
   try {
@@ -24,7 +39,7 @@ function detectBasePath(): string {
 const BASE_PATH = detectBasePath();
 
 const STATIC_ROOT_RE =
-  /^\/(?:scripts|lib|css|img|webfonts|locales|presets|sounds|assets|data|default-user)\/|^\/(?:lib\.core\.bundle\.js|lib\.optional\.bundle\.js|codemirror\.bundle\.js|script\.js|lib\.js|init\.js|style\.css)$/;
+  /^\/(?:scripts|lib|css|img|webfonts|locales|presets|sounds|assets|data|default-user|docs)\/|^\/(?:lib\.core\.bundle\.js|lib\.optional\.bundle\.js|codemirror\.bundle\.js|script\.js|lib\.js|init\.js|style\.css)$/;
 
 function normalizeApiPath(pathname: string): string {
   if (BASE_PATH !== '/' && pathname.startsWith(BASE_PATH)) {
@@ -44,7 +59,17 @@ function rewriteStaticUrlIfNeeded(parsed: URL): string | null {
 
 (globalThis as Record<string, unknown>).__PURELUKER_APP__ = app;
 (globalThis as Record<string, unknown>).__PURELUKER_BASE_PATH__ = BASE_PATH;
-(globalThis as Record<string, unknown>).__PURELUKER_SHIM__ = { version: '0.0.1', basePath: BASE_PATH, app };
+(globalThis as Record<string, unknown>).__PURELUKER_TRANSPORT__ = {
+  state: transportState,
+  remote: remoteClient,
+};
+(globalThis as Record<string, unknown>).__PURELUKER_SHIM__ = {
+  version: '0.0.1',
+  basePath: BASE_PATH,
+  app,
+  transportState,
+  remoteClient,
+};
 
 globalThis.fetch = async function pureLukerFetch(
   input: RequestInfo | URL,
@@ -150,7 +175,6 @@ if (typeof XMLHttpRequest !== 'undefined') {
   };
 }
 
-
 // Virtual WebSocket shim for Luker's local ws-delivery channel (no Node backend in PureLuker)
 const NativeWebSocket = globalThis.WebSocket;
 if (typeof NativeWebSocket === 'function') {
@@ -230,4 +254,16 @@ if (typeof NativeWebSocket === 'function') {
     CLOSED: { value: 3 },
   });
   globalThis.WebSocket = PatchedWebSocket;
+}
+
+if (typeof document !== 'undefined') {
+  const bootUi = () => {
+    installDynamicBranding();
+    installTransportUi(transportState, remoteClient);
+  };
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bootUi, { once: true });
+  } else {
+    bootUi();
+  }
 }

@@ -12,7 +12,7 @@ describe('PureLuker Hono virtual backend router', () => {
 
     const verRes = await app.request('/version');
     expect(verRes.status).toBe(200);
-    expect((await verRes.json()).pkgVersion).toContain('pureluker');
+    expect((await verRes.json()).pkgVersion).toBe('0.0.1');
 
     const health = await (await app.request('/api/storage/health')).json();
     expect(health.ok).toBe(true);

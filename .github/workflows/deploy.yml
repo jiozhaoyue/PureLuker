@@ -1,4 +1,4 @@
-name: Deploy GitHub Pages
+name: Deploy GitHub Pages & 0.0.1 Prerelease
 
 on:
   push:
@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 
@@ -32,12 +32,38 @@ jobs:
         run: npm ci --omit=dev --ignore-scripts
       - name: Run full verification (typecheck, build, unit tests, Chromium E2E)
         run: npm run verify
+      - name: Package static Web/PWA + Docs artifact
+        run: |
+          cd dist/web
+          zip -rq ../PureLuker-0.0.1-web.zip .
       - name: Configure Pages
         uses: actions/configure-pages@v5
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
           path: dist/web
+      - name: Replace single 0.0.1 prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="0.0.1"
+          # Delete any other releases/tags so only 0.0.1 prerelease exists
+          for old_tag in $(gh release list --json tagName --jq '.[].tagName' 2>/dev/null || true); do
+            if [ "$old_tag" != "$TAG" ]; then
+              gh release delete "$old_tag" --yes --cleanup-tag || true
+            fi
+          done
+          git tag -fa "$TAG" -m "PureLuker $TAG"
+          git push origin "refs/tags/$TAG" --force
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/PureLuker-0.0.1-web.zip --clobber
+            gh release edit "$TAG" --prerelease --title "PureLuker 0.0.1" --notes "Rolling single prerelease (version locked at 0.0.1). Includes static Web/PWA bundle and Docs site."
+          else
+            gh release create "$TAG" dist/PureLuker-0.0.1-web.zip \
+              --prerelease \
+              --title "PureLuker 0.0.1" \
+              --notes "Rolling single prerelease (version locked at 0.0.1). Includes static Web/PWA bundle and Docs site."
+          fi
 
   deploy-pages:
     needs: build-and-verify

@@ -34,6 +34,7 @@ describe('PureLuker static Web/PWA bundle verification', () => {
       'img/logo.png',
       'img/logo-dark.png',
       'img/logo-light.png',
+      'docs/index.html',
     ]) {
       const full = path.join(webDir, rel);
       expect(fs.existsSync(full), `missing ${rel}`).toBe(true);

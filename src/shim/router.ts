@@ -1,10 +1,18 @@
 import { Hono, type Context } from 'hono';
 import { createStore, type StorageAdapter } from './store.js';
 import { BridgeClient, type ChatCompletionPayload } from './bridge-client.js';
+import {
+  PURELUKER_CAPABILITIES,
+  READ_ONLY_EMPTY_ROUTES,
+  isReadOnlyMethod,
+  matchBackendRequiredCapability,
+} from './capabilities.js';
+import type { GenerationTransportState } from './transport-state.js';
 
 export interface VirtualRouterOptions {
   store?: StorageAdapter;
   bridge?: BridgeClient;
+  transportState?: GenerationTransportState;
   versionInfo?: {
     pkgVersion: string;
     gitBranch: string;
@@ -13,9 +21,7 @@ export interface VirtualRouterOptions {
   };
 }
 
-async function parseBody<T = Record<string, unknown>>(
-  c: Context,
-): Promise<T> {
+async function parseBody<T = Record<string, unknown>>(c: Context): Promise<T> {
   const ct = c.req.header('content-type') || '';
   if (ct.includes('application/json')) {
     return (await c.req.json().catch(() => ({}))) as T;
@@ -31,9 +37,9 @@ async function parseBody<T = Record<string, unknown>>(
 
 export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
   const store = options.store ?? createStore();
-  const bridge = options.bridge ?? new BridgeClient();
+  const bridge = options.bridge ?? new BridgeClient({ transportState: options.transportState });
   const versionInfo = options.versionInfo ?? {
-    pkgVersion: '2.10.0-pureluker',
+    pkgVersion: '0.0.1',
     gitBranch: 'pureluker',
     gitRevision: 'hono-browser-shim',
     isLatest: true,
@@ -45,6 +51,17 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
   // Core handshake
   app.get('/csrf-token', (c) => c.json({ token: 'pureluker-local-csrf-disabled' }));
   app.get('/version', (c) => c.json(versionInfo));
+
+  // PureLuker capability & transport status
+  app.get('/api/pureluker/capabilities', (c) =>
+    c.json({
+      version: '0.0.1',
+      mode: options.transportState?.mode ?? 'frontend',
+      remoteConnected: Boolean(options.transportState?.getConnectedRemote()),
+      bridgeConnected: bridge.hasBridge(),
+      capabilities: PURELUKER_CAPABILITIES,
+    }),
+  );
 
   // Bootstrap & Settings
   const handleBootstrap = async (c: Context) => {
@@ -64,6 +81,7 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
       world_names: worldNames,
       presets,
       runtime: 'pureluker-hono-browser',
+      mode: options.transportState?.mode ?? 'frontend',
       bridgeConnected: bridge.hasBridge(),
     });
   };
@@ -76,7 +94,7 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
     }
     return c.json({
       account: 'pureluker-local',
-      enable_extensions: true,
+      enable_extensions: false,
       enable_extensions_auto_update: false,
       enable_accounts: false,
       request_compression: { enabled: false },
@@ -87,7 +105,7 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
     c.json({ ticket: `pureluker_${Date.now().toString(36)}` }),
   );
 
-    app.get('/api/settings/fields', async (c) => {
+  app.get('/api/settings/fields', async (c) => {
     const saved = (await store.get<Record<string, unknown>>('kv', 'settings')) ?? {};
     const fields = Object.keys(saved).map((key) => ({ path: key, group: 'root' }));
     return c.json({
@@ -324,20 +342,12 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
   app.all('/api/backgrounds/all', async (c) =>
     c.json({ images: await store.keys('backgrounds'), config: {} }),
   );
-  app.all('/api/extensions/discover', (c) => c.json([]));
-  app.all('/api/sync/v1/status', (c) =>
-    c.json({ configured: false, enabled: false, backends: {}, errors: {}, pending: [], conflicts: [], notices: [] }),
-  );
-  app.all('/api/sync/status', (c) =>
-    c.json({ configured: false, enabled: false, backends: {}, errors: {}, pending: [], conflicts: [], notices: [] }),
-  );
-  app.all('/api/skills/bundled-manifest', (c) => c.json({ skills: [] }));
-  app.all('/api/state/list', (c) => c.json([]));
   app.all('/api/storage/health', (c) =>
     c.json({
       ok: true,
       backend: typeof indexedDB !== 'undefined' ? 'indexeddb' : 'memory',
       router: 'hono',
+      mode: options.transportState?.mode ?? 'frontend',
       pureluker: true,
     }),
   );
@@ -351,14 +361,14 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
   app.post('/api/tokenizers/:provider/encode', async (c) => {
     const body = await parseBody<{ text?: string }>(c);
     const count = Math.ceil(String(body.text || '').length / 3.5);
-    return c.json({ ids: Array.from({ length: count }, (_, i) => i + 1), count });
+    return c.json({ ids: Array.from({ length: count }, (_, i) => i + 1), count, approximate: true });
   });
   app.post('/api/tokenizers/:provider/count', async (c) => {
     const body = await parseBody<{ text?: string }>(c);
-    return c.json({ count: Math.ceil(String(body.text || '').length / 3.5) });
+    return c.json({ count: Math.ceil(String(body.text || '').length / 3.5), approximate: true });
   });
 
-  // Chat completion generation -> AIStudioBridge or direct fetch
+  // Chat completion generation -> Remote Backend Proxy / AIStudioBridge / direct fetch
   const handleGenerate = async (c: Context) => {
     const body = await parseBody<ChatCompletionPayload>(c);
     const secrets = (await store.get<Record<string, string>>('secrets', 'all')) ?? {};
@@ -385,14 +395,40 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
     return c.json({ aborted: Boolean(ctrl) });
   });
 
-  // Graceful browser degradation fallback for Node-only endpoints
-  app.all('/api/*', (c) =>
-    c.json({
+  // Safe empty responses for read-only discovery endpoints so UI cold-starts without console errors
+  for (const entry of READ_ONLY_EMPTY_ROUTES) {
+    app.all(entry.prefix, (c) => c.json(entry.payload));
+  }
+
+  // Graceful handling for backend-required endpoints:
+  // - Read-only calls return clean disabled metadata (no startup crash)
+  // - Mutating/action calls return 501 Not Implemented with structured metadata (no fake success!)
+  app.all('/api/*', (c) => {
+    const reqPath = c.req.path;
+    const matched = matchBackendRequiredCapability(reqPath);
+    if (matched && !isReadOnlyMethod(c.req.method)) {
+      return c.json(
+        {
+          error: matched.reason,
+          code: 'PURELUKER_BACKEND_REQUIRED',
+          feature: matched.id,
+          label: matched.label,
+          route: reqPath,
+          docsUrl: './docs/#unavailable-features',
+          mode: options.transportState?.mode ?? 'frontend',
+        },
+        501,
+      );
+    }
+    return c.json({
       purelukerDegraded: true,
-      route: c.req.path,
-      reason: 'Endpoint requires Node.js server runtime and is gracefully stubbed in PureLuker.',
-    }),
-  );
+      available: false,
+      route: reqPath,
+      feature: matched?.id ?? 'node-server-only',
+      reason: matched?.reason ?? 'Endpoint requires a Node.js backend server and is not available in pure frontend mode.',
+      docsUrl: './docs/#unavailable-features',
+    });
+  });
 
   return app;
 }

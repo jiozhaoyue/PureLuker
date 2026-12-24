@@ -11,6 +11,7 @@ const upstreamNodeModules = path.join(upstreamDir, 'node_modules');
 const distDir = path.join(ROOT, 'dist');
 const distWeb = path.join(distDir, 'web');
 const iconsDir = path.join(ROOT, 'assets', 'icons');
+const docsSiteDir = path.join(ROOT, 'docs-site');
 
 if (!fs.existsSync(path.join(upstreamPublic, 'index.html'))) {
   throw new Error(`Upstream public/ not found at ${upstreamPublic}. Run npm run fetch-upstream first.`);
@@ -71,7 +72,7 @@ console.log('[build] Bundled upstream vendor modules:', vendorBuildResults.filte
 // 3. Rewrite root-relative static asset paths in dist/web (.js, .mjs, .css, .html)
 //    so the site works cleanly on ANY subpath (e.g. GitHub Pages /PureLuker/) as well as root /
 const STATIC_PREFIXES =
-  '(?:scripts/|lib/|css/|img/|webfonts/|locales/|assets/|data/|default-user/|lib\\.core\\.bundle\\.js|lib\\.optional\\.bundle\\.js|codemirror\\.bundle\\.js|script\\.js|lib\\.js|init\\.js|style\\.css)';
+  '(?:scripts/|lib/|css/|img/|webfonts/|locales/|assets/|data/|default-user/|docs/|lib\\.core\\.bundle\\.js|lib\\.optional\\.bundle\\.js|codemirror\\.bundle\\.js|script\\.js|lib\\.js|init\\.js|style\\.css)';
 
 const SKIP_REWRITE = new Set([
   'pureluker-shim.js',
@@ -150,31 +151,66 @@ await esbuild.build({
   outfile: path.join(distWeb, 'pureluker-shim.js'),
 });
 
-// 5. Patch dist/web/index.html (inject bundled shim first, relative base href, PureLuker title)
-const indexPath = path.join(distWeb, 'index.html');
-let html = fs.readFileSync(indexPath, 'utf8');
-html = html.replace(/<title>[^<]*<\/title>/i, '<title>PureLuker</title>');
-html = html.replace(/<base\s+href="\/"\s*>/i, '<base href="./">');
-const shimTag = '    <script src="./pureluker-shim.js"></script>\n';
-if (!html.includes('pureluker-shim.js')) {
-  html = html.replace(/<head>/i, `<head>\n${shimTag}`);
-}
-fs.writeFileSync(indexPath, html, 'utf8');
+// 5. Dynamic branding replacement helper (replaces upstream title/meta/description without breaking JS/CSS identifiers)
+const BRAND_NAME = 'PureLuker';
+const BRAND_DESC = 'PureLuker — Browser-native frontend with optional remote backend proxy and AIStudioBridge support.';
 
-// 6. Patch dist/web/manifest.json for PWA
+function applyHtmlBranding(rawHtml, injectShim = false) {
+  let out = rawHtml;
+  out = out.replace(/<title>[^<]*<\/title>/i, `<title>${BRAND_NAME}</title>`);
+  out = out.replace(/<base\s+href="\/"\s*>/i, '<base href="./">');
+  out = out.replace(
+    /(<meta\s+name=["'](?:description|application-name|apple-mobile-web-app-title)["']\s+content=["'])[^"']*(['"])/gi,
+    (_m, pre, post) => `${pre}${/description/i.test(pre) ? BRAND_DESC : BRAND_NAME}${post}`,
+  );
+  out = out.replace(
+    /(<meta\s+property=["']og:title["']\s+content=["'])[^"']*(['"])/gi,
+    `$1${BRAND_NAME}$2`,
+  );
+  out = out.replace(
+    /(<meta\s+property=["']og:description["']\s+content=["'])[^"']*(['"])/gi,
+    `$1${BRAND_DESC}$2`,
+  );
+
+  if (!/name=["']description["']/i.test(out)) {
+    out = out.replace(/<head>/i, `<head>\n    <meta name="description" content="${BRAND_DESC}">`);
+  }
+  if (!/name=["']apple-mobile-web-app-title["']/i.test(out)) {
+    out = out.replace(/<head>/i, `<head>\n    <meta name="apple-mobile-web-app-title" content="${BRAND_NAME}">`);
+  }
+  if (!/name=["']application-name["']/i.test(out)) {
+    out = out.replace(/<head>/i, `<head>\n    <meta name="application-name" content="${BRAND_NAME}">`);
+  }
+
+  if (injectShim && !out.includes('pureluker-shim.js')) {
+    out = out.replace(/<head>/i, '<head>\n    <script src="./pureluker-shim.js"></script>');
+  }
+  return out;
+}
+
+const indexPath = path.join(distWeb, 'index.html');
+fs.writeFileSync(indexPath, applyHtmlBranding(fs.readFileSync(indexPath, 'utf8'), true), 'utf8');
+
+const loginPath = path.join(distWeb, 'login.html');
+if (fs.existsSync(loginPath)) {
+  fs.writeFileSync(loginPath, applyHtmlBranding(fs.readFileSync(loginPath, 'utf8'), false), 'utf8');
+}
+
+// 6. Patch dist/web/manifest.json dynamically for PureLuker PWA
 const webManifestPath = path.join(distWeb, 'manifest.json');
 if (fs.existsSync(webManifestPath)) {
   const manifest = JSON.parse(fs.readFileSync(webManifestPath, 'utf8'));
-  manifest.name = 'PureLuker';
-  manifest.short_name = 'PureLuker';
+  manifest.name = BRAND_NAME;
+  manifest.short_name = BRAND_NAME;
+  manifest.description = BRAND_DESC;
   manifest.start_url = './';
   manifest.scope = './';
-  manifest.background_color = '#0d1017';
-  manifest.theme_color = '#0d1017';
+  manifest.background_color = '#15171A';
+  manifest.theme_color = '#15171A';
   fs.writeFileSync(webManifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
 }
 
-// 7. Replace all Luker icons with redesigned PureLuker vector/high-DPI dark-default icons
+// 7. Use original Luker B&W vector silhouette icons (exact polarity, zero gradients/inversion)
 const iconCopies = [
   ['favicon.ico', 'favicon.ico'],
   ['favicon.png', 'favicon.png'],
@@ -201,6 +237,12 @@ for (const [src, dst] of iconCopies) {
   }
 }
 
+// 8. Copy static Docs site into dist/web/docs/
+if (fs.existsSync(docsSiteDir)) {
+  fs.cpSync(docsSiteDir, path.join(distWeb, 'docs'), { recursive: true });
+  console.log('[build] Copied docs site to dist/web/docs/');
+}
+
 // Ensure Luker's transparent background placeholder exists for static hosting
 const bgDir = path.join(distWeb, 'backgrounds');
 fs.mkdirSync(bgDir, { recursive: true });
@@ -218,4 +260,4 @@ if (fs.existsSync(actPillPath)) {
   const txt = fs.readFileSync(actPillPath, 'utf8').replace(/['"]\.\.\/css\/activity-pill\.css['"]|['"]\/css\/activity-pill\.css['"]/g, "'css/activity-pill.css'");
   fs.writeFileSync(actPillPath, txt, 'utf8');
 }
-console.log('[build] PureLuker static Web/PWA build succeeded:', distWeb);
+console.log('[build] PureLuker static Web/PWA + Docs build succeeded:', distWeb);
