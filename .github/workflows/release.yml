@@ -36,10 +36,11 @@ jobs:
             echo "Invalid SemVer tag: $TAG" >&2
             exit 1
           fi
+          BASE_VER="${VER%%-*}"
           PKG_VER="$(node -p "require('./package.json').version")"
           TAURI_VER="$(node -p "require('./src-tauri/tauri.conf.json').version")"
-          if [ "$VER" != "$PKG_VER" ] || [ "$VER" != "$TAURI_VER" ]; then
-            echo "Version mismatch: tag=$VER package.json=$PKG_VER tauri.conf.json=$TAURI_VER" >&2
+          if [ "$VER" != "$PKG_VER" ] || { [ "$VER" != "$TAURI_VER" ] && [ "$BASE_VER" != "$TAURI_VER" ]; }; then
+            echo "Version mismatch: tag=$VER (base=$BASE_VER) package.json=$PKG_VER tauri.conf.json=$TAURI_VER" >&2
             exit 1
           fi
           PRERELEASE="false"
@@ -172,7 +173,6 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - uses: android-actions/setup-android@v3
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
@@ -180,10 +180,18 @@ jobs:
         with:
           name: web-dist
           path: dist/web
-      - name: Install Android NDK
+      - name: Setup preinstalled Android SDK & NDK
         run: |
-          sdkmanager "ndk;27.2.12479018"
-          echo "NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$(ls -1 "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -n 1)"
+          echo "Using sdkmanager: $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "ndk;27.2.12479018"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "NDK_HOME=$SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
       - name: Generate icons & init Tauri Android project in CI
         run: |
           npx --yes @tauri-apps/cli@2 icon assets/icons/apple-icon-512x512.png -o src-tauri/icons
@@ -211,6 +219,7 @@ jobs:
       - name: Create or update GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.prepare.outputs.tag }}
           VER: ${{ needs.prepare.outputs.version }}
           PRE: ${{ needs.prepare.outputs.prerelease }}
