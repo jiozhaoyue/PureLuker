@@ -1,6 +1,6 @@
 import { Hono, type Context } from 'hono';
 import { createStore, type StorageAdapter, type StoreName } from './store.js';
-import { BridgeClient, type ChatCompletionPayload } from './bridge-client.js';
+import { GenerationClient, type ChatCompletionPayload } from './generation-client.js';
 import { applyJsonPatch } from './json-patch.js';
 import {
   PURELUKER_CAPABILITIES,
@@ -12,7 +12,7 @@ import type { GenerationTransportState } from './transport-state.js';
 
 export interface VirtualRouterOptions {
   store?: StorageAdapter;
-  bridge?: BridgeClient;
+  generation?: GenerationClient;
   transportState?: GenerationTransportState;
   versionInfo?: {
     pkgVersion: string;
@@ -167,7 +167,7 @@ function registerScopedStateRoutes(
 
 export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
   const store = options.store ?? createStore();
-  const bridge = options.bridge ?? new BridgeClient({ transportState: options.transportState });
+  const generation = options.generation ?? new GenerationClient({ transportState: options.transportState });
   const versionInfo = options.versionInfo ?? {
     pkgVersion: '0.0.1',
     gitBranch: 'pureluker',
@@ -188,7 +188,6 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
       mode: options.transportState?.mode ?? 'frontend',
       remoteConnected: Boolean(options.transportState?.getConnectedRemote()),
       nativeConnected: Boolean(options.transportState?.getConnectedNative()),
-      bridge: bridge.getBridgeInfo(),
       capabilities: PURELUKER_CAPABILITIES,
     }),
   );
@@ -212,7 +211,6 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
       presets,
       runtime: 'pureluker-hono-browser',
       mode: options.transportState?.mode ?? 'frontend',
-      bridgeConnected: bridge.hasBridge(),
     });
   });
 
@@ -1016,7 +1014,7 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
     return c.json({ count: Math.ceil(String(body.text || '').length / 3.5), approximate: true });
   });
 
-  // Chat completion generation -> Direct CORS / Remote Proxy (PT/PL v1) / Generic Bridge
+  // Chat completion generation -> Direct CORS OpenAI-compatible fetch / Remote Proxy (PT/PL v1)
   const handleGenerate = async (c: Context) => {
     const body = await parseBody<ChatCompletionPayload>(c);
     const secrets = (await store.get<Record<string, string>>('secrets', 'all')) ?? {};
@@ -1025,7 +1023,7 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
     activeControllers.set(genId, controller);
     c.req.raw.signal?.addEventListener('abort', () => controller.abort(), { once: true });
     try {
-      return await bridge.generateChatCompletion(body, { signal: controller.signal, secrets });
+      return await generation.generateChatCompletion(body, { signal: controller.signal, secrets });
     } finally {
       activeControllers.delete(genId);
     }

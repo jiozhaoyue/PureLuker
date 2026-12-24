@@ -6,7 +6,6 @@ import type {
 } from './transport-state.js';
 import type { RemoteBackendClient } from './remote-backend-client.js';
 import type { NativeBackendClient } from './native-backend-client.js';
-import type { BridgeClient } from './bridge-client.js';
 
 const UI_ROOT_ID = 'pureluker_generation_transport';
 const STYLE_ID = 'pureluker_generation_transport_style';
@@ -114,14 +113,13 @@ function renderStatus(status: BackendConnectionStatus, okLabel: string, err: str
 }
 
 function isMode(v: string): v is GenerationTransportMode {
-  return v === 'frontend' || v === 'remote' || v === 'native' || v === 'bridge';
+  return v === 'frontend' || v === 'remote' || v === 'native';
 }
 
 export function installTransportUi(
   state: GenerationTransportState,
   remoteClient: RemoteBackendClient,
   nativeClient: NativeBackendClient,
-  bridgeClient: BridgeClient,
 ): () => void {
   if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') {
     return () => undefined;
@@ -151,10 +149,9 @@ export function installTransportUi(
       <div class="pl-transport-row">
         <label class="pl-transport-label" for="pl_transport_mode">PureLuker 传输</label>
         <select id="pl_transport_mode" class="text_pole">
-          <option value="frontend">纯前端直连 (IndexedDB + CORS)</option>
+          <option value="frontend">纯前端直连 (IndexedDB + 标准 API)</option>
           <option value="remote">远程代理 (PT/PL v1)</option>
           <option value="native">原生后端直连 (ST / Luker)</option>
-          <option value="bridge">通用伴生桥接 (__PURELUKER_BRIDGE__)</option>
         </select>
         <button id="pl_config_toggle" class="menu_button" type="button" hidden>配置</button>
         <a class="pl-transport-docs" href="./docs/" target="_blank" rel="noopener">Docs</a>
@@ -190,14 +187,6 @@ export function installTransportUi(
         </div>
         <div class="pl-transport-hint">将 API 请求直接转发至运行中的 SillyTavern / Luker / 兼容后端（需目标允许 CORS）。</div>
       </form>
-
-      <div id="pl_bridge_panel" class="pl-transport-panel" hidden>
-        <div class="pl-transport-row">
-          <span id="pl_bridge_status" class="pl-transport-status" role="status" aria-live="polite">未检测到桥接</span>
-          <button id="pl_bridge_refresh" class="menu_button" type="button">重新检测</button>
-        </div>
-        <div class="pl-transport-hint">任何可选油猴脚本/扩展只需挂载 <code>window.__PURELUKER_BRIDGE__</code> 即可提供免 CORS、跨标签中继或保活辅助。</div>
-      </div>
     `;
 
     const modeSelect = section.querySelector<HTMLSelectElement>('#pl_transport_mode')!;
@@ -214,19 +203,7 @@ export function installTransportUi(
     const nativeConnect = section.querySelector<HTMLButtonElement>('#pl_native_connect')!;
     const nativeStatus = section.querySelector<HTMLElement>('#pl_native_status')!;
 
-    const bridgePanel = section.querySelector<HTMLElement>('#pl_bridge_panel')!;
-    const bridgeStatus = section.querySelector<HTMLElement>('#pl_bridge_status')!;
-    const bridgeRefresh = section.querySelector<HTMLButtonElement>('#pl_bridge_refresh')!;
-
     let panelExpanded = false;
-
-    const refreshBridgeStatus = () => {
-      const info = bridgeClient.getBridgeInfo();
-      bridgeStatus.dataset.status = info.connected ? 'connected' : 'disconnected';
-      bridgeStatus.textContent = info.connected
-        ? `已挂载: ${info.name} (${info.capabilities.join(', ')})`
-        : '未检测到 window.__PURELUKER_BRIDGE__';
-    };
 
     const syncRemote = () => state.updateRemoteConfig(remoteUrl.value, remoteKey.value);
     const syncNative = () => state.updateNativeConfig(nativeUrl.value, nativeToken.value);
@@ -237,8 +214,6 @@ export function installTransportUi(
       if (!needsPanel) panelExpanded = false;
       remotePanel.hidden = !(panelExpanded && snap.mode === 'remote');
       nativePanel.hidden = !(panelExpanded && snap.mode === 'native');
-      bridgePanel.hidden = !(panelExpanded && snap.mode === 'bridge');
-      if (snap.mode === 'bridge') refreshBridgeStatus();
     };
 
     modeSelect.addEventListener('change', () => {
@@ -265,7 +240,6 @@ export function installTransportUi(
       syncNative();
       void nativeClient.connect().catch(() => undefined);
     });
-    bridgeRefresh.addEventListener('click', refreshBridgeStatus);
 
     unsubscribe = state.subscribe((snap) => {
       if (modeSelect.value !== snap.mode) modeSelect.value = snap.mode;

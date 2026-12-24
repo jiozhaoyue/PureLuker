@@ -1,6 +1,6 @@
 # PureLuker
 
-PureLuker is a completely standalone, pure-glue, backend-free static **Web/PWA** shell for [`funnycups/Luker`](https://github.com/funnycups/Luker).
+PureLuker is a completely standalone, pure-glue, backend-free static **Web/PWA** shell for [`funnycups/Luker`](https://github.com/funnycups/Luker). It preserves Luker's **native standard OpenAI-compatible APIs** with zero proprietary bridge protocols.
 
 - **Web App**: https://jiozhaoyue.github.io/PureLuker/
 - **Docs Site (Luker editorial dark theme)**: https://jiozhaoyue.github.io/PureLuker/docs/
@@ -12,24 +12,22 @@ PureLuker is a completely standalone, pure-glue, backend-free static **Web/PWA**
 - **Zero upstream source & zero `dist/` in git**: Only lightweight TypeScript shim glue, build scripts, icons, and CI workflows live in this repo. All artifacts (`dist/web`, zip release, Docker image) are produced strictly by CI.
 - **Full i18n dynamic rebranding**: All 16 upstream `locales/*.json` packs follow `funnycups/Luker` automatically and replace display references of `Luker` → `PureLuker` while preserving URLs and code identifiers.
 - **Original B&W vector silhouette icons**: Preserved verbatim from upstream.
-- **Honest route contracts**: `scripts/scan-contracts.mjs` inspects the **actual** registered Hono router routes (no prefix false-greens), and `scripts/generate-docs.mjs` builds the docs capability & backend-required matrix from a single source of truth.
+- **Honest route contracts**: `scripts/scan-contracts.mjs` inspects the **actual** registered Hono router routes, and `scripts/generate-docs.mjs` builds the docs capability & backend-required matrix from a single source of truth.
 
 ```mermaid
 flowchart LR
   UI["Upstream Luker UI (fetched at CI)"] --> SHIM["PureLuker Shim (Hono + idb)"]
   SHIM --> IDB["IndexedDB (CRUD / State / VFS / Vectors)"]
-  SHIM --> M1["Direct CORS API (e.g. Official Gemini API)"]
+  SHIM --> M1["Direct CORS OpenAI-compatible API"]
   SHIM --> M2["Remote Proxy (PT/PL v1)"]
   SHIM --> M3["Native Backend (ST / Luker API)"]
-  SHIM --> M4["Generic Bridge (window.__PURELUKER_BRIDGE__)"]
 ```
 
-## Four Transport Modes
+## Three Standard Transport Modes
 
-1. **Frontend Direct (default)**: Local `IndexedDB` storage + CORS-enabled APIs (including official Google Gemini OpenAI-compatible endpoint).
+1. **Frontend Direct (default)**: Local `IndexedDB` storage + standard `/v1/chat/completions` CORS fetch (official Gemini API, OpenAI, OpenRouter, or any standard gateway).
 2. **Remote Proxy (`PT/PL v1`)**: Connects to any server implementing `pure-tavern-generation-proxy` or `pure-luker-generation-proxy` v1 (`GET /v1/health`, `POST /v1/proxy`).
 3. **Native Backend (`ST / Luker`)**: Forwards `/api/*` directly to any running SillyTavern, Luker, or compatible server (CORS required on the target server).
-4. **Generic Bridge (`window.__PURELUKER_BRIDGE__`)**: Completely site-agnostic protocol allowing any optional companion userscript/extension to mount CORS-free `fetch` or `chatCompletions`.
 
 ## Development & Verification
 

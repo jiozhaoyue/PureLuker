@@ -27,7 +27,7 @@ describe('PureLuker static Web/PWA bundle verification', () => {
     expect(zhLocale).toContain('PureLuker');
 
     const docsHtml = fs.readFileSync(path.join(webDir, 'docs', 'index.html'), 'utf8');
-    expect(docsHtml).toContain('__PURELUKER_BRIDGE__');
+    expect(docsHtml).toContain('OpenAI');
     expect(docsHtml).toContain('PureLuker');
 
     for (const rel of [

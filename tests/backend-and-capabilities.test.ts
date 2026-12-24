@@ -3,7 +3,7 @@ import { createVirtualApp } from '../src/shim/router.js';
 import { GenerationTransportState } from '../src/shim/transport-state.js';
 import { RemoteBackendClient } from '../src/shim/remote-backend-client.js';
 import { NativeBackendClient } from '../src/shim/native-backend-client.js';
-import { BridgeClient } from '../src/shim/bridge-client.js';
+import { GenerationClient } from '../src/shim/generation-client.js';
 import { replaceBrandInLocaleObject } from '../src/shim/branding.js';
 
 describe('PureLuker capabilities & graceful degradation', () => {
@@ -76,8 +76,8 @@ describe('PureLuker transport adapters (remote proxy & native ST/Luker backend)'
     const remote = new RemoteBackendClient(mockFetch as typeof fetch, state);
     await remote.connect();
 
-    const bridge = new BridgeClient({ directFetch: mockFetch as typeof fetch, transportState: state, remoteClient: remote });
-    const app = createVirtualApp({ bridge, transportState: state });
+    const generation = new GenerationClient({ directFetch: mockFetch as typeof fetch, transportState: state, remoteClient: remote });
+    const app = createVirtualApp({ generation, transportState: state });
 
     const res = await app.request('/api/backends/chat-completions/generate', {
       method: 'POST',

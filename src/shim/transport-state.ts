@@ -1,4 +1,4 @@
-export const GENERATION_TRANSPORT_MODES = ['frontend', 'remote', 'native', 'bridge'] as const;
+export const GENERATION_TRANSPORT_MODES = ['frontend', 'remote', 'native'] as const;
 
 export type GenerationTransportMode = (typeof GENERATION_TRANSPORT_MODES)[number];
 export type BackendConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'error';

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { createVirtualApp } from '../src/shim/router.js';
 import { MemoryStore } from '../src/shim/store.js';
-import { BridgeClient, type ChatCompletionPayload } from '../src/shim/bridge-client.js';
+import { GenerationClient, type ChatCompletionPayload } from '../src/shim/generation-client.js';
 
 describe('PureLuker Hono virtual backend router', () => {
   it('handles /csrf-token, /version, and /api/storage/health', async () => {
@@ -146,25 +146,22 @@ describe('PureLuker Hono virtual backend router', () => {
     expect(secret.value).toBe('sk-test');
   });
 
-  it('forwards /api/backends/chat-completions/generate to a generic __PURELUKER_BRIDGE__', async () => {
-    const captured: ChatCompletionPayload[] = [];
+  it('forwards /api/backends/chat-completions/generate via standard OpenAI-compatible fetch', async () => {
+    let capturedUrl = '';
+    const capturedBodies: ChatCompletionPayload[] = [];
     const app = createVirtualApp({
       store: new MemoryStore(),
-      bridge: new BridgeClient({
-        getBridge: () => ({
-          protocolVersion: 1,
-          name: 'test-bridge',
-          capabilities: ['chatCompletions'],
-          async chatCompletions(payload) {
-            captured.push(payload);
-            return new Response(
-              JSON.stringify({
-                choices: [{ message: { role: 'assistant', content: 'from-generic-bridge' } }],
-              }),
-              { status: 200, headers: { 'Content-Type': 'application/json' } },
-            );
-          },
-        }),
+      generation: new GenerationClient({
+        directFetch: async (input, init) => {
+          capturedUrl = String(input);
+          capturedBodies.push(JSON.parse(String(init?.body || '{}')) as ChatCompletionPayload);
+          return new Response(
+            JSON.stringify({
+              choices: [{ message: { role: 'assistant', content: 'from-standard-openai' } }],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        },
       }),
     });
 
@@ -172,14 +169,16 @@ describe('PureLuker Hono virtual backend router', () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        chat_completion_source: 'pureluker_bridge',
+        custom_url: 'https://api.example.com/v1',
+        api_key: 'sk-test',
         model: 'gemini-2.5-pro',
         messages: [{ role: 'user', content: 'ping' }],
       }),
     });
     expect(res.status).toBe(200);
     const data = await res.json();
-    expect(data.choices[0].message.content).toBe('from-generic-bridge');
-    expect(captured[0]?.model).toBe('gemini-2.5-pro');
+    expect(data.choices[0].message.content).toBe('from-standard-openai');
+    expect(capturedUrl).toBe('https://api.example.com/v1/chat/completions');
+    expect(capturedBodies[0]?.model).toBe('gemini-2.5-pro');
   });
 });
