@@ -1,0 +1,17 @@
+[package]
+name = "pureluker"
+version = "0.0.1"
+description = "PureLuker thin WebView shell (desktop & Android APK). No bundled Node.js backend."
+authors = ["PureLuker"]
+license = "AGPL-3.0-only"
+edition = "2021"
+
+[lib]
+name = "pureluker_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }

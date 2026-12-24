@@ -142,13 +142,16 @@
     <main>
       <div class="hero" id="overview">
         <h1 class="hero-name">PureLuker</h1>
-        <p class="hero-tagline">基于 <code>funnycups/Luker</code> 上游前端构建的纯胶水、零后端静态 Web/PWA 外壳。完全保留 Luker 原生标准接口，不发明私有桥接协议；代码仓不存上游源码、不存 <code>dist/</code>，全部产物由 CI 编译发布。</p>
+        <p class="hero-tagline">基于 <code>funnycups/Luker</code> 上游前端构建的纯胶水、零后端静态 Web/PWA 与 Tauri 2 轻壳。完全保留 Luker 原生标准接口，不发明私有桥接协议；代码仓不存上游源码、不存 <code>dist/</code>，全部产物由 CI 编译发布。</p>
+        <div class="callout">
+          <strong>重要提醒（AIStudioBridge / ASB）</strong>：如需配合 <strong>AIStudioBridge（ASB）</strong> 或其他 Chrome/Edge 扩展使用，<strong>必须通过纯前端 + 真实浏览器运行</strong>（本地静态服 / Docker 静态版 / GitHub Pages / Cloudflare Pages 等）。<strong>桌面版（Tauri / Electron）与 Android APK 的 WebView 无法加载浏览器扩展，ASB 对桌面版和 APK 无效。</strong>
+        </div>
         <div class="stats">
           <div class="stat"><div class="num">504</div><div class="lbl">上游扫描路由总数</div></div>
-          <div class="stat"><div class="num">151</div><div class="lbl">已真实前端化路由</div></div>
+          <div class="stat"><div class="num">195</div><div class="lbl">已真实前端化路由</div></div>
           <div class="stat warn"><div class="num">6</div><div class="lbl">只读安全空探测</div></div>
-          <div class="stat bad"><div class="num">220</div><div class="lbl">明确需后端 (501)</div></div>
-          <div class="stat warn"><div class="num">127</div><div class="lbl">待前端化 / 降级</div></div>
+          <div class="stat bad"><div class="num">217</div><div class="lbl">明确需后端 (501)</div></div>
+          <div class="stat warn"><div class="num">86</div><div class="lbl">待前端化 / 降级</div></div>
         </div>
       </div>
 
@@ -245,45 +248,45 @@ Model   : gemini-2.5-pro / gemini-2.5-flash</pre>
           </thead>
           <tbody>
           <tr>
-            <td><strong>角色卡 / 聊天 / 群聊 / 世界书 / 预设 / 主题 / 快速回复 / 设置 / 密钥</strong><br/><span class="muted">/api/bootstrap, /api/settings, /api/characters, /api/chats …</span></td>
+            <td><strong>角色卡 / 聊天 / 群聊 / 世界书 / 预设 / 主题 / 快速回复 / 设置 / 密钥 / 头像 / 资源 / 布局</strong><br/><span class="muted">/api/bootstrap, /api/settings, /api/characters, /api/chats …</span></td>
             <td><span class="badge b-ok">可用</span></td>
-            <td>通过 Hono 虚拟路由与 IndexedDB 全本地持久化（含 patch、分支、合并、拆分、搜索、批量操作）。</td>
+            <td>通过 Hono 虚拟路由与 IndexedDB 全本地持久化（含 patch、分支、合并、拆分、搜索、批量操作、巡检清理与回收站）。</td>
             <td>无需额外配置，纯浏览器开箱即用。</td>
           </tr>
 
           <tr>
-            <td><strong>内置插件状态（记忆图、Card App、Workbench 虚拟文件系统与回合）</strong><br/><span class="muted">/api/state, /api/chats/state, /api/characters/state, /api/presets/state …</span></td>
+            <td><strong>内置插件与自带 Agent 底座（记忆图、Card App、Workbench VFS 与浏览器虚拟 Bash）</strong><br/><span class="muted">/api/state, /api/chats/state, /api/characters/state, /api/presets/state …</span></td>
             <td><span class="badge b-ok">可用</span></td>
-            <td>基于 IndexedDB 对象表全前端实现（记忆图、角色/聊天/预设状态、Skills 与 VFS 文本读写）。</td>
+            <td>基于 IndexedDB 对象表全前端实现；Agent Bash 直接懒加载上游同款纯 JS 引擎 just-bash/browser（非 OS 子进程），页面动作走同窗口调度。</td>
             <td>无需额外配置，纯浏览器开箱即用。</td>
           </tr>
 
           <tr>
             <td><strong>向量存储与余弦检索</strong><br/><span class="muted">/api/vector/</span></td>
             <td><span class="badge b-ok">可用</span></td>
-            <td>向量写入、列表、删除、清空与余弦相似度检索在浏览器 IndexedDB 内完成。</td>
+            <td>向量写入、列表、删除、清空、状态探测与余弦相似度检索在浏览器 IndexedDB 内完成。</td>
             <td>无需额外配置，纯浏览器开箱即用。</td>
           </tr>
 
           <tr>
-            <td><strong>对话生成与 SSE 流式传输</strong><br/><span class="muted">/api/backends/chat-completions/generate, /api/provider-request/send, /api/generation/</span></td>
+            <td><strong>对话生成与 SSE 流式传输（完整透传标准 OpenAI 参数）</strong><br/><span class="muted">/api/backends/chat-completions/generate, /api/provider-request/send, /api/generation/</span></td>
             <td><span class="badge b-warn">需 API / 代理 / 后端</span></td>
-            <td>完全遵循 Luker/ST 原生标准接口：浏览器直连 CORS API（如官方 Gemini/OpenAI API Key）、远程代理（PT/PL v1）或原生 ST/Luker 后端直连。</td>
-            <td>填写任意标准 OpenAI 兼容 URL 与 API Key、连接 PT/PL v1 代理，或直连 ST/Luker 后端。</td>
+            <td>完全遵循 Luker/ST 原生标准接口，完整透传常用预设参数（温度/top_p/top_k/min_p/惩罚项/stop/seed/tools/response_format/reasoning_effort）。支持直连 CORS API、远程代理（PT/PL v1）或原生 ST/Luker 后端直连。</td>
+            <td>填写任意标准 OpenAI 兼容 URL 与 API Key、连接 PT/PL v1 代理，或直连 ST/Luker 后端。提示：如需配合 AIStudioBridge（ASB）等浏览器扩展使用，必须在纯前端 + 真实浏览器中运行，桌面版与 APK 无效。</td>
           </tr>
 
           <tr>
-            <td><strong>Tokenizer 精确分词计数</strong><br/><span class="muted">/api/tokenizers/</span></td>
+            <td><strong>Tokenizer 分词计数（近似估算）</strong><br/><span class="muted">/api/tokenizers/</span></td>
             <td><span class="badge b-warn">近似降级</span></td>
-            <td>纯静态壳未内置原生分词器，使用轻量字符估算并返回 approximate: true。</td>
-            <td>切换到「原生后端直连 (ST/Luker)」模式可获精确分词。</td>
+            <td>纯静态壳默认使用轻量字符估算并返回 approximate: true（上游 @agnai/web-tokenizers / js-tiktoken 为纯 JS/WASM，可按需懒加载）。</td>
+            <td>切换到「原生后端直连 (ST/Luker)」模式可立即获精确分词。</td>
           </tr>
 
           <tr>
-            <td><strong>Workbench Shell 执行（bash）与服务端 WS 桥</strong><br/><span class="muted">/api/ai/vfs/bash, /api/ai/ws-bridge, /api/ai/page/action</span></td>
+            <td><strong>多标签页服务端 WebSocket 桥（/api/ai/ws-bridge）</strong><br/><span class="muted">/api/ai/ws-bridge</span></td>
             <td><span class="badge b-bad">需后端 (501)</span></td>
-            <td>浏览器沙箱无法创建本地操作系统 Shell 子进程。</td>
-            <td>切换到「原生后端直连」连接完整 Luker 后端。</td>
+            <td>浏览器沙箱无法监听 WebSocket 服务端端口供跨设备 RPC 接入。</td>
+            <td>跨设备协同需切换到「原生后端直连」连接完整 Luker 后端。</td>
           </tr>
 
           <tr>
@@ -294,17 +297,17 @@ Model   : gemini-2.5-pro / gemini-2.5-flash</pre>
           </tr>
 
           <tr>
-            <td><strong>服务端磁盘同步 / S3 / 多用户鉴权 / 自动备份</strong><br/><span class="muted">/api/sync/, /api/backups/, /api/users/</span></td>
+            <td><strong>服务端磁盘同步 / 多用户鉴权 / 后台自动备份</strong><br/><span class="muted">/api/sync/, /api/backups/, /api/users/</span></td>
             <td><span class="badge b-bad">需后端 (501)</span></td>
             <td>依赖服务端磁盘持久化、多租户账号鉴权或后台调度任务。</td>
             <td>纯前端请定期导出备份，或连接完整 Luker 服务端。</td>
           </tr>
 
           <tr>
-            <td><strong>服务端生图 / TTS / STT / 翻译 / Horde / 搜索代理</strong><br/><span class="muted">/api/sd/, /api/images/, /api/image-metadata/, /api/tts/ …</span></td>
+            <td><strong>无 CORS 搜索爬虫代理与本地媒体二进制（SD / TTS / STT / 翻译 / Horde / 服务端文件）</strong><br/><span class="muted">/api/sd/, /api/images/, /api/image-metadata/, /api/tts/ …</span></td>
             <td><span class="badge b-bad">需后端 (501)</span></td>
-            <td>依赖本地媒体二进制（ffmpeg/python）、服务端存储目录或无 CORS 搜索爬虫代理。</td>
-            <td>使用原生后端直连模式，或支持 CORS 的外部媒体 API。</td>
+            <td>受浏览器同源策略/CORS 限制（无法直爬 DDG 网页版或任意第三方网页）或依赖本地二进制（ffmpeg/python）/服务端磁盘目录。</td>
+            <td>使用原生后端直连模式，或支持 CORS 的外部 API（如自定义 CORS 搜索网关）。</td>
           </tr>
           </tbody>
         </table>
@@ -312,11 +315,10 @@ Model   : gemini-2.5-pro / gemini-2.5-flash</pre>
 
       <section id="backend-routes">
         <h2>未还原 / 需后端的上游 Luker 路由分组（自动扫描）</h2>
-        <p>当前共 <strong>347</strong> 条上游路由尚未在纯前端还原（含 <strong>220</strong> 条明确 <code>501</code> 需后端与 <strong>127</strong> 条待评估/降级）。切换「原生后端直连」即可完整使用全部上游能力：</p>
+        <p>当前共 <strong>303</strong> 条上游路由尚未在纯前端还原（含 <strong>217</strong> 条明确 <code>501</code> 需后端与 <strong>86</strong> 条待评估/降级）。切换「原生后端直连」即可完整使用全部上游能力：</p>
         <div class="route-group"><div class="route-group-head"><strong>/api/sd</strong><span class="muted">69 条</span></div><div class="route-list"><code>/api/sd/</code> <code>/api/sd/aimlapi/generate-image</code> <code>/api/sd/aimlapi/models</code> <code>/api/sd/bfl/generate</code> <code>/api/sd/character-sources/complete-staged-promotion</code> <code>/api/sd/character-sources/fetch-image</code> <code>/api/sd/character-sources/promote-local-image</code> <code>/api/sd/character-sources/promote-staged</code> <span class="muted">… (+61)</span></div></div>
 <div class="route-group"><div class="route-group-head"><strong>/api/users</strong><span class="muted">65 条</span></div><div class="route-list"><code>/api/users/announcements/list</code> <code>/api/users/announcements/me/mark-read</code> <code>/api/users/backup/ticket</code> <code>/api/users/backups/config/get</code> <code>/api/users/backups/config/save</code> <code>/api/users/backups/prune</code> <code>/api/users/change-avatar</code> <code>/api/users/change-name</code> <span class="muted">… (+57)</span></div></div>
-<div class="route-group"><div class="route-group-head"><strong>/api/backends</strong><span class="muted">23 条</span></div><div class="route-list"><code>/api/backends/chat-completions/jobs/active</code> <code>/api/backends/chat-completions/jobs/cancel</code> <code>/api/backends/chat-completions/jobs/status</code> <code>/api/backends/chat-completions/multimodal-models/aimlapi</code> <code>/api/backends/chat-completions/multimodal-models/chutes</code> <code>/api/backends/chat-completions/multimodal-models/electronhub</code> <code>/api/backends/chat-completions/multimodal-models/mistral</code> <code>/api/backends/chat-completions/multimodal-models/moonshot</code> <span class="muted">… (+15)</span></div></div>
-<div class="route-group"><div class="route-group-head"><strong>/api/tokenizers</strong><span class="muted">18 条</span></div><div class="route-list"><code>/api/tokenizers/claude/decode</code> <code>/api/tokenizers/command-a/decode</code> <code>/api/tokenizers/command-r/decode</code> <code>/api/tokenizers/deepseek/decode</code> <code>/api/tokenizers/gemma/decode</code> <code>/api/tokenizers/gpt2/decode</code> <code>/api/tokenizers/jamba/decode</code> <code>/api/tokenizers/llama/decode</code> <span class="muted">… (+10)</span></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/backends</strong><span class="muted">19 条</span></div><div class="route-list"><code>/api/backends/chat-completions/multimodal-models/aimlapi</code> <code>/api/backends/chat-completions/multimodal-models/chutes</code> <code>/api/backends/chat-completions/multimodal-models/electronhub</code> <code>/api/backends/chat-completions/multimodal-models/mistral</code> <code>/api/backends/chat-completions/multimodal-models/moonshot</code> <code>/api/backends/chat-completions/multimodal-models/nanogpt</code> <code>/api/backends/chat-completions/multimodal-models/pollinations</code> <code>/api/backends/chat-completions/multimodal-models/workers_ai</code> <span class="muted">… (+11)</span></div></div>
 <div class="route-group"><div class="route-group-head"><strong>/api/sync</strong><span class="muted">12 条</span></div><div class="route-list"><code>/api/sync/v1/availability</code> <code>/api/sync/v1/backends</code> <code>/api/sync/v1/categories</code> <code>/api/sync/v1/conflicts/diff</code> <code>/api/sync/v1/conflicts/resolve</code> <code>/api/sync/v1/conflicts/value</code> <code>/api/sync/v1/device</code> <code>/api/sync/v1/listener/select</code> <span class="muted">… (+4)</span></div></div>
 <div class="route-group"><div class="route-group-head"><strong>/api/horde</strong><span class="muted">11 条</span></div><div class="route-list"><code>/api/horde/cancel-task</code> <code>/api/horde/caption-image</code> <code>/api/horde/generate-image</code> <code>/api/horde/generate-text</code> <code>/api/horde/sd-models</code> <code>/api/horde/sd-samplers</code> <code>/api/horde/status</code> <code>/api/horde/task-status</code> <span class="muted">… (+3)</span></div></div>
 <div class="route-group"><div class="route-group-head"><strong>/api/plugins</strong><span class="muted">9 条</span></div><div class="route-list"><code>/api/plugins/edge-tts/generate</code> <code>/api/plugins/edge-tts/list</code> <code>/api/plugins/edge-tts/probe</code> <code>/api/plugins/fandom/probe</code> <code>/api/plugins/fandom/probe-mediawiki</code> <code>/api/plugins/fandom/scrape</code> <code>/api/plugins/fandom/scrape-mediawiki</code> <code>/api/plugins/office/parse</code> <span class="muted">… (+1)</span></div></div>
@@ -333,51 +335,47 @@ Model   : gemini-2.5-pro / gemini-2.5-flash</pre>
 <div class="route-group"><div class="route-group-head"><strong>/api/novelai</strong><span class="muted">5 条</span></div><div class="route-list"><code>/api/novelai/generate</code> <code>/api/novelai/generate-image</code> <code>/api/novelai/generate-voice</code> <code>/api/novelai/import-vibe</code> <code>/api/novelai/status</code></div></div>
 <div class="route-group"><div class="route-group-head"><strong>/api/openrouter</strong><span class="muted">5 条</span></div><div class="route-list"><code>/api/openrouter/credits</code> <code>/api/openrouter/image/generate</code> <code>/api/openrouter/models/image</code> <code>/api/openrouter/models/multimodal</code> <code>/api/openrouter/models/providers</code></div></div>
 <div class="route-group"><div class="route-group-head"><strong>/api/search</strong><span class="muted">5 条</span></div><div class="route-list"><code>/api/search/images</code> <code>/api/search/page-images</code> <code>/api/search/query</code> <code>/api/search/transcript</code> <code>/api/search/visit</code></div></div>
-<div class="route-group"><div class="route-group-head"><strong>/api/avatars</strong><span class="muted">4 条</span></div><div class="route-list"><code>/api/avatars/copy</code> <code>/api/avatars/delete</code> <code>/api/avatars/get</code> <code>/api/avatars/upload</code></div></div>
 <div class="route-group"><div class="route-group-head"><strong>/api/backups</strong><span class="muted">4 条</span></div><div class="route-list"><code>/api/backups/chat/delete</code> <code>/api/backups/chat/download</code> <code>/api/backups/chat/get</code> <code>/api/backups/chat/prune</code></div></div>
-<div class="route-group"><div class="route-group-head"><strong>/api/ai</strong><span class="muted">3 条</span></div><div class="route-list"><code>/api/ai/page/action</code> <code>/api/ai/vfs/bash</code> <code>/api/ai/ws-bridge</code></div></div>
-<div class="route-group"><div class="route-group-head"><strong>/api/assets</strong><span class="muted">3 条</span></div><div class="route-list"><code>/api/assets/delete</code> <code>/api/assets/download</code> <code>/api/assets/get</code></div></div>
-<div class="route-group"><div class="route-group-head"><strong>/api/data-maid</strong><span class="muted">3 条</span></div><div class="route-list"><code>/api/data-maid/delete</code> <code>/api/data-maid/finalize</code> <code>/api/data-maid/report</code></div></div>
 <div class="route-group"><div class="route-group-head"><strong>/api/extra</strong><span class="muted">3 条</span></div><div class="route-list"><code>/api/extra/caption</code> <code>/api/extra/classify</code> <code>/api/extra/classify/labels</code></div></div>
-<div class="route-group"><div class="route-group-head"><strong>/api/sprites</strong><span class="muted">3 条</span></div><div class="route-list"><code>/api/sprites/delete</code> <code>/api/sprites/upload</code> <code>/api/sprites/upload-zip</code></div></div>
-<div class="route-group"><div class="route-group-head"><strong>/api/vector</strong><span class="muted">3 条</span></div><div class="route-list"><code>/api/vector/models</code> <code>/api/vector/rerank</code> <code>/api/vector/test</code></div></div>
 <div class="route-group"><div class="route-group-head"><strong>/api/azure</strong><span class="muted">2 条</span></div><div class="route-list"><code>/api/azure/generate</code> <code>/api/azure/list</code></div></div>
 <div class="route-group"><div class="route-group-head"><strong>/api/chats</strong><span class="muted">2 条</span></div><div class="route-list"><code>/api/chats/</code> <code>/api/chats/state/</code></div></div>
 <div class="route-group"><div class="route-group-head"><strong>/api/content</strong><span class="muted">2 条</span></div><div class="route-list"><code>/api/content/importURL</code> <code>/api/content/importUUID</code></div></div>
 <div class="route-group"><div class="route-group-head"><strong>/api/docs</strong><span class="muted">2 条</span></div><div class="route-list"><code>/api/docs/file</code> <code>/api/docs/list</code></div></div>
 <div class="route-group"><div class="route-group-head"><strong>/api/media</strong><span class="muted">2 条</span></div><div class="route-list"><code>/api/media/delete</code> <code>/api/media/deletion-candidates</code></div></div>
-<div class="route-group"><div class="route-group-head"><strong>/api/moving-ui</strong><span class="muted">2 条</span></div><div class="route-list"><code>/api/moving-ui</code> <code>/api/moving-ui/save</code></div></div>
 <div class="route-group"><div class="route-group-head"><strong>/api/nanogpt</strong><span class="muted">2 条</span></div><div class="route-list"><code>/api/nanogpt/credits</code> <code>/api/nanogpt/models/providers</code></div></div>
 <div class="route-group"><div class="route-group-head"><strong>/api/presets</strong><span class="muted">2 条</span></div><div class="route-list"><code>/api/presets/</code> <code>/api/presets/import-url</code></div></div>
-<div class="route-group"><div class="route-group-head"><strong>/api/request-inspector</strong><span class="muted">2 条</span></div><div class="route-list"><code>/api/request-inspector/:id</code> <code>/api/request-inspector/events</code></div></div>
-<div class="route-group"><div class="route-group-head"><strong>/api/trash</strong><span class="muted">2 条</span></div><div class="route-list"><code>/api/trash/commit</code> <code>/api/trash/restore</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/tokenizers</strong><span class="muted">2 条</span></div><div class="route-list"><code>/api/tokenizers/remote/kobold/count</code> <code>/api/tokenizers/remote/textgenerationwebui/encode</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/ai</strong><span class="muted">1 条</span></div><div class="route-list"><code>/api/ai/ws-bridge</code></div></div>
 <div class="route-group"><div class="route-group-head"><strong>/api/anthropic</strong><span class="muted">1 条</span></div><div class="route-list"><code>/api/anthropic/caption-image</code></div></div>
 <div class="route-group"><div class="route-group-head"><strong>/api/characters</strong><span class="muted">1 条</span></div><div class="route-list"><code>/api/characters/</code></div></div>
 <div class="route-group"><div class="route-group-head"><strong>/api/groups</strong><span class="muted">1 条</span></div><div class="route-list"><code>/api/groups/</code></div></div>
 <div class="route-group"><div class="route-group-head"><strong>/api/minimax</strong><span class="muted">1 条</span></div><div class="route-list"><code>/api/minimax/generate-voice</code></div></div>
 <div class="route-group"><div class="route-group-head"><strong>/api/settings</strong><span class="muted">1 条</span></div><div class="route-list"><code>/api/settings/</code></div></div>
 <div class="route-group"><div class="route-group-head"><strong>/api/state</strong><span class="muted">1 条</span></div><div class="route-list"><code>/api/state/</code></div></div>
-<div class="route-group"><div class="route-group-head"><strong>/api/stats</strong><span class="muted">1 条</span></div><div class="route-list"><code>/api/stats/recreate</code></div></div>
 <div class="route-group"><div class="route-group-head"><strong>/api/themes</strong><span class="muted">1 条</span></div><div class="route-list"><code>/api/themes/</code></div></div>
 <div class="route-group"><div class="route-group-head"><strong>/api/transient-sessions</strong><span class="muted">1 条</span></div><div class="route-list"><code>/api/transient-sessions/close</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/vector</strong><span class="muted">1 条</span></div><div class="route-list"><code>/api/vector/rerank</code></div></div>
 <div class="route-group"><div class="route-group-head"><strong>/api/volcengine</strong><span class="muted">1 条</span></div><div class="route-list"><code>/api/volcengine/generate-voice</code></div></div>
 <div class="route-group"><div class="route-group-head"><strong>/api/worldinfo</strong><span class="muted">1 条</span></div><div class="route-list"><code>/api/worldinfo/</code></div></div>
       </section>
 
       <section id="deployment">
-        <h2>部署方式与纯胶水 CI 策略</h2>
+        <h2>三轨版本、一键启动与 CI 发布矩阵</h2>
         <ul>
-          <li><strong>GitHub Pages</strong>：推送 <code>main</code> 后由 CI 拉取上游、全量替换 16 种语言包品牌文案、跑通 E2E 后自动发布应用与本 Docs 站。</li>
-          <li><strong>Docker (GHCR)</strong>：CI 自动构建并推送 <code>ghcr.io/&lt;owner&gt;/pureluker:0.0.1</code> 与 <code>:latest</code>（基于 <code>nginx:alpine</code>）。</li>
+          <li><strong>正式版（Stable）</strong>：推送 <code>vX.Y.Z</code> Tag，CI 产出 Web zip + Docker 多架构（<code>:X.Y.Z</code> / <code>:latest</code>）+ Tauri 2 全桌面（Win/Mac/Linux）+ Android APK。</li>
+          <li><strong>预览版（Prerelease）</strong>：推送 <code>vX.Y.Z-{alpha,beta,rc}.N</code> Tag，标记 GitHub Prerelease 与对应 Docker 渠道标签（不覆盖 <code>:latest</code>）。</li>
+          <li><strong>开发版（Dev / 源码直启，不发 Release）</strong>：推送 <code>main</code> 仅跑 CI 验证、更新 GitHub Pages 与 Docker <code>:dev</code>，不创建 Release、不提交 <code>dist/</code>。</li>
+          <li><strong>Clone 一键启动（对标上游 Luker）</strong>：Linux/macOS 运行 <code>./start.sh</code>（更新并启动：<code>./UpdateAndStart.sh</code>）；Windows 运行 <code>Start.bat</code> / <code>UpdateAndStart.bat</code>；支持 <code>PURELUKER_UPSTREAM_REF=release</code> 追踪最新上游。</li>
+          <li><strong>Docker 两种模式</strong>：预构建镜像 <code>docker compose up -d</code>（<code>PURELUKER_TAG=latest|rc|beta|dev</code>）；源码实时构建 <code>docker compose -f docker-compose.dev.yml up --build -d</code>。</li>
           <li><strong>静态平台</strong>：Cloudflare Pages / Vercel / Netlify 构建命令 <code>npm ci &amp;&amp; npm run fetch-upstream &amp;&amp; npm run build</code>，输出目录 <code>dist/web</code>。</li>
-          <li><strong>版本策略</strong>：统一锁定 <code>0.0.1</code>，Release 始终仅保留唯一一个滚动覆盖的 <code>0.0.1</code> prerelease；代码仓严禁提交 <code>dist/</code> 或上游源码。</li>
+          <li><strong>ASB 使用边界</strong>：Tauri 桌面版与 Android APK 为轻壳 WebView，无法安装 Chrome 扩展；使用 ASB 请务必在真实浏览器中打开纯前端部署版。</li>
         </ul>
       </section>
     </main>
   </div>
 
   <footer>
-    PureLuker (0.0.1) · 上游前端与文档主题风格参考 <a href="https://github.com/funnycups/Luker" target="_blank" rel="noopener">funnycups/Luker</a> (AGPL-3.0) · 图标保留上游黑白矢量剪影原色
+    PureLuker · 上游前端与文档主题风格参考 <a href="https://github.com/funnycups/Luker" target="_blank" rel="noopener">funnycups/Luker</a> (AGPL-3.0) · 图标保留上游黑白矢量剪影原色
   </footer>
 </body>
 </html>

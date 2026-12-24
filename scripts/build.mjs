@@ -180,6 +180,42 @@ await esbuild.build({
   outfile: path.join(distWeb, 'pureluker-shim.js'),
 });
 
+// 5b. Bundle upstream pure-JS virtual Bash engine (just-bash/browser) as a lazy-loaded standalone chunk
+const justBashEntry = path.join(upstreamNodeModules, 'just-bash', 'dist', 'bundle', 'browser.js');
+if (fs.existsSync(justBashEntry)) {
+  await esbuild.build({
+    stdin: {
+      contents: `export { Bash, InMemoryFs } from "just-bash/browser";`,
+      resolveDir: upstreamDir,
+      loader: 'js',
+    },
+    bundle: true,
+    format: 'esm',
+    platform: 'browser',
+    target: 'es2022',
+    minify: true,
+    nodePaths: [upstreamNodeModules],
+    plugins: [
+      {
+        name: 'stub-node-zlib',
+        setup(build) {
+          build.onResolve({ filter: /^node:zlib$/ }, () => ({ path: 'zlib-stub', namespace: 'stub' }));
+          build.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({
+            contents:
+              'export const constants = {};' +
+              'export function gunzipSync() { throw new Error("gunzipSync is unavailable in browser virtual bash"); }' +
+              'export function gzipSync() { throw new Error("gzipSync is unavailable in browser virtual bash"); }',
+            loader: 'js',
+          }));
+        },
+      },
+    ],
+    define: { 'process.env.NODE_ENV': '"production"' },
+    outfile: path.join(distWeb, 'just-bash.browser.js'),
+  });
+  console.log('[build] Bundled lazy virtual Bash chunk: just-bash.browser.js');
+}
+
 // 6. Dynamic branding replacement helper for HTML
 const BRAND_NAME = 'PureLuker';
 const BRAND_DESC = 'PureLuker — Pure frontend Web/PWA shell with direct CORS APIs, PT/PL v1 remote proxy, native ST/Luker backend mode, and generic Bridge protocol.';

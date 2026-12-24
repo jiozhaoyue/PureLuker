@@ -7,12 +7,30 @@ export interface ChatCompletionPayload {
   custom_url?: string;
   api_key?: string;
   model?: string;
-  messages?: Array<{ role: string; content: unknown }>;
+  messages?: Array<{ role: string; content: unknown; [key: string]: unknown }>;
   temperature?: number;
   top_p?: number;
+  top_k?: number;
+  min_p?: number;
   max_tokens?: number;
+  max_completion_tokens?: number;
+  frequency_penalty?: number;
+  presence_penalty?: number;
+  repetition_penalty?: number;
+  stop?: string | string[];
+  seed?: number;
+  n?: number;
+  tools?: unknown[];
+  tool_choice?: unknown;
+  parallel_tool_calls?: boolean;
+  response_format?: unknown;
+  reasoning_effort?: string;
   stream?: boolean;
+  stream_options?: unknown;
+  logit_bias?: Record<string, number>;
+  user?: string;
   generation_id?: string;
+  [key: string]: unknown;
 }
 
 export interface GenerationClientOptions {
@@ -20,6 +38,29 @@ export interface GenerationClientOptions {
   transportState?: GenerationTransportState;
   remoteClient?: RemoteBackendClient;
 }
+
+const FORWARDED_OPENAI_FIELDS = [
+  'temperature',
+  'top_p',
+  'top_k',
+  'min_p',
+  'max_tokens',
+  'max_completion_tokens',
+  'frequency_penalty',
+  'presence_penalty',
+  'repetition_penalty',
+  'stop',
+  'seed',
+  'n',
+  'tools',
+  'tool_choice',
+  'parallel_tool_calls',
+  'response_format',
+  'reasoning_effort',
+  'stream_options',
+  'logit_bias',
+  'user',
+] as const;
 
 /**
  * Standard OpenAI-compatible generation client matching native Luker/ST behavior:
@@ -52,14 +93,17 @@ export class GenerationClient {
       secrets.api_key_makersuite ||
       '';
 
-    const requestBody = JSON.stringify({
+    const bodyObj: Record<string, unknown> = {
       model: payload.model || 'gpt-4o-mini',
       messages: payload.messages || [],
-      temperature: payload.temperature,
-      top_p: payload.top_p,
-      max_tokens: payload.max_tokens,
       stream: Boolean(payload.stream),
-    });
+    };
+    for (const key of FORWARDED_OPENAI_FIELDS) {
+      if (payload[key] !== undefined && payload[key] !== null) {
+        bodyObj[key] = payload[key];
+      }
+    }
+    const requestBody = JSON.stringify(bodyObj);
 
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (apiKey) headers.Authorization = `Bearer ${apiKey}`;

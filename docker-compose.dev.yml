@@ -1,0 +1,9 @@
+services:
+  pureluker:
+    build:
+      context: .
+      args:
+        PURELUKER_UPSTREAM_REF: ${PURELUKER_UPSTREAM_REF:-}
+    container_name: pureluker-dev
+    ports:
+      - "${PURELUKER_PORT:-8080}:80"

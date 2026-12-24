@@ -222,7 +222,10 @@ export async function generateDocsSite() {
     <main>
       <div class="hero" id="overview">
         <h1 class="hero-name">PureLuker</h1>
-        <p class="hero-tagline">基于 <code>funnycups/Luker</code> 上游前端构建的纯胶水、零后端静态 Web/PWA 外壳。完全保留 Luker 原生标准接口，不发明私有桥接协议；代码仓不存上游源码、不存 <code>dist/</code>，全部产物由 CI 编译发布。</p>
+        <p class="hero-tagline">基于 <code>funnycups/Luker</code> 上游前端构建的纯胶水、零后端静态 Web/PWA 与 Tauri 2 轻壳。完全保留 Luker 原生标准接口，不发明私有桥接协议；代码仓不存上游源码、不存 <code>dist/</code>，全部产物由 CI 编译发布。</p>
+        <div class="callout">
+          <strong>重要提醒（AIStudioBridge / ASB）</strong>：如需配合 <strong>AIStudioBridge（ASB）</strong> 或其他 Chrome/Edge 扩展使用，<strong>必须通过纯前端 + 真实浏览器运行</strong>（本地静态服 / Docker 静态版 / GitHub Pages / Cloudflare Pages 等）。<strong>桌面版（Tauri / Electron）与 Android APK 的 WebView 无法加载浏览器扩展，ASB 对桌面版和 APK 无效。</strong>
+        </div>
         <div class="stats">
           <div class="stat"><div class="num">${manifest.totalRoutes}</div><div class="lbl">上游扫描路由总数</div></div>
           <div class="stat"><div class="num">${manifest.implementedCount}</div><div class="lbl">已真实前端化路由</div></div>
@@ -335,19 +338,22 @@ Model   : gemini-2.5-pro / gemini-2.5-flash</pre>
       </section>
 
       <section id="deployment">
-        <h2>部署方式与纯胶水 CI 策略</h2>
+        <h2>三轨版本、一键启动与 CI 发布矩阵</h2>
         <ul>
-          <li><strong>GitHub Pages</strong>：推送 <code>main</code> 后由 CI 拉取上游、全量替换 16 种语言包品牌文案、跑通 E2E 后自动发布应用与本 Docs 站。</li>
-          <li><strong>Docker (GHCR)</strong>：CI 自动构建并推送 <code>ghcr.io/&lt;owner&gt;/pureluker:0.0.1</code> 与 <code>:latest</code>（基于 <code>nginx:alpine</code>）。</li>
+          <li><strong>正式版（Stable）</strong>：推送 <code>vX.Y.Z</code> Tag，CI 产出 Web zip + Docker 多架构（<code>:X.Y.Z</code> / <code>:latest</code>）+ Tauri 2 全桌面（Win/Mac/Linux）+ Android APK。</li>
+          <li><strong>预览版（Prerelease）</strong>：推送 <code>vX.Y.Z-{alpha,beta,rc}.N</code> Tag，标记 GitHub Prerelease 与对应 Docker 渠道标签（不覆盖 <code>:latest</code>）。</li>
+          <li><strong>开发版（Dev / 源码直启，不发 Release）</strong>：推送 <code>main</code> 仅跑 CI 验证、更新 GitHub Pages 与 Docker <code>:dev</code>，不创建 Release、不提交 <code>dist/</code>。</li>
+          <li><strong>Clone 一键启动（对标上游 Luker）</strong>：Linux/macOS 运行 <code>./start.sh</code>（更新并启动：<code>./UpdateAndStart.sh</code>）；Windows 运行 <code>Start.bat</code> / <code>UpdateAndStart.bat</code>；支持 <code>PURELUKER_UPSTREAM_REF=release</code> 追踪最新上游。</li>
+          <li><strong>Docker 两种模式</strong>：预构建镜像 <code>docker compose up -d</code>（<code>PURELUKER_TAG=latest|rc|beta|dev</code>）；源码实时构建 <code>docker compose -f docker-compose.dev.yml up --build -d</code>。</li>
           <li><strong>静态平台</strong>：Cloudflare Pages / Vercel / Netlify 构建命令 <code>npm ci &amp;&amp; npm run fetch-upstream &amp;&amp; npm run build</code>，输出目录 <code>dist/web</code>。</li>
-          <li><strong>版本策略</strong>：统一锁定 <code>0.0.1</code>，Release 始终仅保留唯一一个滚动覆盖的 <code>0.0.1</code> prerelease；代码仓严禁提交 <code>dist/</code> 或上游源码。</li>
+          <li><strong>ASB 使用边界</strong>：Tauri 桌面版与 Android APK 为轻壳 WebView，无法安装 Chrome 扩展；使用 ASB 请务必在真实浏览器中打开纯前端部署版。</li>
         </ul>
       </section>
     </main>
   </div>
 
   <footer>
-    PureLuker (0.0.1) · 上游前端与文档主题风格参考 <a href="https://github.com/funnycups/Luker" target="_blank" rel="noopener">funnycups/Luker</a> (AGPL-3.0) · 图标保留上游黑白矢量剪影原色
+    PureLuker · 上游前端与文档主题风格参考 <a href="https://github.com/funnycups/Luker" target="_blank" rel="noopener">funnycups/Luker</a> (AGPL-3.0) · 图标保留上游黑白矢量剪影原色
   </footer>
 </body>
 </html>

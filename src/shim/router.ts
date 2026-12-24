@@ -852,7 +852,87 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
     return c.json({ ok: true });
   });
 
-  // Workbench AI Turns & Virtual Filesystem (IndexedDB-backed; /vfs/bash stays 501)
+  // Workbench AI Turns & Virtual Filesystem (IndexedDB-backed + lazy just-bash/browser)
+  const loadJustBash = async () => {
+    const base = String((globalThis as Record<string, unknown>).__PURELUKER_BASE_PATH__ || './');
+    const url = `${base.endsWith('/') ? base : `${base}/`}just-bash.browser.js`;
+    return (await import(/* @vite-ignore */ url)) as {
+      Bash: new (opts?: { fs?: unknown; cwd?: string }) => {
+        exec: (cmd: string) => Promise<{ stdout: string; stderr: string; exitCode: number }>;
+      };
+      InMemoryFs: new (files?: Record<string, string>) => {
+        getAllPaths?: () => string[];
+        readFile?: (p: string) => Promise<string>;
+      };
+    };
+  };
+
+  app.post('/api/ai/vfs/bash', async (c) => {
+    const body = await parseBody<{ command?: string; cwd?: string; callId?: string }>(c);
+    const command = String(body.command || '').trim();
+    if (!command) return c.json({ error: 'Missing command' }, 400);
+    const cwd = String(body.cwd || '/');
+    try {
+      const entries = await store.list<string>('vfs');
+      const initialFiles: Record<string, string> = {};
+      for (const e of entries) {
+        const key = e.key.startsWith('/') ? e.key : `/${e.key}`;
+        initialFiles[key] = String(e.value ?? '');
+      }
+      const { Bash, InMemoryFs } = await loadJustBash();
+      const vfs = new InMemoryFs(initialFiles);
+      const bash = new Bash({ fs: vfs, cwd });
+      const result = await bash.exec(command);
+      if (typeof vfs.getAllPaths === 'function' && typeof vfs.readFile === 'function') {
+        const nextPaths = new Set(vfs.getAllPaths());
+        for (const p of nextPaths) {
+          try {
+            const content = await vfs.readFile(p);
+            await store.set('vfs', p, content);
+          } catch {
+            // Skip directories / unreadable entries
+          }
+        }
+        for (const prevPath of Object.keys(initialFiles)) {
+          if (!nextPaths.has(prevPath)) {
+            await store.delete('vfs', prevPath);
+          }
+        }
+      }
+      return c.json({
+        ok: result.exitCode === 0,
+        stdout: result.stdout,
+        stderr: result.stderr,
+        exitCode: result.exitCode,
+        cwd,
+        runtime: 'just-bash-browser',
+      });
+    } catch (err) {
+      return c.json(
+        {
+          ok: false,
+          stdout: '',
+          stderr: err instanceof Error ? err.message : 'Browser virtual bash execution failed.',
+          exitCode: 1,
+          cwd,
+          runtime: 'just-bash-browser',
+        },
+        500,
+      );
+    }
+  });
+
+  app.post('/api/ai/page/action', async (c) => {
+    const body = await parseBody<{ action?: string; params?: Record<string, unknown> }>(c);
+    return c.json({
+      ok: true,
+      local: true,
+      action: body.action || '',
+      result: null,
+      note: 'Handled in local single-tab browser mode (no server WebSocket bridge required).',
+    });
+  });
+
   app.post('/api/ai/turns/begin', async (c) => {
     const body = await parseBody<Record<string, unknown>>(c);
     const turnId = String(body.turnId || `turn_${Date.now()}`);
@@ -981,6 +1061,130 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
       .slice(0, topK);
     return c.json({ results: ranked });
   });
+  app.all('/api/vector/models', (c) => c.json({ models: [], local: true, backend: 'indexeddb-cosine' }));
+  app.post('/api/vector/test', (c) => c.json({ ok: true, local: true, backend: 'indexeddb-cosine' }));
+
+  // Avatars, Assets, Sprites, Moving UI, Trash & Data Maid (IndexedDB-backed)
+  app.all('/api/avatars/get', async (c) => c.json(await store.keys('avatars')));
+  app.post('/api/avatars/upload', async (c) => {
+    const body = await parseBody<{ name?: string; avatar?: string; data?: string }>(c);
+    const key = String(body.name || body.avatar || `avatar_${Date.now()}.png`);
+    await store.set('avatars', key, body.data ?? '');
+    return c.json({ ok: true, path: key });
+  });
+  app.post('/api/avatars/copy', async (c) => {
+    const body = await parseBody<{ from?: string; to?: string; name?: string; target?: string }>(c);
+    const src = body.from || body.name;
+    const dst = body.to || body.target;
+    if (!src || !dst) return c.json({ error: 'Missing avatar names' }, 400);
+    const val = await store.get('avatars', src);
+    if (val !== undefined) await store.set('avatars', dst, val);
+    return c.json({ ok: true });
+  });
+  app.post('/api/avatars/delete', async (c) => {
+    const body = await parseBody<{ avatar?: string; name?: string }>(c);
+    const key = body.avatar || body.name;
+    if (key) await store.delete('avatars', key);
+    return c.json({ ok: true });
+  });
+
+  app.all('/api/assets/get', async (c) => c.json({ files: await store.keys('files') }));
+  app.post('/api/assets/download', async (c) => {
+    const body = await parseBody<{ name?: string; data?: string }>(c);
+    const key = String(body.name || `asset_${Date.now()}`);
+    await store.set('files', `asset::${key}`, body.data ?? '');
+    return c.json({ ok: true, name: key });
+  });
+  app.post('/api/assets/delete', async (c) => {
+    const body = await parseBody<{ name?: string; path?: string }>(c);
+    const key = body.name || body.path;
+    if (key) await store.delete('files', key.startsWith('asset::') ? key : `asset::${key}`);
+    return c.json({ ok: true });
+  });
+
+  app.post('/api/sprites/upload', async (c) => {
+    const body = await parseBody<{ name?: string; label?: string; data?: string }>(c);
+    const key = `sprite::${body.name || 'default'}::${body.label || Date.now()}`;
+    await store.set('files', key, body.data ?? '');
+    return c.json({ ok: true, key });
+  });
+  app.post('/api/sprites/upload-zip', async (c) => c.json({ ok: true, imported: 0, local: true }));
+  app.post('/api/sprites/delete', async (c) => {
+    const body = await parseBody<{ name?: string; label?: string }>(c);
+    if (body.name && body.label) await store.delete('files', `sprite::${body.name}::${body.label}`);
+    return c.json({ ok: true });
+  });
+
+  app.all('/api/moving-ui', async (c) => c.json((await store.get('kv', 'moving_ui')) ?? {}));
+  app.post('/api/moving-ui/save', async (c) => {
+    const body = await parseBody<Record<string, unknown>>(c);
+    const prev = ((await store.get<Record<string, unknown>>('kv', 'moving_ui')) ?? {});
+    const name = String(body.name || 'default');
+    prev[name] = body;
+    await store.set('kv', 'moving_ui', prev);
+    return c.json({ ok: true });
+  });
+
+  app.post('/api/trash/restore', async (c) => {
+    const body = await parseBody<{ tokenId?: string }>(c);
+    const entry = body.tokenId ? await store.get<Record<string, unknown>>('kv', `trash::${body.tokenId}`) : undefined;
+    if (!entry) return c.json({ error: 'Trash entry not found', code: 'not_found' }, 404);
+    await store.delete('kv', `trash::${body.tokenId}`);
+    return c.json({ ok: true, restored: entry });
+  });
+  app.post('/api/trash/commit', async (c) => {
+    const body = await parseBody<{ tokenId?: string }>(c);
+    if (body.tokenId) await store.delete('kv', `trash::${body.tokenId}`);
+    return c.json({ ok: true });
+  });
+
+  app.post('/api/data-maid/report', async (c) => {
+    const [chars, chats, vectors, vfs] = await Promise.all([
+      store.keys('characters'),
+      store.keys('chats'),
+      store.keys('vectors'),
+      store.keys('vfs'),
+    ]);
+    const token = `maid_${Date.now().toString(36)}`;
+    await store.set('kv', `data_maid::${token}`, { createdAt: Date.now() });
+    return c.json({
+      token,
+      report: {
+        backend: typeof indexedDB !== 'undefined' ? 'indexeddb' : 'memory',
+        counts: { characters: chars.length, chats: chats.length, vectors: vectors.length, vfs: vfs.length },
+        entries: [],
+      },
+    });
+  });
+  app.post('/api/data-maid/delete', async (c) => c.json({ ok: true, deleted: 0 }));
+  app.post('/api/data-maid/finalize', async (c) => {
+    const body = await parseBody<{ token?: string }>(c);
+    if (body.token) await store.delete('kv', `data_maid::${body.token}`);
+    return c.body(null, 204);
+  });
+
+  // Request Inspector & Generation Job Status
+  app.all('/api/request-inspector/events', (c) => c.json([]));
+  app.all('/api/request-inspector/:id', (c) => c.json({ id: c.req.param('id'), events: [] }));
+  app.post('/api/backends/chat-completions/status', (c) =>
+    c.json({ ok: true, mode: options.transportState?.mode ?? 'frontend', activeJobs: activeControllers.size }),
+  );
+  app.all('/api/backends/chat-completions/jobs/active', (c) =>
+    c.json({ jobs: Array.from(activeControllers.keys()) }),
+  );
+  app.all('/api/backends/chat-completions/jobs/status', (c) =>
+    c.json({ active: activeControllers.size, jobs: Array.from(activeControllers.keys()) }),
+  );
+  app.post('/api/backends/chat-completions/jobs/cancel', async (c) => {
+    const body = await parseBody<{ id?: string; generation_id?: string }>(c);
+    const id = body.id || body.generation_id || '';
+    const ctrl = activeControllers.get(id);
+    if (ctrl) {
+      ctrl.abort();
+      activeControllers.delete(id);
+    }
+    return c.json({ ok: true, cancelled: Boolean(ctrl) });
+  });
 
   // Skills (IndexedDB-backed)
   app.get('/api/skills/bundled-manifest', (c) => c.json({ skills: [] }));
@@ -1004,10 +1208,20 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
     await store.set('kv', 'stats', await parseBody(c));
     return c.json({ ok: true });
   });
+  app.post('/api/stats/recreate', async (c) => {
+    const [characters, chats] = await Promise.all([store.keys('characters'), store.keys('chats')]);
+    const stats = { characters: characters.length, chats: chats.length, recreatedAt: Date.now() };
+    await store.set('kv', 'stats', stats);
+    return c.json({ ok: true, stats });
+  });
   app.post('/api/tokenizers/:provider/encode', async (c) => {
     const body = await parseBody<{ text?: string }>(c);
     const count = Math.ceil(String(body.text || '').length / 3.5);
     return c.json({ ids: Array.from({ length: count }, (_, i) => i + 1), count, approximate: true });
+  });
+  app.post('/api/tokenizers/:provider/decode', async (c) => {
+    const body = await parseBody<{ ids?: unknown[] }>(c);
+    return c.json({ text: '', count: Array.isArray(body.ids) ? body.ids.length : 0, approximate: true });
   });
   app.post('/api/tokenizers/:provider/count', async (c) => {
     const body = await parseBody<{ text?: string }>(c);

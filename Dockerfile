@@ -4,6 +4,8 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
+ARG PURELUKER_UPSTREAM_REF=""
+ENV PURELUKER_UPSTREAM_REF=${PURELUKER_UPSTREAM_REF}
 RUN npm run fetch-upstream && npm run typecheck && npm run scan-contracts && npm run build && npm test
 
 FROM nginx:alpine

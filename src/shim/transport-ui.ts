@@ -156,6 +156,7 @@ export function installTransportUi(
         <button id="pl_config_toggle" class="menu_button" type="button" hidden>配置</button>
         <a class="pl-transport-docs" href="./docs/" target="_blank" rel="noopener">Docs</a>
       </div>
+      <div class="pl-transport-hint">浏览器扩展提示：如需配合 AIStudioBridge（ASB）使用，必须在纯前端 + 真实浏览器运行（本地静态服 / Docker 静态版 / Pages）；桌面版（Tauri/Electron）与 Android APK 无效。</div>
 
       <form id="pl_remote_panel" class="pl-transport-panel" hidden>
         <label class="pl-transport-field" for="pl_remote_url">

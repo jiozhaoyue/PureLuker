@@ -7,15 +7,64 @@ import { GenerationClient } from '../src/shim/generation-client.js';
 import { replaceBrandInLocaleObject } from '../src/shim/branding.js';
 
 describe('PureLuker capabilities & graceful degradation', () => {
-  it('returns 501 with PURELUKER_BACKEND_REQUIRED for mutating backend-only routes including vfs/bash', async () => {
+  it('returns 501 with PURELUKER_BACKEND_REQUIRED for genuinely backend-only routes', async () => {
     const app = createVirtualApp();
-    for (const route of ['/api/extensions/install', '/api/ai/vfs/bash']) {
+    for (const route of ['/api/extensions/install', '/api/ai/ws-bridge', '/api/plugins/reload']) {
       const res = await app.request(route, { method: 'POST' });
       expect(res.status).toBe(501);
       const body = (await res.json()) as Record<string, unknown>;
       expect(body.code).toBe('PURELUKER_BACKEND_REQUIRED');
       expect(body.docsUrl).toBe('./docs/#unavailable-features');
     }
+  });
+
+  it('handles local IndexedDB routes including moving-ui, avatars, data-maid, stats recreate and page actions', async () => {
+    const app = createVirtualApp();
+    expect((await app.request('/api/moving-ui/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'desk', x: 10 }) })).status).toBe(200);
+    expect(((await (await app.request('/api/moving-ui')).json()) as Record<string, { x: number }>).desk.x).toBe(10);
+    expect((await app.request('/api/avatars/upload', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'a.png', data: 'data:image/png;base64,AA==' }) })).status).toBe(200);
+    expect((await (await app.request('/api/avatars/get')).json()) as string[]).toContain('a.png');
+    expect((await app.request('/api/ai/page/action', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'ping' }) })).status).toBe(200);
+    const maid = (await (await app.request('/api/data-maid/report', { method: 'POST' })).json()) as { token: string };
+    expect(maid.token).toBeTruthy();
+    expect((await app.request('/api/data-maid/finalize', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: maid.token }) })).status).toBe(204);
+    expect((await app.request('/api/stats/recreate', { method: 'POST' })).status).toBe(200);
+  });
+
+  it('forwards full standard OpenAI preset parameters in GenerationClient', async () => {
+    let captured: Record<string, unknown> = {};
+    const mockFetch = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      captured = JSON.parse(String(init?.body || '{}')) as Record<string, unknown>;
+      return new Response(JSON.stringify({ id: 'ok', choices: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    });
+    const client = new GenerationClient({ directFetch: mockFetch as typeof fetch });
+    await client.generateChatCompletion({
+      custom_url: 'https://api.example.com/v1',
+      api_key: 'sk-test',
+      model: 'gpt-4o',
+      messages: [{ role: 'user', content: 'hi' }],
+      temperature: 0.8,
+      top_p: 0.9,
+      top_k: 40,
+      min_p: 0.05,
+      frequency_penalty: 0.2,
+      presence_penalty: 0.1,
+      repetition_penalty: 1.05,
+      stop: ['END'],
+      seed: 42,
+      tools: [{ type: 'function', function: { name: 'lookup' } }],
+      tool_choice: 'auto',
+      reasoning_effort: 'high',
+    });
+    expect(captured.temperature).toBe(0.8);
+    expect(captured.top_k).toBe(40);
+    expect(captured.min_p).toBe(0.05);
+    expect(captured.frequency_penalty).toBe(0.2);
+    expect(captured.repetition_penalty).toBe(1.05);
+    expect(captured.stop).toEqual(['END']);
+    expect(captured.seed).toBe(42);
+    expect(captured.reasoning_effort).toBe('high');
+    expect(Array.isArray(captured.tools)).toBe(true);
   });
 
   it('returns empty typed arrays/objects for read-only discovery routes', async () => {

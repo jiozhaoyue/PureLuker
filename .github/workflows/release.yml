@@ -1,0 +1,244 @@
+name: Release (Stable & Prerelease)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v0.1.0 or v0.1.0-rc.1)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+      channel: ${{ steps.meta.outputs.channel }}
+      image: ${{ steps.meta.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: meta
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          TAG="$INPUT_TAG"
+          VER="${TAG#v}"
+          if ! [[ "$VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid SemVer tag: $TAG" >&2
+            exit 1
+          fi
+          PKG_VER="$(node -p "require('./package.json').version")"
+          TAURI_VER="$(node -p "require('./src-tauri/tauri.conf.json').version")"
+          if [ "$VER" != "$PKG_VER" ] || [ "$VER" != "$TAURI_VER" ]; then
+            echo "Version mismatch: tag=$VER package.json=$PKG_VER tauri.conf.json=$TAURI_VER" >&2
+            exit 1
+          fi
+          PRERELEASE="false"
+          CHANNEL="latest"
+          if [[ "$VER" == *-* ]]; then
+            PRERELEASE="true"
+            if [[ "$VER" == *-alpha* ]]; then CHANNEL="alpha";
+            elif [[ "$VER" == *-beta* ]]; then CHANNEL="beta";
+            else CHANNEL="rc"; fi
+          fi
+          IMG="ghcr.io/$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')"
+          {
+            echo "tag=$TAG"
+            echo "version=$VER"
+            echo "prerelease=$PRERELEASE"
+            echo "channel=$CHANNEL"
+            echo "image=$IMG"
+          } >> "$GITHUB_OUTPUT"
+
+  web-bundle:
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run fetch-upstream
+      - name: Install upstream JS dependencies (no native builds)
+        working-directory: .upstream
+        run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+      - run: npm run verify
+      - run: |
+          cd dist/web
+          zip -rq "../PureLuker-${{ needs.prepare.outputs.version }}-web.zip" .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: dist/web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-web-zip
+          path: dist/PureLuker-*.zip
+
+  docker-ghcr:
+    needs: [prepare, web-bundle]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ needs.prepare.outputs.image }}:${{ needs.prepare.outputs.version }}
+            ${{ needs.prepare.outputs.image }}:${{ needs.prepare.outputs.channel }}
+
+  desktop-tauri:
+    needs: [prepare, web-bundle]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            args: ''
+            name: linux-x64
+          - os: windows-latest
+            args: ''
+            name: windows-x64
+          - os: macos-latest
+            args: '--target aarch64-apple-darwin'
+            name: macos-arm64
+          - os: macos-latest
+            args: '--target x86_64-apple-darwin'
+            name: macos-x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: dist/web
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.name == 'macos-arm64' && 'aarch64-apple-darwin' || (matrix.name == 'macos-x64' && 'x86_64-apple-darwin' || '') }}
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+      - name: Install Linux Tauri dependencies
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+      - name: Generate Tauri icons at CI time (no bloat in git)
+        run: npx --yes @tauri-apps/cli@2 icon assets/icons/apple-icon-512x512.png -o src-tauri/icons
+      - name: Build Tauri desktop bundle
+        run: npx --yes @tauri-apps/cli@2 build ${{ matrix.args }}
+      - name: Stage desktop artifacts
+        shell: bash
+        run: |
+          mkdir -p out
+          find src-tauri/target -type f \( -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' -o -name '*.exe' -o -name '*.msi' -o -name '*.dmg' \) -exec cp {} out/ \;
+          ls -la out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.name }}
+          path: out/*
+
+  android-apk:
+    needs: [prepare, web-bundle]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v3
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: dist/web
+      - name: Install Android NDK
+        run: |
+          sdkmanager "ndk;27.2.12479018"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+      - name: Generate icons & init Tauri Android project in CI
+        run: |
+          npx --yes @tauri-apps/cli@2 icon assets/icons/apple-icon-512x512.png -o src-tauri/icons
+          npx --yes @tauri-apps/cli@2 android init --ci
+      - name: Build Android APK (aarch64)
+        run: npx --yes @tauri-apps/cli@2 android build --apk --target aarch64
+      - name: Stage APK artifact
+        run: |
+          mkdir -p out
+          cp src-tauri/gen/android/app/build/outputs/apk/universal/release/*.apk "out/PureLuker-${{ needs.prepare.outputs.version }}-android-arm64.apk" || \
+            cp $(find src-tauri/gen/android -name '*.apk' | head -n 1) "out/PureLuker-${{ needs.prepare.outputs.version }}-android-arm64.apk"
+          ls -la out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: out/*.apk
+
+  publish-release:
+    needs: [prepare, web-bundle, docker-ghcr, desktop-tauri, android-apk]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VER: ${{ needs.prepare.outputs.version }}
+          PRE: ${{ needs.prepare.outputs.prerelease }}
+          IMG: ${{ needs.prepare.outputs.image }}
+          CHANNEL: ${{ needs.prepare.outputs.channel }}
+        run: |
+          mkdir -p release-assets
+          find artifacts -type f ! -path 'artifacts/web-dist/*' -exec cp {} release-assets/ \;
+          ls -la release-assets
+          NOTES=$(cat <<EOF
+          ## PureLuker ${TAG}
+
+          > **重要提醒（AIStudioBridge / ASB）**
+          > 如需配合 **AIStudioBridge（ASB）** 或其他 Chrome/Edge 扩展使用，**必须通过纯前端 + 真实浏览器运行**（本地静态服 / Docker 静态版 / GitHub Pages / Cloudflare Pages）。
+          > **桌面版（Tauri）与 Android APK 的 WebView 无法加载浏览器扩展，ASB 对桌面版和 APK 无效。**
+
+          ### 发布产物
+          - **纯静态 Web/PWA + Docs**：\`PureLuker-${VER}-web.zip\`
+          - **Docker 多架构镜像（amd64 / arm64）**：\`${IMG}:${VER}\`（渠道标签：\`:${CHANNEL}\`）
+          - **桌面版（Tauri 2 薄壳，无内置 Node）**：Windows / macOS (arm64 + x64) / Linux
+          - **Android APK（Tauri 2 薄壳，无内置 Node）**：\`PureLuker-${VER}-android-arm64.apk\`
+          EOF
+          )
+          FLAGS=""
+          if [ "$PRE" = "true" ]; then FLAGS="--prerelease"; fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber
+            gh release edit "$TAG" $FLAGS --title "PureLuker ${TAG}" --notes "$NOTES"
+          else
+            gh release create "$TAG" release-assets/* $FLAGS --title "PureLuker ${TAG}" --notes "$NOTES"
+          fi
