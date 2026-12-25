@@ -34,6 +34,21 @@ interface HostBridgeLike {
 
 const HOST_BRIDGE_WRAPPER_TAG = Symbol.for('pureluker.smartFetchWrapper');
 let savedExternalBridge: HostBridgeLike | null = null;
+let requestCounter = 0;
+
+function nextRequestId(): string {
+  requestCounter += 1;
+  return `sf_${Date.now().toString(36)}_${requestCounter}`;
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let bin = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(bin);
+}
 
 function isOurWrapper(fn: unknown): boolean {
   return typeof fn === 'function' && Boolean((fn as unknown as Record<symbol, unknown>)[HOST_BRIDGE_WRAPPER_TAG]);
@@ -150,12 +165,17 @@ async function decodeExternalBridgeResponse(webRes: Response): Promise<SmartFetc
 export async function smartFetch(url: string, init: SmartFetchInit = {}): Promise<SmartFetchResponse> {
   const method = (init.method || 'GET').toUpperCase();
   const headers = init.headers ? { ...init.headers } : {};
-  const bodyStr =
-    init.body instanceof Uint8Array
-      ? new TextDecoder().decode(init.body)
-      : typeof init.body === 'string'
-        ? init.body
-        : undefined;
+  const isBinaryBody = init.body instanceof Uint8Array;
+  const bodyStr = isBinaryBody
+    ? undefined
+    : typeof init.body === 'string'
+      ? init.body
+      : undefined;
+  const bodyBase64 = isBinaryBody ? bytesToBase64(init.body as Uint8Array) : undefined;
+  const textBodyOrFallback = isBinaryBody
+    ? new TextDecoder().decode(init.body as Uint8Array)
+    : bodyStr;
+  const reqId = nextRequestId();
 
   const g = globalThis as unknown as Record<string, any>;
 
@@ -163,7 +183,7 @@ export async function smartFetch(url: string, init: SmartFetchInit = {}): Promis
   const tauriInvoke = getTauriInvoke();
   if (tauriInvoke) {
     const res = await tauriInvoke('pureluker_http_forward', {
-      req: { request_id: `sf_${Date.now()}`, url, method, headers, body: bodyStr ?? null },
+      req: { request_id: reqId, url, method, headers, body: textBodyOrFallback ?? null, body_base64: bodyBase64 ?? null },
     });
     const bytes = typeof res.body_base64 === 'string'
       ? bytesFromBase64(res.body_base64)
@@ -174,11 +194,12 @@ export async function smartFetch(url: string, init: SmartFetchInit = {}): Promis
   // 1b. Capacitor (Android / iOS) native thin shell
   if (g.Capacitor?.Plugins?.PureLukerProxy?.forward) {
     const res = await g.Capacitor.Plugins.PureLukerProxy.forward({
-      requestId: `sf_${Date.now()}`,
+      requestId: reqId,
       url,
       method,
       headers,
-      body: bodyStr,
+      body: textBodyOrFallback,
+      bodyBase64,
       stream: false,
     });
     const bytes = typeof res.bodyBase64 === 'string'
@@ -190,7 +211,7 @@ export async function smartFetch(url: string, init: SmartFetchInit = {}): Promis
   // 1c. HarmonyOS NEXT ArkWeb native thin shell
   if (g.PureLukerHarmonyProxy?.forward) {
     const raw = await g.PureLukerHarmonyProxy.forward(
-      JSON.stringify({ requestId: `sf_${Date.now()}`, url, method, headers, body: bodyStr, stream: false }),
+      JSON.stringify({ requestId: reqId, url, method, headers, body: textBodyOrFallback, bodyBase64, stream: false }),
     );
     const res = JSON.parse(raw);
     const bytes = typeof res.bodyBase64 === 'string'
@@ -208,7 +229,7 @@ export async function smartFetch(url: string, init: SmartFetchInit = {}): Promis
         'Content-Type': 'application/json',
         ...(qProxy.key ? { 'X-PureLuker-Proxy-Key': qProxy.key } : {}),
       },
-      body: JSON.stringify({ url, method, headers, body: bodyStr }),
+      body: JSON.stringify({ url, method, headers, body: bodyStr, bodyBase64 }),
     });
     return makeResp(res.status, headersObjToPlain(res.headers), new Uint8Array(await res.arrayBuffer()), 'vscode-proxy');
   }
@@ -216,7 +237,11 @@ export async function smartFetch(url: string, init: SmartFetchInit = {}): Promis
   // 2. External Browser Extension / Userscript CORS Bridge (never recurse into our own wrapper)
   const bridge = init.skipGlobalBridge ? savedExternalBridge : getExternalBridge();
   if (bridge && typeof bridge.fetch === 'function' && !isOurWrapper(bridge.fetch)) {
-    const rawRes = await bridge.fetch(url, { method, headers, body: bodyStr });
+    const rawRes = await bridge.fetch(url, {
+      method,
+      headers,
+      body: method === 'GET' || method === 'HEAD' ? undefined : (init.body as BodyInit | undefined),
+    });
     return decodeExternalBridgeResponse(rawRes);
   }
 
@@ -230,7 +255,7 @@ export async function smartFetch(url: string, init: SmartFetchInit = {}): Promis
         'Content-Type': 'application/json',
         ...(proxyKey ? { 'X-PureLuker-Proxy-Key': proxyKey } : {}),
       },
-      body: JSON.stringify({ url, method, headers, body: bodyStr }),
+      body: JSON.stringify({ url, method, headers, body: bodyStr, bodyBase64 }),
     });
     return makeResp(res.status, headersObjToPlain(res.headers), new Uint8Array(await res.arrayBuffer()), 'remote-proxy');
   }

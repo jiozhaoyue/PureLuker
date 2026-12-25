@@ -23,11 +23,23 @@ let localServer: http.Server | undefined;
 let localPort = 0;
 let sessionToken = '';
 
-async function ensureLocalServer(webRoot: string): Promise<{ port: number; token: string }> {
+async function ensureLocalServer(
+  webRoot: string,
+  context: vscode.ExtensionContext,
+): Promise<{ port: number; token: string }> {
   if (localServer && localPort > 0) {
     return { port: localPort, token: sessionToken };
   }
-  sessionToken = crypto.randomBytes(24).toString('hex');
+  const persistedToken = await context.secrets.get('pureluker.proxyToken');
+  if (persistedToken && persistedToken.length >= 32) {
+    sessionToken = persistedToken;
+  } else {
+    sessionToken = crypto.randomBytes(24).toString('hex');
+    await context.secrets.store('pureluker.proxyToken', sessionToken);
+  }
+  const resolvedRoot = path.resolve(webRoot);
+  const storageDir = context.globalStorageUri.fsPath;
+  const portStatePath = path.join(storageDir, 'origin-port.json');
 
   localServer = http.createServer(async (req, res) => {
     const urlObj = new URL(req.url || '/', 'http://127.0.0.1');
@@ -58,10 +70,17 @@ async function ensureLocalServer(webRoot: string): Promise<{ port: number; token
       for await (const c of req) chunks.push(Buffer.from(c));
       try {
         const spec = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        const method = String(spec.method || 'POST').toUpperCase();
+        const body =
+          method === 'GET' || method === 'HEAD'
+            ? undefined
+            : typeof spec.bodyBase64 === 'string'
+              ? Buffer.from(spec.bodyBase64, 'base64')
+              : spec.body;
         const upstream = await fetch(spec.url, {
-          method: spec.method || 'POST',
+          method,
           headers: spec.headers || {},
-          body: spec.method === 'GET' || spec.method === 'HEAD' ? undefined : spec.body,
+          body,
         });
         const headers: Record<string, string> = { 'Access-Control-Allow-Origin': '*' };
         upstream.headers.forEach((v, k) => {
@@ -82,61 +101,72 @@ async function ensureLocalServer(webRoot: string): Promise<{ port: number; token
       return;
     }
 
-    // Serve static dist/web assets
+    // Serve static dist/web assets with strict directory boundary guard
     const reqPath = decodeURIComponent(urlObj.pathname === '/' ? '/index.html' : urlObj.pathname);
-    const resolved = path.resolve(webRoot, '.' + reqPath);
-    if (!resolved.startsWith(path.resolve(webRoot))) {
+    const resolved = path.resolve(resolvedRoot, '.' + reqPath);
+    if (resolved !== resolvedRoot && !resolved.startsWith(resolvedRoot + path.sep)) {
       res.writeHead(403);
       res.end('Forbidden');
       return;
     }
     const target = fs.existsSync(resolved) && fs.statSync(resolved).isFile()
       ? resolved
-      : path.join(webRoot, 'index.html');
+      : path.join(resolvedRoot, 'index.html');
     const ext = path.extname(target).toLowerCase();
     res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
     fs.createReadStream(target).pipe(res);
   });
 
-async function listenStablePort(server: http.Server, preferredPort: number): Promise<number> {
-  const maxAttempts = 20;
-  for (let i = 0; i < maxAttempts; i++) {
-    const candidate = preferredPort + i;
-    try {
-      await new Promise<void>((resolve, reject) => {
-        const onError = (err: Error) => {
-          server.off('listening', onListening);
-          reject(err);
-        };
-        const onListening = () => {
-          server.off('error', onError);
-          resolve();
-        };
-        server.once('error', onError);
-        server.once('listening', onListening);
-        server.listen(candidate, '127.0.0.1');
-      });
-      return candidate;
-    } catch {
-      // port in use, try next deterministic port
+  async function listenStablePort(server: http.Server, preferredPort: number): Promise<number> {
+    const maxAttempts = 20;
+    for (let i = 0; i < maxAttempts; i++) {
+      const candidate = preferredPort + i;
+      try {
+        await new Promise<void>((resolve, reject) => {
+          const onError = (err: Error) => {
+            server.off('listening', onListening);
+            reject(err);
+          };
+          const onListening = () => {
+            server.off('error', onError);
+            resolve();
+          };
+          server.once('error', onError);
+          server.once('listening', onListening);
+          server.listen(candidate, '127.0.0.1');
+        });
+        return candidate;
+      } catch {
+        // port in use, try next deterministic port
+      }
     }
+    await new Promise<void>((resolve) => {
+      server.listen(0, '127.0.0.1', () => resolve());
+    });
+    const addr = server.address();
+    return addr && typeof addr === 'object' ? addr.port : 0;
   }
-  await new Promise<void>((resolve) => {
-    server.listen(0, '127.0.0.1', () => resolve());
-  });
-  const addr = server.address();
-  return addr && typeof addr === 'object' ? addr.port : 0;
-}
 
-  const preferredPort = Number(vscode.workspace.getConfiguration('pureluker').get('port', 43123)) || 43123;
+  let savedPort = 0;
+  try {
+    if (fs.existsSync(portStatePath)) {
+      savedPort = Number(JSON.parse(fs.readFileSync(portStatePath, 'utf8')).port) || 0;
+    }
+  } catch {}
+  const configuredPort = Number(vscode.workspace.getConfiguration('pureluker').get('port', 43123)) || 43123;
+  const preferredPort = savedPort > 0 ? savedPort : configuredPort;
   localPort = await listenStablePort(localServer!, preferredPort);
+  try {
+    fs.mkdirSync(storageDir, { recursive: true });
+    fs.writeFileSync(portStatePath, JSON.stringify({ port: localPort }), 'utf8');
+  } catch {}
   return { port: localPort, token: sessionToken };
 }
 
 export function activate(context: vscode.ExtensionContext): void {
   const cmd = vscode.commands.registerCommand('pureluker.open', async () => {
     const webRoot = path.join(context.extensionPath, 'media', 'web');
-    const { port, token } = await ensureLocalServer(webRoot);
+    const { port, token } = await ensureLocalServer(webRoot, context);
     const panel = vscode.window.createWebviewPanel(
       'pureluker',
       'PureLuker',

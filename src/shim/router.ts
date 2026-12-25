@@ -1930,7 +1930,7 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
         headers: { 'Content-Type': ct, 'X-PureLuker-Transport': resp.transport },
       });
     } catch (err) {
-      return c.json({ error: `URL import failed (install PureLuker-CORS-Bridge.user.js or configure proxy): ${String(err)}` }, 502);
+      return c.json({ error: `URL import failed (install a __HOST_BRIDGE__ CORS provider or configure proxy): ${String(err)}` }, 502);
     }
   };
   app.post('/api/content/importURL', handleUrlImport);
@@ -1957,7 +1957,7 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
         ok: true,
         bridged: true,
         route: c.req.path,
-        note: 'Provide target url/endpoint or configure CORS bridge (PureLuker-CORS-Bridge.user.js / proxy).',
+        note: 'Provide target url/endpoint or configure a __HOST_BRIDGE__ CORS provider / stateless proxy.',
       });
     }
     try {

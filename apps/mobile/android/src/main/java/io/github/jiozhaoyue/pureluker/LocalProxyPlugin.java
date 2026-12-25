@@ -27,7 +27,8 @@ import java.util.concurrent.Executors;
  */
 @CapacitorPlugin(name = "PureLukerProxy")
 public class LocalProxyPlugin extends Plugin {
-    private final ExecutorService executor = Executors.newCachedThreadPool();
+    private static final int POOL_SIZE = Math.max(4, Math.min(16, Runtime.getRuntime().availableProcessors() * 2));
+    private final ExecutorService executor = Executors.newFixedThreadPool(POOL_SIZE);
 
     @PluginMethod
     public void forward(PluginCall call) {
@@ -103,7 +104,9 @@ public class LocalProxyPlugin extends Plugin {
                     JSObject respHeaders = new JSObject();
                     for (Map.Entry<String, List<String>> entry : conn.getHeaderFields().entrySet()) {
                         if (entry.getKey() != null && entry.getValue() != null && !entry.getValue().isEmpty()) {
-                            respHeaders.put(entry.getKey().toLowerCase(), entry.getValue().get(0));
+                            String key = entry.getKey().toLowerCase();
+                            String delim = "set-cookie".equals(key) ? "\n" : ", ";
+                            respHeaders.put(key, String.join(delim, entry.getValue()));
                         }
                     }
                     JSObject ret = new JSObject();

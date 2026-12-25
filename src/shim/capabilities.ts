@@ -81,7 +81,7 @@ export const PURELUKER_CAPABILITIES: CapabilityItem[] = [
     routePrefixes: ['/api/backends/chat-completions/generate', '/api/provider-request/send', '/api/generation/'],
     reason: 'Uses native OpenAI-compatible HTTP endpoints via direct CORS fetch, PT/PL v1 remote proxy, or Native ST/Luker backend mode, forwarding temperature, top_p, top_k, min_p, penalties, stop, seed, tools, response_format, and reasoning_effort.',
     reasonZh: '完全遵循 Luker/ST 原生标准接口，完整透传常用预设参数（温度/top_p/top_k/min_p/惩罚项/stop/seed/tools/response_format/reasoning_effort）。支持直连 CORS API、远程代理（PT/PL v1）或原生 ST/Luker 后端直连。',
-    workaround: 'Configure a CORS-enabled OpenAI-compatible URL/API key, connect a PT/PL v1 proxy, or attach a native ST/Luker backend. Note: Chrome extensions such as ASB require real browser mode (not desktop/APK WebView).',
+    workaround: 'Configure a CORS-enabled OpenAI-compatible URL/API key, connect a PT/PL v1 proxy, or attach a native ST/Luker backend. Browser extensions require real browser mode (not desktop/APK WebView).',
     workaroundZh: '填写任意标准 OpenAI 兼容 URL 与 API Key、连接 PT/PL v1 代理，或直连 ST/Luker 后端。提示：如需配合浏览器扩展使用，请在纯前端 + 真实浏览器中运行，桌面版与 APK 无效。',
   },
   {

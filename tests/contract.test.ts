@@ -32,7 +32,6 @@ describe('PureLuker static Web/PWA bundle verification', () => {
 
     for (const rel of [
       'pureluker-shim.js',
-      'pure-shim.js',
       'just-bash.browser.js',
       'lib.core.bundle.js',
       'lib.optional.bundle.js',
@@ -51,6 +50,7 @@ describe('PureLuker static Web/PWA bundle verification', () => {
       expect(fs.existsSync(full), `missing ${rel}`).toBe(true);
     }
 
+    expect(fs.existsSync(path.join(webDir, 'pure-shim.js'))).toBe(false);
     expect(fs.existsSync(path.join(ROOT, 'dist', 'PureLuker.user.js'))).toBe(false);
     expect(fs.existsSync(path.join(ROOT, 'dist', 'extension'))).toBe(false);
   });

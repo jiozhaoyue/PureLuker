@@ -224,7 +224,7 @@ export async function generateDocsSite() {
         <h1 class="hero-name">PureLuker</h1>
         <p class="hero-tagline">基于 <code>funnycups/Luker</code> 上游前端构建的纯胶水、零后端静态 Web/PWA 与 Tauri 2 轻壳。完全保留 Luker 原生标准接口，不发明私有桥接协议；代码仓不存上游源码、不存 <code>dist/</code>，全部产物由 CI 编译发布。</p>
         <div class="callout">
-          <strong>重要提醒（浏览器扩展）</strong>：如需配合 <strong>第三方浏览器扩展</strong> 或其他 Chrome/Edge 扩展使用，<strong>必须通过纯前端 + 真实浏览器运行</strong>（本地静态服 / Docker 静态版 / GitHub Pages / Cloudflare Pages 等）。<strong>桌面版（Tauri / Electron）与 Android APK 的 WebView 无法加载浏览器扩展，ASB 对桌面版和 APK 无效。</strong>
+          <strong>重要提醒（浏览器扩展）</strong>：如需配合 <strong>第三方浏览器扩展</strong> 或其他 Chrome/Edge 扩展使用，<strong>必须通过纯前端 + 真实浏览器运行</strong>（本地静态服 / Docker 静态版 / GitHub Pages / Cloudflare Pages 等）。<strong>桌面版（Tauri / Electron）与 Android APK 的 WebView 无法加载浏览器扩展，如需隔离上下文请启用可选通用多 WebView 原语。</strong>
         </div>
         <div class="stats">
           <div class="stat"><div class="num">${manifest.totalRoutes}</div><div class="lbl">上游扫描路由总数</div></div>
@@ -356,7 +356,7 @@ Model   : gemini-2.5-pro / gemini-2.5-flash</pre>
           <li><strong>Clone 一键启动（对标上游 Luker）</strong>：Linux/macOS 运行 <code>./start.sh</code>（更新并启动：<code>./UpdateAndStart.sh</code>）；Windows 运行 <code>Start.bat</code> / <code>UpdateAndStart.bat</code>；支持 <code>PURELUKER_UPSTREAM_REF=release</code> 追踪最新上游。</li>
           <li><strong>Docker 两种模式</strong>：预构建镜像 <code>docker compose up -d</code>（<code>PURELUKER_TAG=latest|rc|beta|dev</code>）；源码实时构建 <code>docker compose -f docker-compose.dev.yml up --build -d</code>。</li>
           <li><strong>静态平台</strong>：Cloudflare Pages / Vercel / Netlify 构建命令 <code>npm ci &amp;&amp; npm run fetch-upstream &amp;&amp; npm run build</code>，输出目录 <code>dist/web</code>。</li>
-          <li><strong>ASB 使用边界</strong>：Tauri 桌面版与 Android APK 为轻壳 WebView，无法安装 Chrome 扩展；使用 ASB 请务必在真实浏览器中打开纯前端部署版。</li>
+          <li><strong>扩展使用边界</strong>：桌面版与移动端为轻壳 WebView，无法安装浏览器扩展；如需配合 Chrome/Edge 扩展请使用真实浏览器打开纯前端部署版。</li>
         </ul>
       </section>
     </main>

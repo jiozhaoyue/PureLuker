@@ -10,6 +10,21 @@ const HOST = process.env.HOST || '127.0.0.1';
 const PORT = Number(process.env.PORT || 8787);
 const PROXY_KEY = process.env.PURELUKER_PROXY_KEY || '';
 const ALLOW_ORIGIN = process.env.CORS_ALLOW_ORIGIN || '*';
+const ALLOW_PRIVATE_UPSTREAM = process.env.ALLOW_PRIVATE_UPSTREAM === '1';
+
+function isBlockedPrivateTarget(rawUrl) {
+  try {
+    const host = new URL(rawUrl).hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    if (host === 'localhost' || host === '::1' || host.endsWith('.local')) return true;
+    if (/^127\./.test(host) || /^10\./.test(host) || /^169\.254\./.test(host) || /^0\./.test(host)) return true;
+    if (/^192\.168\./.test(host)) return true;
+    const m172 = host.match(/^172\.(\d+)\./);
+    if (m172 && Number(m172[1]) >= 16 && Number(m172[1]) <= 31) return true;
+    return false;
+  } catch {
+    return true;
+  }
+}
 
 const HOP_BY_HOP = new Set([
   'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization',
@@ -93,6 +108,11 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    if (!PROXY_KEY && !ALLOW_PRIVATE_UPSTREAM && isBlockedPrivateTarget(spec.url)) {
+      sendJson(res, 403, { error: 'Private/loopback upstream targets require PURELUKER_PROXY_KEY or ALLOW_PRIVATE_UPSTREAM=1' });
+      return;
+    }
+
     const method = (typeof spec.method === 'string' ? spec.method : 'POST').toUpperCase();
     const outHeaders = {};
     if (spec.headers && typeof spec.headers === 'object') {
@@ -104,13 +124,22 @@ const server = http.createServer(async (req, res) => {
     }
 
     const ac = new AbortController();
-    req.on('close', () => ac.abort());
+    res.on('close', () => {
+      if (!res.writableEnded) ac.abort();
+    });
+
+    const reqBody =
+      method === 'GET' || method === 'HEAD'
+        ? undefined
+        : typeof spec.bodyBase64 === 'string'
+          ? Buffer.from(spec.bodyBase64, 'base64')
+          : (spec.body ?? undefined);
 
     try {
       const upstream = await fetch(spec.url, {
         method,
         headers: outHeaders,
-        body: method === 'GET' || method === 'HEAD' ? undefined : (spec.body ?? undefined),
+        body: reqBody,
         signal: ac.signal,
       });
 

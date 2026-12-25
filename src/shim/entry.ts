@@ -19,6 +19,7 @@ import {
 
 declare const __PURELUKER_TARGET_ID__: string | undefined;
 declare const __PURELUKER_TARGET_DB_NAME__: string | undefined;
+declare const __PURELUKER_VERSION__: string | undefined;
 
 const g = globalThis as Record<string, unknown>;
 const currentScriptSrc =
@@ -95,6 +96,8 @@ if (HOST_MODE !== 'host') {
     directFetch: nativeFetch,
     transportState,
     remoteClient,
+    onStreamStart: () => { void webPlatform.acquireWakeLock(); },
+    onStreamEnd: () => { void webPlatform.releaseWakeLock(); },
   });
   const app = createVirtualApp({
     store: syncStore,
@@ -152,7 +155,7 @@ g.__PURELUKER_TRANSPORT__ = {
   native: nativeClient,
 };
 g.__PURELUKER_SHIM__ = {
-  version: '0.0.1',
+  version: typeof __PURELUKER_VERSION__ !== 'undefined' ? __PURELUKER_VERSION__ : 'dev',
   targetId: TARGET_ID,
   dbName: TARGET_DB_NAME,
   basePath: BASE_PATH,
@@ -200,9 +203,21 @@ if (typeof XMLHttpRequest !== 'undefined') {
   interface PatchedXHR extends XMLHttpRequest {
     __plMethod?: string;
     __plUrl?: string;
+    __plHeaders?: Record<string, string>;
   }
   const origOpen = XMLHttpRequest.prototype.open;
   const origSend = XMLHttpRequest.prototype.send;
+  const origSetHeader = XMLHttpRequest.prototype.setRequestHeader;
+
+  XMLHttpRequest.prototype.setRequestHeader = function setRequestHeader(
+    this: PatchedXHR,
+    name: string,
+    value: string,
+  ) {
+    if (!this.__plHeaders) this.__plHeaders = {};
+    this.__plHeaders[name] = value;
+    return origSetHeader.call(this, name, value);
+  };
 
   XMLHttpRequest.prototype.open = function open(
     this: PatchedXHR,
@@ -213,6 +228,7 @@ if (typeof XMLHttpRequest !== 'undefined') {
     password?: string | null,
   ) {
     this.__plMethod = method;
+    this.__plHeaders = {};
     let rawUrl = typeof url === 'string' ? url : url.href;
     try {
       const parsed = new URL(rawUrl, globalThis.location?.href || 'https://pureluker.local/');
@@ -243,17 +259,34 @@ if (typeof XMLHttpRequest !== 'undefined') {
         if (canHandlePath(apiPath)) {
           const canonicalUrl = `${parsed.origin}${apiPath}${parsed.search}`;
           const method = (this.__plMethod || 'GET').toUpperCase();
-          const reqInit: RequestInit = { method };
+          const reqInit: RequestInit = { method, headers: this.__plHeaders || {} };
           if (method !== 'GET' && method !== 'HEAD' && body != null && !(body instanceof Document)) {
             reqInit.body = body;
           }
           Promise.resolve(dispatchApiRequest(apiPath, parsed.search, new Request(canonicalUrl, reqInit)))
             .then(async (res: Response) => {
-              const text = await res.text();
+              const rType = this.responseType || '';
+              let payload: unknown;
+              let responseText = '';
+              if (rType === 'arraybuffer') {
+                payload = await res.arrayBuffer();
+              } else if (rType === 'blob') {
+                payload = await res.blob();
+              } else if (rType === 'json') {
+                const txt = await res.text();
+                responseText = txt;
+                try { payload = JSON.parse(txt); } catch { payload = null; }
+              } else {
+                const txt = await res.text();
+                responseText = txt;
+                payload = txt;
+              }
               Object.defineProperty(this, 'readyState', { value: 4, configurable: true });
               Object.defineProperty(this, 'status', { value: res.status, configurable: true });
-              Object.defineProperty(this, 'responseText', { value: text, configurable: true });
-              Object.defineProperty(this, 'response', { value: text, configurable: true });
+              if (rType === '' || rType === 'text') {
+                Object.defineProperty(this, 'responseText', { value: responseText, configurable: true });
+              }
+              Object.defineProperty(this, 'response', { value: payload, configurable: true });
               this.onreadystatechange?.(new Event('readystatechange'));
               this.onload?.(new ProgressEvent('load'));
             })
@@ -357,6 +390,19 @@ if (typeof document !== 'undefined') {
     installTransportUi(transportState, remoteClient, nativeClient);
     void webPlatform.requestPersistentStorage();
     void webPlatform.registerOfflineServiceWorker();
+    const launchQueue = (globalThis as any).launchQueue;
+    if (launchQueue && typeof launchQueue.setConsumer === 'function') {
+      launchQueue.setConsumer(async (launchParams: { files?: Array<{ getFile: () => Promise<File> }> }) => {
+        if (!launchParams?.files?.length) return;
+        const files: File[] = [];
+        for (const handle of launchParams.files) {
+          try { files.push(await handle.getFile()); } catch {}
+        }
+        if (files.length > 0) {
+          globalThis.dispatchEvent(new CustomEvent('pureluker:launch-files', { detail: { files } }));
+        }
+      });
+    }
   };
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', bootUi, { once: true });

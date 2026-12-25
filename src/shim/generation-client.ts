@@ -37,6 +37,8 @@ export interface GenerationClientOptions {
   directFetch?: typeof fetch;
   transportState?: GenerationTransportState;
   remoteClient?: RemoteBackendClient;
+  onStreamStart?: () => void;
+  onStreamEnd?: () => void;
 }
 
 const FORWARDED_OPENAI_FIELDS = [
@@ -71,11 +73,15 @@ export class GenerationClient {
   private readonly directFetch: typeof fetch;
   private readonly transportState?: GenerationTransportState;
   private readonly remoteClient?: RemoteBackendClient;
+  private readonly onStreamStart?: () => void;
+  private readonly onStreamEnd?: () => void;
 
   constructor(options: GenerationClientOptions = {}) {
     this.directFetch = options.directFetch ?? ((...args) => globalThis.fetch(...args));
     this.transportState = options.transportState;
     this.remoteClient = options.remoteClient;
+    this.onStreamStart = options.onStreamStart;
+    this.onStreamEnd = options.onStreamEnd;
   }
 
   async generateChatCompletion(
@@ -129,6 +135,39 @@ export class GenerationClient {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
 
+    const wrapStreamLifecycle = (res: Response): Response => {
+      if (!payload.stream || !res.body) return res;
+      this.onStreamStart?.();
+      const reader = res.body.getReader();
+      let finished = false;
+      const doneOnce = () => {
+        if (finished) return;
+        finished = true;
+        this.onStreamEnd?.();
+      };
+      const wrapped = new ReadableStream<Uint8Array>({
+        async pull(controller) {
+          try {
+            const { value, done } = await reader.read();
+            if (done) {
+              doneOnce();
+              controller.close();
+              return;
+            }
+            if (value) controller.enqueue(value);
+          } catch (err) {
+            doneOnce();
+            controller.error(err);
+          }
+        },
+        async cancel(reason) {
+          doneOnce();
+          try { await reader.cancel(reason); } catch {}
+        },
+      });
+      return new Response(wrapped, { status: res.status, statusText: res.statusText, headers: res.headers });
+    };
+
     if (this.transportState?.mode === 'remote' && this.remoteClient) {
       if (!this.transportState.getConnectedRemote()) {
         return new Response(
@@ -143,12 +182,12 @@ export class GenerationClient {
         );
       }
       try {
-        return await this.remoteClient.sendProxy(`${baseUrl}/chat/completions`, {
+        return wrapStreamLifecycle(await this.remoteClient.sendProxy(`${baseUrl}/chat/completions`, {
           method: 'POST',
           headers,
           body: requestBody,
           signal,
-        });
+        }));
       } catch (err) {
         return new Response(
           JSON.stringify({
@@ -176,11 +215,11 @@ export class GenerationClient {
       );
     }
 
-    return this.directFetch(`${baseUrl}/chat/completions`, {
+    return wrapStreamLifecycle(await this.directFetch(`${baseUrl}/chat/completions`, {
       method: 'POST',
       headers,
       body: requestBody,
       signal,
-    });
+    }));
   }
 }

@@ -37,10 +37,24 @@ public class LocalProxyPlugin: CAPPlugin, CAPBridgedPlugin {
                     let (bytes, resp) = try await URLSession.shared.bytes(for: req)
                     let status = (resp as? HTTPURLResponse)?.statusCode ?? 200
                     call.resolve(["status": status])
-                    for try await line in bytes.lines {
+                    var lineBuf = Data()
+                    for try await byte in bytes {
+                        lineBuf.append(byte)
+                        if byte == 0x0A { // preserve empty lines required for SSE event boundaries
+                            if let line = String(data: lineBuf, encoding: .utf8) {
+                                self.notifyListeners("streamChunk", data: [
+                                    "requestId": requestId,
+                                    "chunk": line,
+                                    "done": false
+                                ])
+                            }
+                            lineBuf.removeAll(keepingCapacity: true)
+                        }
+                    }
+                    if !lineBuf.isEmpty, let tail = String(data: lineBuf, encoding: .utf8) {
                         self.notifyListeners("streamChunk", data: [
                             "requestId": requestId,
-                            "chunk": line + "\n",
+                            "chunk": tail,
                             "done": false
                         ])
                     }

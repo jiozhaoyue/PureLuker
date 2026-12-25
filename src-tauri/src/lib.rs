@@ -3,8 +3,41 @@ use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::str::FromStr;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
+use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+
+fn shared_http_client() -> &'static reqwest::Client {
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(30))
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new())
+    })
+}
+
+fn drain_valid_utf8(pending: &mut Vec<u8>) -> String {
+    match std::str::from_utf8(pending) {
+        Ok(s) => {
+            let out = s.to_string();
+            pending.clear();
+            out
+        }
+        Err(e) => {
+            let valid_up_to = e.valid_up_to();
+            if let Some(_invalid_len) = e.error_len() {
+                let out = String::from_utf8_lossy(pending).to_string();
+                pending.clear();
+                out
+            } else {
+                let out = String::from_utf8_lossy(&pending[..valid_up_to]).to_string();
+                pending.drain(..valid_up_to);
+                out
+            }
+        }
+    }
+}
 
 #[derive(Debug, Deserialize)]
 pub struct ThinProxyRequest {
@@ -89,10 +122,13 @@ fn build_headers(map: &Option<HashMap<String, String>>) -> HeaderMap {
 /// Thin-shell HTTP forwarder: zero provider/business logic in Rust.
 #[tauri::command]
 async fn pureluker_http_forward(req: ThinProxyRequest) -> Result<ThinProxyResponse, String> {
-    let client = reqwest::Client::new();
+    let client = shared_http_client();
     let method = reqwest::Method::from_str(req.method.as_deref().unwrap_or("POST"))
         .map_err(|e| format!("invalid method: {e}"))?;
-    let mut builder = client.request(method, &req.url).headers(build_headers(&req.headers));
+    let mut builder = client
+        .request(method, &req.url)
+        .timeout(Duration::from_secs(120))
+        .headers(build_headers(&req.headers));
     if let Some(body) = req.body {
         builder = builder.body(body);
     }
@@ -113,7 +149,7 @@ async fn pureluker_http_forward(req: ThinProxyRequest) -> Result<ThinProxyRespon
 /// Thin-shell SSE stream forwarder: emits `pureluker://stream` chunks back to the WebView.
 #[tauri::command]
 async fn pureluker_sse_forward(app: AppHandle, req: ThinProxyRequest) -> Result<u16, String> {
-    let client = reqwest::Client::new();
+    let client = shared_http_client();
     let method = reqwest::Method::from_str(req.method.as_deref().unwrap_or("POST"))
         .map_err(|e| format!("invalid method: {e}"))?;
     let mut builder = client.request(method, &req.url).headers(build_headers(&req.headers));
@@ -126,18 +162,23 @@ async fn pureluker_sse_forward(app: AppHandle, req: ThinProxyRequest) -> Result<
 
     tauri::async_runtime::spawn(async move {
         let mut stream = resp.bytes_stream();
+        let mut utf8_pending: Vec<u8> = Vec::new();
         while let Some(item) = stream.next().await {
             match item {
                 Ok(bytes) => {
-                    let _ = app.emit(
-                        "pureluker://stream",
-                        ThinStreamEvent {
-                            request_id: req_id.clone(),
-                            chunk: Some(String::from_utf8_lossy(&bytes).to_string()),
-                            done: false,
-                            error: None,
-                        },
-                    );
+                    utf8_pending.extend_from_slice(&bytes);
+                    let chunk_text = drain_valid_utf8(&mut utf8_pending);
+                    if !chunk_text.is_empty() {
+                        let _ = app.emit(
+                            "pureluker://stream",
+                            ThinStreamEvent {
+                                request_id: req_id.clone(),
+                                chunk: Some(chunk_text),
+                                done: false,
+                                error: None,
+                            },
+                        );
+                    }
                 }
                 Err(err) => {
                     let _ = app.emit(
@@ -152,6 +193,17 @@ async fn pureluker_sse_forward(app: AppHandle, req: ThinProxyRequest) -> Result<
                     return;
                 }
             }
+        }
+        if !utf8_pending.is_empty() {
+            let _ = app.emit(
+                "pureluker://stream",
+                ThinStreamEvent {
+                    request_id: req_id.clone(),
+                    chunk: Some(String::from_utf8_lossy(&utf8_pending).to_string()),
+                    done: false,
+                    error: None,
+                },
+            );
         }
         let _ = app.emit(
             "pureluker://stream",

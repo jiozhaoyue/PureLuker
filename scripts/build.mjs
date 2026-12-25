@@ -201,6 +201,7 @@ try {
 }
 
 // 5. Bundle shared TypeScript + Hono + idb shim into a single production IIFE bundle via esbuild
+const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
 const shimOutPath = path.join(distWeb, SHIM_FILENAME);
 await esbuild.build({
   entryPoints: [path.join(ROOT, 'src', 'shim', 'entry.ts')],
@@ -213,6 +214,7 @@ await esbuild.build({
     __PURELUKER_TARGET_BRAND__: JSON.stringify(BRAND_NAME),
     __PURELUKER_UPSTREAM_BRAND__: JSON.stringify(UPSTREAM_BRAND),
     __PURELUKER_TARGET_DB_NAME__: JSON.stringify(DB_NAME),
+    __PURELUKER_VERSION__: JSON.stringify(pkg.version),
   },
   outfile: shimOutPath,
 });
@@ -319,12 +321,11 @@ if (fs.existsSync(webManifestPath)) {
   ];
   manifest.share_target = {
     action: './',
-    method: 'POST',
-    enctype: 'multipart/form-data',
+    method: 'GET',
     params: {
       title: 'title',
       text: 'text',
-      files: [{ name: 'file', accept: ['.zip', '.png', '.json'] }],
+      url: 'url',
     },
   };
   fs.writeFileSync(webManifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
@@ -357,7 +358,47 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.includes('/api/') || url.pathname.includes('/scripts/extensions/third-party/')) return;
+  if (url.pathname.includes('/api/')) return;
+
+  // Serve installed third-party frontend extensions straight from IndexedDB VFS so
+  // native <script>, <link>, and dynamic import() never 404 on static hosts.
+  if (url.pathname.includes('/scripts/extensions/third-party/')) {
+    const marker = '/scripts/extensions/third-party/';
+    const relKey = 'scripts/extensions/third-party/' + url.pathname.slice(url.pathname.indexOf(marker) + marker.length);
+    event.respondWith(
+      new Promise((resolve) => {
+        const reqOpen = indexedDB.open('${DB_NAME}');
+        reqOpen.onerror = () => resolve(fetch(req));
+        reqOpen.onsuccess = () => {
+          try {
+            const db = reqOpen.result;
+            if (!db.objectStoreNames.contains('vfs')) {
+              db.close();
+              resolve(fetch(req));
+              return;
+            }
+            const tx = db.transaction('vfs', 'readonly');
+            const getReq = tx.objectStore('vfs').get(relKey);
+            getReq.onerror = () => { db.close(); resolve(fetch(req)); };
+            getReq.onsuccess = () => {
+              const rec = getReq.result;
+              db.close();
+              if (rec === undefined) {
+                resolve(fetch(req));
+                return;
+              }
+              const ct = (typeof rec === 'object' && rec && rec.contentType) || 'application/octet-stream';
+              const body = typeof rec === 'string' ? rec : (rec && rec.content !== undefined ? rec.content : '');
+              resolve(new Response(body, { status: 200, headers: { 'Content-Type': ct } }));
+            };
+          } catch {
+            resolve(fetch(req));
+          }
+        };
+      }),
+    );
+    return;
+  }
 
   const isHtmlOrShim =
     req.mode === 'navigate' ||
