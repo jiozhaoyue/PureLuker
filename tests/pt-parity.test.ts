@@ -205,14 +205,14 @@ describe('PureLuker Host-Native data/default-user/ ZIP & Multi-Profile Parity', 
     expect(offer.ok).toBe(true);
     const zipBytes = new Uint8Array(await (await app1.request(offer.downloadUrl)).arrayBuffer());
 
-    // Simulate privileged CORS bridge (e.g. Tampermonkey GM_xmlhttpRequest)
-    let bin = '';
-    for (let i = 0; i < zipBytes.length; i++) bin += String.fromCharCode(zipBytes[i]);
-    const b64 = btoa(bin);
+    // Simulate privileged CORS bridge returning standard Web Response
     (globalThis as any).__HOST_BRIDGE__ = {
-      version: '1.0.0',
+      version: 1,
       transport: 'gm-xmlhttprequest',
-      fetch: async () => ({ status: 200, headers: { 'content-type': 'application/zip' }, bodyBase64: b64 }),
+      fetch: async () => new Response(zipBytes, {
+        status: 200,
+        headers: { 'content-type': 'application/zip' },
+      }),
     };
 
     try {

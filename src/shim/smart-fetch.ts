@@ -29,7 +29,7 @@ interface HostBridgeLike {
     webview?: boolean;
     transport?: string;
   };
-  fetch?: (input: RequestInfo | URL, init?: RequestInit) => Promise<unknown>;
+  fetch?: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
   webview?: { isSupported?: () => boolean };
 }
 
@@ -143,29 +143,10 @@ export function detectActiveCorsTransport(): {
   return { cors: false, transport: 'direct-fetch' };
 }
 
-async function decodeExternalBridgeResponse(raw: unknown): Promise<SmartFetchResponse> {
-  if (raw instanceof Response || (raw && typeof (raw as Response).arrayBuffer === 'function')) {
-    const webRes = raw as Response;
-    const outHeaders = headersObjToPlain(webRes.headers);
-    const bytes = new Uint8Array(await webRes.arrayBuffer());
-    return makeResp(webRes.status, outHeaders, bytes, 'extension-bridge');
-  }
-  const r = (raw || {}) as {
-    status?: number;
-    headers?: Record<string, string>;
-    bodyBase64?: string;
-    bodyBytes?: Uint8Array;
-    bodyText?: string;
-  };
-  let bytes: Uint8Array;
-  if (r.bodyBytes instanceof Uint8Array) {
-    bytes = r.bodyBytes;
-  } else if (typeof r.bodyBase64 === 'string') {
-    bytes = bytesFromBase64(r.bodyBase64);
-  } else {
-    bytes = new TextEncoder().encode(r.bodyText || '');
-  }
-  return makeResp(Number(r.status) || 200, headersObjToPlain(r.headers), bytes, 'extension-bridge');
+async function decodeExternalBridgeResponse(webRes: Response): Promise<SmartFetchResponse> {
+  const outHeaders = headersObjToPlain(webRes.headers);
+  const bytes = new Uint8Array(await webRes.arrayBuffer());
+  return makeResp(webRes.status, outHeaders, bytes, 'extension-bridge');
 }
 
 export async function smartFetch(url: string, init: SmartFetchInit = {}): Promise<SmartFetchResponse> {
