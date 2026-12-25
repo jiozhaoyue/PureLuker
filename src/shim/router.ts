@@ -1,5 +1,6 @@
 import { Hono, type Context } from 'hono';
-import { createStore, type StorageAdapter, type StoreName } from './store.js';
+import { createStore, STORE_NAMES, type StorageAdapter, type StoreName } from './store.js';
+import { tLocale } from './i18n.js';
 import { GenerationClient, type ChatCompletionPayload } from './generation-client.js';
 import { applyJsonPatch } from './json-patch.js';
 import { embedCharacterInPng, extractCharacterFromPng, isPngBytes } from './png-card.js';
@@ -36,10 +37,16 @@ import {
 } from './capabilities.js';
 import type { GenerationTransportState } from './transport-state.js';
 
+export interface BuiltinExtensionEntry {
+  name: string;
+  manifest: Record<string, unknown> | null;
+}
+
 export interface VirtualRouterOptions {
   store?: StorageAdapter;
   generation?: GenerationClient;
   transportState?: GenerationTransportState;
+  builtinExtensions?: BuiltinExtensionEntry[];
   versionInfo?: {
     pkgVersion: string;
     agent?: string;
@@ -47,6 +54,42 @@ export interface VirtualRouterOptions {
     gitRevision: string;
     isLatest: boolean;
   };
+}
+
+function extractPatchOps(body: Record<string, unknown>, fallback: unknown): unknown {
+  if (Array.isArray(body.operations)) return body.operations;
+  if (body.operations && typeof body.operations === 'object') return [body.operations];
+  if (body.operation && typeof body.operation === 'object') return [body.operation];
+  if (body.patch !== undefined) return body.patch;
+  if (body.ops !== undefined) return body.ops;
+  return fallback;
+}
+
+async function hashLocalPassword(raw: string): Promise<string> {
+  if (!raw) return '';
+  try {
+    if (globalThis.crypto?.subtle) {
+      const data = new TextEncoder().encode(`pureluker:v1:${raw}`);
+      const digest = await globalThis.crypto.subtle.digest('SHA-256', data);
+      return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+    }
+  } catch {
+    // fallback below
+  }
+  let h = 2166136261;
+  for (let i = 0; i < raw.length; i++) {
+    h ^= raw.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return `fnv_${h.toString(16)}`;
+}
+
+function estimateJsonBytes(value: unknown): number {
+  try {
+    return new TextEncoder().encode(typeof value === 'string' ? value : JSON.stringify(value ?? null)).byteLength;
+  } catch {
+    return 0;
+  }
 }
 
 interface VectorEntry {
@@ -146,7 +189,7 @@ function registerScopedStateRoutes(
     const scope = scopeKeyFn(body, c);
     const key = scope ? `${scope}::${ns}` : ns;
     const prev = (await store.get(storeName, key)) ?? {};
-    const next = applyJsonPatch(prev, body.patch ?? body.ops ?? body.data ?? {});
+    const next = applyJsonPatch(prev, extractPatchOps(body, body.data ?? {}));
     await store.set(storeName, key, next);
     return c.json({ ok: true, data: next });
   });
@@ -362,31 +405,62 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
   app.post('/api/settings/patch', async (c) => {
     const body = await parseBody<Record<string, unknown>>(c);
     const prev = (await store.get<Record<string, unknown>>('kv', 'settings')) ?? {};
-    const next = applyJsonPatch(prev, body.patch ?? body.ops ?? body);
+    const next = applyJsonPatch(prev, extractPatchOps(body, body));
     await store.set('kv', 'settings', next);
     return c.json({ ok: true, result: 'ok' });
   });
+  interface StoredSettingsSnapshot {
+    name: string;
+    date: number;
+    size: number;
+    content: string;
+    id?: string;
+    timestamp?: number;
+    data?: Record<string, unknown>;
+  }
+  const normalizeSnapshots = (raw: StoredSettingsSnapshot[] | undefined): StoredSettingsSnapshot[] =>
+    (raw ?? []).map((s) => {
+      const content = typeof s.content === 'string' ? s.content : JSON.stringify(s.data ?? {}, null, 2);
+      const date = typeof s.date === 'number' ? s.date : (typeof s.timestamp === 'number' ? s.timestamp : Date.now());
+      const name = String(s.name || s.id || `settings_${date}.json`);
+      const size = typeof s.size === 'number' ? s.size : estimateJsonBytes(content);
+      return { name, date, size, content };
+    });
+
   app.all('/api/settings/get-snapshots', async (c) => {
-    return c.json((await store.get<unknown[]>('kv', 'settings_snapshots')) ?? []);
+    const snaps = normalizeSnapshots(await store.get<StoredSettingsSnapshot[]>('kv', 'settings_snapshots'));
+    return c.json(snaps.map(({ name, date, size }) => ({ name, date, size })));
   });
   app.post('/api/settings/make-snapshot', async (c) => {
     const settings = (await store.get<Record<string, unknown>>('kv', 'settings')) ?? {};
-    const snaps = (await store.get<Array<{ id: string; timestamp: number; data: Record<string, unknown> }>>('kv', 'settings_snapshots')) ?? [];
-    const snap = { id: `snap_${Date.now()}`, timestamp: Date.now(), data: settings };
+    const snaps = normalizeSnapshots(await store.get<StoredSettingsSnapshot[]>('kv', 'settings_snapshots'));
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const name = `settings_${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}.json`;
+    const content = JSON.stringify(settings, null, 2);
+    const snap: StoredSettingsSnapshot = { name, date: now.getTime(), size: estimateJsonBytes(content), content };
     snaps.unshift(snap);
     await store.set('kv', 'settings_snapshots', snaps.slice(0, 20));
-    return c.json({ ok: true, id: snap.id });
+    return c.json({ ok: true, id: name, name });
   });
-  const restoreSnapshot = async (c: Context) => {
+  app.post('/api/settings/load-snapshot', async (c) => {
     const body = await parseBody<{ id?: string; name?: string }>(c);
-    const snaps = (await store.get<Array<{ id: string; data: Record<string, unknown> }>>('kv', 'settings_snapshots')) ?? [];
-    const hit = snaps.find((s) => s.id === (body.id || body.name)) ?? snaps[0];
-    if (!hit) return c.json({ error: 'Snapshot not found' }, 404);
-    await store.set('kv', 'settings', hit.data);
-    return c.json({ ok: true, settings: hit.data });
-  };
-  app.post('/api/settings/load-snapshot', restoreSnapshot);
-  app.post('/api/settings/restore-snapshot', restoreSnapshot);
+    const snaps = normalizeSnapshots(await store.get<StoredSettingsSnapshot[]>('kv', 'settings_snapshots'));
+    const target = body.name || body.id;
+    const hit = target ? snaps.find((s) => s.name === target) : snaps[0];
+    if (!hit) return c.json({ error: tLocale('未找到该配置快照', 'Snapshot not found') }, 404);
+    return c.text(hit.content, 200, { 'Content-Type': 'application/json; charset=utf-8' });
+  });
+  app.post('/api/settings/restore-snapshot', async (c) => {
+    const body = await parseBody<{ id?: string; name?: string }>(c);
+    const snaps = normalizeSnapshots(await store.get<StoredSettingsSnapshot[]>('kv', 'settings_snapshots'));
+    const target = body.name || body.id;
+    const hit = target ? snaps.find((s) => s.name === target) : snaps[0];
+    if (!hit) return c.json({ error: tLocale('未找到该配置快照', 'Snapshot not found') }, 404);
+    const parsed = JSON.parse(hit.content) as Record<string, unknown>;
+    await store.set('kv', 'settings', parsed);
+    return c.json({ ok: true, settings: parsed });
+  });
 
   // Characters CRUD + batch + import/export + patch
   app.all('/api/characters/all', async (c) => {
@@ -484,7 +558,7 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
     const key = String(body.avatar_url || body.avatar || body.name || '');
     if (!key) return c.json({ error: 'Missing avatar_url' }, 400);
     const prev = (await store.get<Record<string, unknown>>('characters', key)) ?? { avatar: key };
-    const next = applyJsonPatch(prev, body.patch ?? body.ops ?? body.data ?? {});
+    const next = applyJsonPatch(prev, extractPatchOps(body, body.data ?? {}));
     await store.set('characters', key, next);
     return c.json({ ok: true, character: next });
   });
@@ -603,7 +677,7 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
     const body = await parseBody<Record<string, unknown>>(c);
     const key = chatKeyOf(body);
     const cur = (await store.get<unknown[]>('chats', key)) ?? [];
-    const next = applyJsonPatch(cur, body.patch ?? body.ops ?? []);
+    const next = applyJsonPatch(cur, extractPatchOps(body, []));
     await store.set('chats', key, next);
     return c.json({ ok: true });
   });
@@ -611,7 +685,7 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
     const body = await parseBody<Record<string, unknown>>(c);
     const key = `meta::${chatKeyOf(body)}`;
     const prev = (await store.get<Record<string, unknown>>('kv', key)) ?? {};
-    const next = applyJsonPatch(prev, body.patch ?? body.ops ?? body.meta ?? {});
+    const next = applyJsonPatch(prev, extractPatchOps(body, body.meta ?? {}));
     await store.set('kv', key, next);
     return c.json({ ok: true, meta: next });
   });
@@ -758,14 +832,14 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
     const body = await parseBody<Record<string, unknown>>(c);
     const key = chatKeyOf(body, true);
     const cur = (await store.get<unknown[]>('chats', key)) ?? [];
-    await store.set('chats', key, applyJsonPatch(cur, body.patch ?? body.ops ?? []));
+    await store.set('chats', key, applyJsonPatch(cur, extractPatchOps(body, [])));
     return c.json({ ok: true });
   });
   app.post('/api/chats/group/meta/patch', async (c) => {
     const body = await parseBody<Record<string, unknown>>(c);
     const key = `meta::${chatKeyOf(body, true)}`;
     const prev = (await store.get<Record<string, unknown>>('kv', key)) ?? {};
-    await store.set('kv', key, applyJsonPatch(prev, body.patch ?? body.ops ?? body.meta ?? {}));
+    await store.set('kv', key, applyJsonPatch(prev, extractPatchOps(body, body.meta ?? {})));
     return c.json({ ok: true });
   });
   const deleteGroupChat = async (c: Context) => {
@@ -841,7 +915,7 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
     const body = await parseBody<{ name?: string; patch?: unknown; ops?: unknown }>(c);
     if (!body.name) return c.json({ error: 'Missing name' }, 400);
     const prev = (await store.get('worldinfo', body.name)) ?? { entries: {} };
-    await store.set('worldinfo', body.name, applyJsonPatch(prev, body.patch ?? body.ops ?? {}));
+    await store.set('worldinfo', body.name, applyJsonPatch(prev, extractPatchOps(body as Record<string, unknown>, {})));
     return c.json({ ok: true });
   });
   app.post('/api/worldinfo/rename', async (c) => {
@@ -881,7 +955,7 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
     const body = await parseBody<{ name?: string; patch?: unknown; ops?: unknown }>(c);
     if (!body.name) return c.json({ error: 'Missing name' }, 400);
     const prev = (await store.get('presets', body.name)) ?? {};
-    await store.set('presets', body.name, applyJsonPatch(prev, body.patch ?? body.ops ?? {}));
+    await store.set('presets', body.name, applyJsonPatch(prev, extractPatchOps(body as Record<string, unknown>, {})));
     return c.json({ ok: true });
   });
   app.post('/api/presets/rename', async (c) => {
@@ -2007,8 +2081,30 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
         ok: true,
         bridged: true,
         route: c.req.path,
-        note: 'Provide target url/endpoint or configure a __HOST_BRIDGE__ CORS provider / stateless proxy.',
+        note: tLocale(
+          '请提供目标 URL 或配置原生桥接 / 代理服务。',
+          'Provide target url/endpoint or configure a __HOST_BRIDGE__ CORS provider / stateless proxy.',
+        ),
       });
+    }
+    // Avoid doomed browser mixed-content / PNA loopback errors from HTTPS pages when no native bridge is active
+    const isRemoteHttpsPage =
+      typeof globalThis.location !== 'undefined' &&
+      globalThis.location.protocol === 'https:' &&
+      !/^(?:localhost|127\.0\.0\.1|\[::1\])$/i.test(globalThis.location.hostname || '');
+    const hostBridge = (globalThis as Record<string, unknown>).__HOST_BRIDGE__ as
+      | { capabilities?: () => { crossOriginHttp?: boolean } }
+      | undefined;
+    const hasNativeBridge = Boolean(hostBridge?.capabilities?.()?.crossOriginHttp);
+    const isLoopbackTarget = /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:\/|$)/i.test(targetUrl);
+    if (isRemoteHttpsPage && !hasNativeBridge && isLoopbackTarget && c.req.path.startsWith('/api/sd/')) {
+      const leaf = c.req.path.split('/').pop() || '';
+      if (['models', 'schedulers', 'samplers', 'workflows', 'upscalers', 'vaes', 'loras', 'embeddings'].includes(leaf)) {
+        return c.json([]);
+      }
+      if (leaf === 'get-model' || leaf === 'model') {
+        return c.text('');
+      }
     }
     try {
       const method = (body.method || (body.payload ? 'POST' : 'GET')).toUpperCase();
@@ -2050,18 +2146,312 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
     app.post(p, handleSmartBridgeProxy);
   }
 
-  // Pure-frontend third-party extensions (IndexedDB VFS backed via jsDelivr / raw GitHub)
-  const discoverExtensions = async (c: Context) => {
-    const records = await listInstalledExtensions(store);
+  // Local frontend Account Settings (Profile, Avatar, Name, Password, Reset, Storage Inspector, Logs, Backup Config)
+  interface LocalUserProfile {
+    handle: string;
+    name: string;
+    avatar: string;
+    admin: boolean;
+    passwordHash: string;
+    created: number;
+  }
+  const DEFAULT_AVATAR_URL = 'img/user-default.png';
+  const getLocalProfile = async (): Promise<LocalUserProfile> => {
+    const saved = await store.get<Partial<LocalUserProfile>>('kv', 'user_profile');
+    return {
+      handle: saved?.handle || 'default-user',
+      name: saved?.name || 'PureLuker',
+      avatar: typeof saved?.avatar === 'string' ? saved.avatar : '',
+      admin: saved?.admin !== false,
+      passwordHash: typeof saved?.passwordHash === 'string' ? saved.passwordHash : '',
+      created: typeof saved?.created === 'number' ? saved.created : Date.now(),
+    };
+  };
+  const toUserViewModel = (p: LocalUserProfile) => ({
+    handle: p.handle,
+    name: p.name,
+    avatar: p.avatar || DEFAULT_AVATAR_URL,
+    admin: p.admin,
+    enabled: true,
+    password: Boolean(p.passwordHash),
+    created: p.created,
+  });
+
+  app.all('/api/users/me', async (c) => {
+    const profile = await getLocalProfile();
+    return c.json(toUserViewModel(profile));
+  });
+
+  app.post('/api/users/change-avatar', async (c) => {
+    const body = await parseBody<{ handle?: string; avatar?: string }>(c);
+    const avatar = typeof body.avatar === 'string' ? body.avatar : '';
+    if (avatar !== '' && !avatar.startsWith('data:image/')) {
+      return c.json({ error: tLocale('头像数据格式无效', 'Invalid avatar data URL') }, 400);
+    }
+    const profile = await getLocalProfile();
+    profile.avatar = avatar;
+    await store.set('kv', 'user_profile', profile);
+    return c.json({ ok: true, avatar: profile.avatar || DEFAULT_AVATAR_URL });
+  });
+
+  app.post('/api/users/change-name', async (c) => {
+    const body = await parseBody<{ handle?: string; name?: string }>(c);
+    const name = String(body.name || '').trim();
+    if (!name) {
+      return c.json({ error: tLocale('昵称不能为空', 'Display name is required') }, 400);
+    }
+    const profile = await getLocalProfile();
+    profile.name = name;
+    await store.set('kv', 'user_profile', profile);
+    return c.json({ ok: true, name });
+  });
+
+  app.post('/api/users/change-password', async (c) => {
+    const body = await parseBody<{ handle?: string; oldPassword?: string; newPassword?: string }>(c);
+    const profile = await getLocalProfile();
+    const oldPwd = typeof body.oldPassword === 'string' ? body.oldPassword : '';
+    const newPwd = typeof body.newPassword === 'string' ? body.newPassword : '';
+    if (profile.passwordHash && oldPwd) {
+      const oldHash = await hashLocalPassword(oldPwd);
+      if (oldHash !== profile.passwordHash) {
+        return c.json({ error: tLocale('当前密码不正确', 'Incorrect current password') }, 403);
+      }
+    }
+    profile.passwordHash = newPwd ? await hashLocalPassword(newPwd) : '';
+    await store.set('kv', 'user_profile', profile);
+    return c.json({ ok: true, password: Boolean(profile.passwordHash) });
+  });
+
+  app.post('/api/users/reset-settings', async (c) => {
+    const body = await parseBody<{ handle?: string; password?: string }>(c);
+    const profile = await getLocalProfile();
+    if (profile.passwordHash) {
+      const hash = await hashLocalPassword(String(body.password || ''));
+      if (hash !== profile.passwordHash) {
+        return c.json({ error: tLocale('密码不正确', 'Incorrect password') }, 403);
+      }
+    }
+    await store.set('kv', 'settings', {});
+    return c.json({ ok: true });
+  });
+
+  app.post('/api/users/reset-step1', async (c) => {
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    await store.set('kv', 'local_reset_code', { code, createdAt: Date.now() });
+    console.info(`[PureLuker] Account reset verification code: ${code}`);
+    return c.json({ ok: true, code });
+  });
+
+  app.post('/api/users/reset-step2', async (c) => {
+    const body = await parseBody<{ password?: string; code?: string }>(c);
+    const profile = await getLocalProfile();
+    if (profile.passwordHash) {
+      const hash = await hashLocalPassword(String(body.password || ''));
+      if (hash !== profile.passwordHash) {
+        return c.json({ error: tLocale('密码不正确', 'Incorrect password') }, 400);
+      }
+    }
+    const savedCode = await store.get<{ code?: string }>('kv', 'local_reset_code');
+    if (!body.code || (savedCode?.code && String(body.code).trim() !== savedCode.code)) {
+      return c.json({ error: tLocale('重置验证码无效', 'Invalid reset code') }, 400);
+    }
+    for (const storeName of STORE_NAMES) {
+      await store.clear(storeName);
+    }
+    return c.json({ ok: true });
+  });
+
+  const handleStorageInspect = async (c: Context) => {
+    const body = await parseBody<{ path?: string[] }>(c);
+    const pathArr = Array.isArray(body.path) ? body.path.map(String) : [];
+    const profile = await getLocalProfile();
+
+    const categoryDefs: Array<{
+      key: string;
+      label: string;
+      icon: string;
+      stores: StoreName[];
+    }> = [
+      { key: 'chats', label: 'Chats', icon: 'comment', stores: ['chats', 'groups', 'chat_state'] },
+      { key: 'characters', label: 'Characters', icon: 'user', stores: ['characters', 'char_state'] },
+      { key: 'worlds', label: 'World Info', icon: 'book', stores: ['worldinfo'] },
+      { key: 'images', label: 'Images & Media', icon: 'image', stores: ['avatars', 'backgrounds'] },
+      { key: 'attachments', label: 'Attachments', icon: 'paperclip', stores: ['files'] },
+      { key: 'presets', label: 'Presets & Themes', icon: 'sliders', stores: ['presets', 'themes', 'quick_replies', 'preset_state'] },
+      { key: 'extensions', label: 'Extensions & Skills', icon: 'puzzle-piece', stores: ['vfs', 'skills'] },
+      { key: 'vectors', label: 'Vectors', icon: 'brain', stores: ['vectors'] },
+      { key: 'backups', label: 'Backups', icon: 'clock-rotate-left', stores: ['backups'] },
+      { key: 'other', label: 'Settings & Other', icon: 'box', stores: ['kv', 'state', 'secrets', 'turns'] },
+    ];
+
+    if (pathArr.length === 0) {
+      const entries = await Promise.all(
+        categoryDefs.map(async (cat) => {
+          let sizeBytes = 0;
+          let childCount = 0;
+          for (const st of cat.stores) {
+            const list = await store.list(st);
+            childCount += list.length;
+            for (const item of list) sizeBytes += estimateJsonBytes(item.value);
+          }
+          return {
+            key: cat.key,
+            label: cat.label,
+            icon: cat.icon,
+            kind: 'category',
+            sizeBytes,
+            mtimeMs: null,
+            childCount,
+            canDrill: childCount > 0,
+            note: null,
+          };
+        }),
+      );
+      const usedBytes = entries.reduce((sum, e) => sum + e.sizeBytes, 0);
+      return c.json({
+        target: { type: 'self', handle: profile.handle },
+        quota: { usedBytes, quotaBytes: null, over: false },
+        path: [],
+        breadcrumbs: [{ label: 'Storage', path: [] }],
+        isLeaf: false,
+        entries,
+      });
+    }
+
+    const catKey = pathArr[0]!;
+    const cat = categoryDefs.find((d) => d.key === catKey);
+    if (!cat) {
+      return c.json({ error: { code: 'E_INVALID_PATH', message: `Unknown category: ${catKey}` } }, 400);
+    }
+    const leafEntries: Array<Record<string, unknown>> = [];
+    for (const st of cat.stores) {
+      const list = await store.list(st);
+      for (const item of list) {
+        leafEntries.push({
+          key: `${st}/${item.key}`,
+          label: item.key,
+          icon: 'file',
+          kind: 'file',
+          sizeBytes: estimateJsonBytes(item.value),
+          mtimeMs: null,
+          childCount: 0,
+          canDrill: false,
+          note: st === 'secrets' ? 'sensitive' : null,
+        });
+      }
+    }
+    leafEntries.sort((a, b) => Number(b.sizeBytes || 0) - Number(a.sizeBytes || 0));
+    return c.json({
+      target: { type: 'self', handle: profile.handle },
+      quota: null,
+      path: [catKey],
+      breadcrumbs: [
+        { label: 'Storage', path: [] },
+        { label: cat.label, path: [catKey] },
+      ],
+      isLeaf: true,
+      entries: leafEntries.slice(0, 200),
+    });
+  };
+  app.post('/api/users/storage/inspect', handleStorageInspect);
+  app.post('/api/users/storage/inspect-any', handleStorageInspect);
+
+  app.post('/api/users/logs/get', (c) =>
+    c.json({ entries: [], nextId: 1, truncated: false, total: 0 }),
+  );
+  app.post('/api/users/logs/clear', (c) => c.json({ ok: true }));
+
+  app.post('/api/users/get', async (c) => {
+    const profile = await getLocalProfile();
+    return c.json([toUserViewModel(profile)]);
+  });
+  app.post('/api/users/overview', async (c) => {
+    const profile = await getLocalProfile();
+    return c.json({
+      users: [toUserViewModel(profile)],
+      totalUsers: 1,
+      activeUsers: 1,
+      multiUser: false,
+    });
+  });
+
+  app.post('/api/users/backups/config/get', async (c) => {
+    const saved = await store.get<Record<string, unknown>>('kv', 'backup_config');
     return c.json(
-      records.map((r) => ({
-        type: 'local',
-        name: `third-party/${r.folder}`,
-        display_name: r.manifest.display_name,
-        version: r.manifest.version || '0.0.0',
-        global: false,
-      })),
+      saved ?? {
+        common: { numberOfBackups: 10 },
+        chat: { enabled: true, maxTotalBackups: 50, throttleInterval: 10000 },
+      },
     );
+  });
+  app.post('/api/users/backups/config/save', async (c) => {
+    const body = await parseBody<Record<string, unknown>>(c);
+    await store.set('kv', 'backup_config', body);
+    return c.json({ ok: true });
+  });
+  app.post('/api/users/backups/prune', (c) => c.json({ ok: true, pruned: 0, freedBytes: 0 }));
+
+  app.post('/api/users/announcements/me/mark-read', (c) => c.json({ ok: true }));
+  app.post('/api/users/import-whitelist/add', async (c) => {
+    const body = await parseBody<{ host?: string }>(c);
+    const list = (await store.get<string[]>('kv', 'import_whitelist')) ?? [];
+    if (body.host && !list.includes(body.host)) {
+      list.push(body.host);
+      await store.set('kv', 'import_whitelist', list);
+    }
+    return c.json({ ok: true, hosts: list });
+  });
+  app.post('/api/users/slugify', async (c) => {
+    const body = await parseBody<{ text?: string }>(c);
+    const slug = String(body.text || '')
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9-_]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'user';
+    return c.json({ slug });
+  });
+
+  // Sync v1 read-only contracts (prevents polling errors in Data/Sync window & localizes unavailable notice)
+  app.all('/api/sync/v1/backends', (c) =>
+    c.json({
+      backends: {},
+      running: {},
+      schedule: { idleSeconds: 0, pollSeconds: 0 },
+      device: { id: 'pureluker-local', name: 'PureLuker' },
+      lanListener: null,
+    }),
+  );
+  app.all('/api/sync/v1/categories', (c) => c.json({ categories: [] }));
+  app.all('/api/sync/v1/schedule', (c) => c.json({ idleSeconds: 0, pollSeconds: 0 }));
+  app.all('/api/sync/v1/availability', (c) =>
+    c.json({
+      available: false,
+      reason: tLocale(
+        '纯前端浏览器模式无法开启局域网监听端口，请使用「备份 / 恢复」或连接原生后端。',
+        'Pure-frontend browser mode cannot open a LAN sync listener. Use Backup/Restore or connect to a native backend.',
+      ),
+    }),
+  );
+
+  // Built-in Luker/ST extensions + Pure-frontend third-party extensions (IndexedDB VFS)
+  const builtinExts = options.builtinExtensions ?? [];
+  const discoverExtensions = async (c: Context) => {
+    const includeManifests = c.req.query('includeManifests') === 'true';
+    const records = await listInstalledExtensions(store);
+    const builtInList = builtinExts.map((ext) => ({
+      type: 'system',
+      name: ext.name,
+      ...(includeManifests || ext.manifest ? { manifest: ext.manifest } : {}),
+    }));
+    const thirdPartyList = records.map((r) => ({
+      type: 'local',
+      name: `third-party/${r.folder}`,
+      display_name: r.manifest.display_name,
+      version: r.manifest.version || '0.0.0',
+      global: false,
+      ...(includeManifests ? { manifest: r.manifest } : {}),
+    }));
+    return c.json([...builtInList, ...thirdPartyList]);
   };
   app.all('/api/extensions/discover', discoverExtensions);
   app.all('/api/extensions/list', async (c) => c.json(await listInstalledExtensions(store)));
@@ -2145,17 +2535,24 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
     app.all(entry.prefix, (c) => c.json(entry.payload));
   }
 
-  // Graceful handling for backend-required endpoints (explicit 501 for mutations)
+  // Graceful handling for backend-required endpoints (localized, explicit 501 for mutations)
   app.all('/api/*', (c) => {
     const reqPath = c.req.path;
     const matched = matchBackendRequiredCapability(reqPath);
+    const reasonText = matched
+      ? tLocale(matched.reasonZh, matched.reason)
+      : tLocale(
+          '该功能需要原生服务端支持，纯前端浏览器模式不可用。',
+          'This feature requires a native backend server and is not available in pure-frontend mode.',
+        );
+    const labelText = matched ? tLocale(matched.labelZh, matched.label) : undefined;
     if (matched && !isReadOnlyMethod(c.req.method)) {
       return c.json(
         {
-          error: matched.reason,
+          error: reasonText,
           code: 'PURELUKER_BACKEND_REQUIRED',
           feature: matched.id,
-          label: matched.label,
+          label: labelText,
           route: reqPath,
           docsUrl: './docs/#unavailable-features',
           mode: options.transportState?.mode ?? 'frontend',
@@ -2168,7 +2565,7 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
       available: false,
       route: reqPath,
       feature: matched?.id ?? 'node-server-only',
-      reason: matched?.reason ?? 'Endpoint requires a native backend server and is not available in pure frontend mode.',
+      reason: reasonText,
       docsUrl: './docs/#unavailable-features',
     });
   });

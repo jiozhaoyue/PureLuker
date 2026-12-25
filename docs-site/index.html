@@ -148,9 +148,9 @@
         </div>
         <div class="stats">
           <div class="stat"><div class="num">504</div><div class="lbl">上游扫描路由总数</div></div>
-          <div class="stat"><div class="num">233</div><div class="lbl">已真实前端化路由</div></div>
+          <div class="stat"><div class="num">256</div><div class="lbl">已真实前端化路由</div></div>
           <div class="stat warn"><div class="num">5</div><div class="lbl">只读安全空探测</div></div>
-          <div class="stat bad"><div class="num">266</div><div class="lbl">明确需后端 (501)</div></div>
+          <div class="stat bad"><div class="num">243</div><div class="lbl">明确需后端 (501)</div></div>
           <div class="stat warn"><div class="num">0</div><div class="lbl">待前端化 / 降级</div></div>
         </div>
       </div>
@@ -297,10 +297,10 @@ Model   : gemini-2.5-pro / gemini-2.5-flash</pre>
           </tr>
 
           <tr>
-            <td><strong>服务端磁盘同步 / 多用户鉴权 / 后台自动备份</strong><br/><span class="muted">/api/sync/, /api/backups/, /api/users/</span></td>
+            <td><strong>局域网同步与服务端多用户管理</strong><br/><span class="muted">/api/sync/, /api/backups/, /api/users/</span></td>
             <td><span class="badge b-bad">需后端 (501)</span></td>
-            <td>依赖服务端磁盘持久化、多租户账号鉴权或后台调度任务。</td>
-            <td>纯前端请定期导出备份，或连接完整 Luker 服务端。</td>
+            <td>纯前端浏览器模式不可用，需连接原生服务端。</td>
+            <td>请使用本地「备份/恢复」，或切换至原生后端模式。</td>
           </tr>
 
           <tr>
@@ -322,15 +322,15 @@ Model   : gemini-2.5-pro / gemini-2.5-flash</pre>
 
       <section id="backend-routes">
         <h2>未还原 / 需后端的上游 Luker 路由分组（自动扫描）</h2>
-        <p>当前共 <strong>266</strong> 条上游路由尚未在纯前端还原（含 <strong>266</strong> 条明确 <code>501</code> 需后端与 <strong>0</strong> 条待评估/降级）。切换「原生后端直连」即可完整使用全部上游能力：</p>
+        <p>当前共 <strong>243</strong> 条上游路由尚未在纯前端还原（含 <strong>243</strong> 条明确 <code>501</code> 需后端与 <strong>0</strong> 条待评估/降级）。切换「原生后端直连」即可完整使用全部上游能力：</p>
         <div class="route-group"><div class="route-group-head"><strong>/api/sd</strong><span class="muted">68 条</span></div><div class="route-list"><code>/api/sd/aimlapi/generate-image</code> <code>/api/sd/aimlapi/models</code> <code>/api/sd/bfl/generate</code> <code>/api/sd/character-sources/complete-staged-promotion</code> <code>/api/sd/character-sources/fetch-image</code> <code>/api/sd/character-sources/promote-local-image</code> <code>/api/sd/character-sources/promote-staged</code> <code>/api/sd/character-sources/rollback-staged-promotion</code> <span class="muted">… (+60)</span></div></div>
-<div class="route-group"><div class="route-group-head"><strong>/api/users</strong><span class="muted">58 条</span></div><div class="route-list"><code>/api/users/announcements/list</code> <code>/api/users/announcements/me/mark-read</code> <code>/api/users/backups/config/get</code> <code>/api/users/backups/config/save</code> <code>/api/users/backups/prune</code> <code>/api/users/change-avatar</code> <code>/api/users/change-name</code> <code>/api/users/change-password</code> <span class="muted">… (+50)</span></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/users</strong><span class="muted">39 条</span></div><div class="route-list"><code>/api/users/announcements/list</code> <code>/api/users/config/get</code> <code>/api/users/config/save</code> <code>/api/users/config/structured/get</code> <code>/api/users/config/structured/save</code> <code>/api/users/create</code> <code>/api/users/delete</code> <code>/api/users/demote</code> <span class="muted">… (+31)</span></div></div>
 <div class="route-group"><div class="route-group-head"><strong>/api/backends</strong><span class="muted">19 条</span></div><div class="route-list"><code>/api/backends/chat-completions/multimodal-models/aimlapi</code> <code>/api/backends/chat-completions/multimodal-models/chutes</code> <code>/api/backends/chat-completions/multimodal-models/electronhub</code> <code>/api/backends/chat-completions/multimodal-models/mistral</code> <code>/api/backends/chat-completions/multimodal-models/moonshot</code> <code>/api/backends/chat-completions/multimodal-models/nanogpt</code> <code>/api/backends/chat-completions/multimodal-models/pollinations</code> <code>/api/backends/chat-completions/multimodal-models/workers_ai</code> <span class="muted">… (+11)</span></div></div>
-<div class="route-group"><div class="route-group-head"><strong>/api/sync</strong><span class="muted">12 条</span></div><div class="route-list"><code>/api/sync/v1/availability</code> <code>/api/sync/v1/backends</code> <code>/api/sync/v1/categories</code> <code>/api/sync/v1/conflicts/diff</code> <code>/api/sync/v1/conflicts/resolve</code> <code>/api/sync/v1/conflicts/value</code> <code>/api/sync/v1/device</code> <code>/api/sync/v1/listener/select</code> <span class="muted">… (+4)</span></div></div>
 <div class="route-group"><div class="route-group-head"><strong>/api/horde</strong><span class="muted">11 条</span></div><div class="route-list"><code>/api/horde/cancel-task</code> <code>/api/horde/caption-image</code> <code>/api/horde/generate-image</code> <code>/api/horde/generate-text</code> <code>/api/horde/sd-models</code> <code>/api/horde/sd-samplers</code> <code>/api/horde/status</code> <code>/api/horde/task-status</code> <span class="muted">… (+3)</span></div></div>
 <div class="route-group"><div class="route-group-head"><strong>/api/plugins</strong><span class="muted">9 条</span></div><div class="route-list"><code>/api/plugins/edge-tts/generate</code> <code>/api/plugins/edge-tts/list</code> <code>/api/plugins/edge-tts/probe</code> <code>/api/plugins/fandom/probe</code> <code>/api/plugins/fandom/probe-mediawiki</code> <code>/api/plugins/fandom/scrape</code> <code>/api/plugins/fandom/scrape-mediawiki</code> <code>/api/plugins/office/parse</code> <span class="muted">… (+1)</span></div></div>
 <div class="route-group"><div class="route-group-head"><strong>/api/speech</strong><span class="muted">9 条</span></div><div class="route-list"><code>/api/speech/elevenlabs/history</code> <code>/api/speech/elevenlabs/history-audio</code> <code>/api/speech/elevenlabs/synthesize</code> <code>/api/speech/elevenlabs/voice-settings</code> <code>/api/speech/elevenlabs/voices</code> <code>/api/speech/elevenlabs/voices/add</code> <code>/api/speech/pollinations/generate</code> <code>/api/speech/pollinations/voices</code> <span class="muted">… (+1)</span></div></div>
 <div class="route-group"><div class="route-group-head"><strong>/api/openai</strong><span class="muted">8 条</span></div><div class="route-list"><code>/api/openai/caption-image</code> <code>/api/openai/chutes/generate-voice</code> <code>/api/openai/custom/generate-voice</code> <code>/api/openai/electronhub/generate-voice</code> <code>/api/openai/electronhub/models</code> <code>/api/openai/generate-image</code> <code>/api/openai/generate-video</code> <code>/api/openai/generate-voice</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/sync</strong><span class="muted">8 条</span></div><div class="route-list"><code>/api/sync/v1/conflicts/diff</code> <code>/api/sync/v1/conflicts/resolve</code> <code>/api/sync/v1/conflicts/value</code> <code>/api/sync/v1/device</code> <code>/api/sync/v1/listener/select</code> <code>/api/sync/v1/notices/dismiss</code> <code>/api/sync/v1/pair/accept</code> <code>/api/sync/v1/pair/start</code></div></div>
 <div class="route-group"><div class="route-group-head"><strong>/api/translate</strong><span class="muted">8 条</span></div><div class="route-list"><code>/api/translate/bing</code> <code>/api/translate/deepl</code> <code>/api/translate/deeplx</code> <code>/api/translate/google</code> <code>/api/translate/libre</code> <code>/api/translate/lingva</code> <code>/api/translate/onering</code> <code>/api/translate/yandex</code></div></div>
 <div class="route-group"><div class="route-group-head"><strong>/api/google</strong><span class="muted">7 条</span></div><div class="route-list"><code>/api/google/caption-image</code> <code>/api/google/generate-image</code> <code>/api/google/generate-native-tts</code> <code>/api/google/generate-video</code> <code>/api/google/generate-voice</code> <code>/api/google/list-native-voices</code> <code>/api/google/list-voices</code></div></div>
 <div class="route-group"><div class="route-group-head"><strong>/api/image-metadata</strong><span class="muted">7 条</span></div><div class="route-list"><code>/api/image-metadata/all</code> <code>/api/image-metadata/folders/assign</code> <code>/api/image-metadata/folders/create</code> <code>/api/image-metadata/folders/delete</code> <code>/api/image-metadata/folders/set-thumbnails</code> <code>/api/image-metadata/folders/unassign</code> <code>/api/image-metadata/folders/update</code></div></div>

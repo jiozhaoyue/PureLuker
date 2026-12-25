@@ -7,6 +7,7 @@ import type {
 import type { RemoteBackendClient } from './remote-backend-client.js';
 import type { NativeBackendClient } from './native-backend-client.js';
 import type { HostSyncApi } from './host-sync.js';
+import { tLocale } from './i18n.js';
 
 const UI_ROOT_ID = 'pureluker_generation_transport';
 const STYLE_ID = 'pureluker_generation_transport_style';
@@ -105,11 +106,11 @@ function renderStatus(status: BackendConnectionStatus, okLabel: string, err: str
     case 'connected':
       return okLabel;
     case 'connecting':
-      return '连接中…';
+      return tLocale('连接中…', 'Connecting…');
     case 'error':
-      return `错误: ${err || '连接失败'}`;
+      return `${tLocale('错误', 'Error')}: ${err || tLocale('连接失败', 'Connection failed')}`;
     default:
-      return '未连接';
+      return tLocale('未连接', 'Disconnected');
   }
 }
 
@@ -148,18 +149,18 @@ export function installTransportUi(
     section.id = UI_ROOT_ID;
     section.innerHTML = `
       <div class="pl-transport-row">
-        <label class="pl-transport-label" for="pl_transport_mode">PureLuker 传输</label>
+        <label class="pl-transport-label" for="pl_transport_mode">${tLocale('传输模式', 'Transport')}</label>
         <select id="pl_transport_mode" class="text_pole">
-          <option value="frontend">纯前端直连 (IndexedDB + 标准 API)</option>
-          <option value="remote">远程代理 (PT/PL v1)</option>
-          <option value="native">原生后端直连 (ST / Luker)</option>
+          <option value="frontend">${tLocale('纯前端直连 (IndexedDB + 标准 API)', 'Pure Frontend (IndexedDB + Standard API)')}</option>
+          <option value="remote">${tLocale('远程代理 (PT/PL v1)', 'Remote Proxy (PT/PL v1)')}</option>
+          <option value="native">${tLocale('原生后端直连 (ST / Luker)', 'Native Backend (ST / Luker)')}</option>
         </select>
-        <button id="pl_config_toggle" class="menu_button" type="button" hidden>配置</button>
-        <a class="pl-transport-docs" href="./docs/" target="_blank" rel="noopener">Docs</a>
+        <button id="pl_config_toggle" class="menu_button" type="button" hidden>${tLocale('配置', 'Config')}</button>
+        <a class="pl-transport-docs" href="./docs/" target="_blank" rel="noopener">${tLocale('文档', 'Docs')}</a>
       </div>
       <label class="pl-transport-row pl-transport-hint" style="cursor:pointer;">
         <input id="pl_multi_wv_toggle" type="checkbox" style="flex:0 0 auto;width:auto;" />
-        <span>启用薄壳多 WebView 原语（默认关闭，零常驻内存，按需启动并空闲自动销毁）</span>
+        <span>${tLocale('启用多 WebView 原语（默认关闭，按需启动并空闲自动释放）', 'Enable multi-WebView primitives (off by default, on-demand with idle cleanup)')}</span>
       </label>
 
       <form id="pl_remote_panel" class="pl-transport-panel" hidden>
@@ -169,11 +170,11 @@ export function installTransportUi(
         </label>
         <label class="pl-transport-field" for="pl_remote_key">
           <span>Key</span>
-          <input id="pl_remote_key" class="text_pole" type="password" autocomplete="off" placeholder="Remote Proxy Access Key" />
+          <input id="pl_remote_key" class="text_pole" type="password" autocomplete="off" placeholder="${tLocale('远程代理访问密钥', 'Remote Proxy Access Key')}" />
         </label>
         <div class="pl-transport-row">
-          <button id="pl_remote_connect" class="menu_button" type="submit">连接代理</button>
-          <span id="pl_remote_status" class="pl-transport-status" role="status" aria-live="polite">未连接</span>
+          <button id="pl_remote_connect" class="menu_button" type="submit">${tLocale('连接代理', 'Connect Proxy')}</button>
+          <span id="pl_remote_status" class="pl-transport-status" role="status" aria-live="polite">${tLocale('未连接', 'Disconnected')}</span>
         </div>
       </form>
 
@@ -184,24 +185,24 @@ export function installTransportUi(
         </label>
         <label class="pl-transport-field" for="pl_native_token">
           <span>Token</span>
-          <input id="pl_native_token" class="text_pole" type="password" autocomplete="off" placeholder="可选 Bearer Token" />
+          <input id="pl_native_token" class="text_pole" type="password" autocomplete="off" placeholder="${tLocale('可选 Bearer Token', 'Optional Bearer Token')}" />
         </label>
         <div class="pl-transport-row">
-          <button id="pl_native_connect" class="menu_button" type="submit">连接后端</button>
-          <span id="pl_native_status" class="pl-transport-status" role="status" aria-live="polite">未连接</span>
+          <button id="pl_native_connect" class="menu_button" type="submit">${tLocale('连接后端', 'Connect Backend')}</button>
+          <span id="pl_native_status" class="pl-transport-status" role="status" aria-live="polite">${tLocale('未连接', 'Disconnected')}</span>
         </div>
-        <div class="pl-transport-hint">将 API 请求直接转发至运行中的 SillyTavern / Luker / 兼容后端（需目标允许 CORS）。</div>
+        <div class="pl-transport-hint">${tLocale('将 API 请求直接转发至运行中的 SillyTavern / Luker 后端（需允许 CORS）。', 'Forward API requests directly to a running SillyTavern / Luker backend (CORS required).')}</div>
       </form>
 
       <div class="pl-transport-panel" id="pl_sync_panel">
         <div class="pl-transport-row">
-          <span class="pl-transport-label">数据快照 / 宿主同步</span>
-          <button id="pl_sync_export" class="menu_button" type="button">导出快照</button>
-          <button id="pl_sync_import_btn" class="menu_button" type="button">导入快照</button>
+          <span class="pl-transport-label">${tLocale('数据快照 / 宿主同步', 'Snapshot / Host Sync')}</span>
+          <button id="pl_sync_export" class="menu_button" type="button">${tLocale('导出快照', 'Export')}</button>
+          <button id="pl_sync_import_btn" class="menu_button" type="button">${tLocale('导入快照', 'Import')}</button>
           <input id="pl_sync_import_file" type="file" accept="application/json,.json" hidden />
-          <button id="pl_sync_pull" class="menu_button" type="button">同源拉取</button>
-          <button id="pl_sync_push" class="menu_button" type="button">同源回灌</button>
-          <button id="pl_host_toggle" class="menu_button" type="button">切换宿主/纯前端</button>
+          <button id="pl_sync_pull" class="menu_button" type="button">${tLocale('同源拉取', 'Pull Host')}</button>
+          <button id="pl_sync_push" class="menu_button" type="button">${tLocale('同源回灌', 'Push Host')}</button>
+          <button id="pl_host_toggle" class="menu_button" type="button">${tLocale('切换宿主/纯前端', 'Switch Mode')}</button>
         </div>
         <span id="pl_sync_status" class="pl-transport-status" role="status" aria-live="polite"></span>
       </div>
@@ -278,7 +279,7 @@ export function installTransportUi(
       remoteStatus.dataset.status = snap.remote.status;
       remoteStatus.textContent = renderStatus(
         snap.remote.status,
-        `已连接 (${snap.remote.protocol || 'v1'})`,
+        `${tLocale('已连接', 'Connected')} (${snap.remote.protocol || 'v1'})`,
         snap.remote.error,
       );
 
@@ -286,7 +287,7 @@ export function installTransportUi(
       nativeStatus.dataset.status = snap.native.status;
       nativeStatus.textContent = renderStatus(
         snap.native.status,
-        `已连接 (${snap.native.version || 'compatible'})`,
+        `${tLocale('已连接', 'Connected')} (${snap.native.version || 'compatible'})`,
         snap.native.error,
       );
 
@@ -313,7 +314,7 @@ export function installTransportUi(
 
     syncExportBtn.addEventListener('click', () => {
       const api = getHostApi()?.sync;
-      if (!api) return setSyncStatus('同步模块未就绪', 'error');
+      if (!api) return setSyncStatus(tLocale('同步模块未就绪', 'Sync module not ready'), 'error');
       void api.exportSnapshot().then((snap) => {
         const blob = new Blob([JSON.stringify(snap, null, 2)], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
@@ -322,8 +323,8 @@ export function installTransportUi(
         a.download = `pureluker-snapshot-${new Date().toISOString().slice(0, 10)}.json`;
         a.click();
         URL.revokeObjectURL(url);
-        setSyncStatus('已导出本地快照 JSON', 'connected');
-      }).catch((err: unknown) => setSyncStatus(`导出失败: ${err instanceof Error ? err.message : String(err)}`, 'error'));
+        setSyncStatus(tLocale('已导出本地快照 JSON', 'Local snapshot JSON exported'), 'connected');
+      }).catch((err: unknown) => setSyncStatus(`${tLocale('导出失败', 'Export failed')}: ${err instanceof Error ? err.message : String(err)}`, 'error'));
     });
 
     syncImportBtn.addEventListener('click', () => syncImportFile.click());
@@ -333,39 +334,39 @@ export function installTransportUi(
       if (!file || !api) return;
       void file.text()
         .then((raw) => api.importSnapshot(JSON.parse(raw)))
-        .then((res) => setSyncStatus(`已导入 ${res.imported} 条记录，刷新后生效`, 'connected'))
-        .catch((err: unknown) => setSyncStatus(`导入失败: ${err instanceof Error ? err.message : String(err)}`, 'error'))
+        .then((res) => setSyncStatus(tLocale(`已导入 ${res.imported} 条记录，刷新后生效`, `Imported ${res.imported} records; reload to apply`), 'connected'))
+        .catch((err: unknown) => setSyncStatus(`${tLocale('导入失败', 'Import failed')}: ${err instanceof Error ? err.message : String(err)}`, 'error'))
         .finally(() => { syncImportFile.value = ''; });
     });
 
     syncPullBtn.addEventListener('click', () => {
       const api = getHostApi()?.sync;
-      if (!api) return setSyncStatus('同步模块未就绪', 'error');
-      setSyncStatus('正在从同源宿主拉取…');
+      if (!api) return setSyncStatus(tLocale('同步模块未就绪', 'Sync module not ready'), 'error');
+      setSyncStatus(tLocale('正在从同源宿主拉取…', 'Pulling from same-origin host…'));
       void api.pullFromHost()
         .then((res) => {
-          const summary = `设置${res.counts.settings}/角色${res.counts.characters}/世界书${res.counts.worldinfo}/预设${res.counts.presets}`;
+          const summary = tLocale(`设置${res.counts.settings}/角色${res.counts.characters}/世界书${res.counts.worldinfo}/预设${res.counts.presets}`, `settings:${res.counts.settings} chars:${res.counts.characters} wi:${res.counts.worldinfo} presets:${res.counts.presets}`);
           setSyncStatus(
-            res.ok ? `已从 ${res.hostKind} 拉取: ${summary}` : `部分拉取 (${res.hostKind}): ${summary}，错误: ${res.errors.join('; ')}`,
+            res.ok ? `${tLocale('已从', 'Pulled from')} ${res.hostKind}: ${summary}` : `${tLocale('部分拉取', 'Partial pull')} (${res.hostKind}): ${summary} (${res.errors.join('; ')})`,
             res.ok ? 'connected' : 'error',
           );
         })
-        .catch((err: unknown) => setSyncStatus(`同源拉取失败: ${err instanceof Error ? err.message : String(err)}`, 'error'));
+        .catch((err: unknown) => setSyncStatus(`${tLocale('同源拉取失败', 'Host pull failed')}: ${err instanceof Error ? err.message : String(err)}`, 'error'));
     });
 
     syncPushBtn.addEventListener('click', () => {
       const api = getHostApi()?.sync;
-      if (!api) return setSyncStatus('同步模块未就绪', 'error');
-      setSyncStatus('正在回灌至同源宿主…');
+      if (!api) return setSyncStatus(tLocale('同步模块未就绪', 'Sync module not ready'), 'error');
+      setSyncStatus(tLocale('正在回灌至同源宿主…', 'Pushing to same-origin host…'));
       void api.pushToHost()
         .then((res) => {
-          const summary = `设置${res.counts.settings}/角色${res.counts.characters}/世界书${res.counts.worldinfo}/预设${res.counts.presets}`;
+          const summary = tLocale(`设置${res.counts.settings}/角色${res.counts.characters}/世界书${res.counts.worldinfo}/预设${res.counts.presets}`, `settings:${res.counts.settings} chars:${res.counts.characters} wi:${res.counts.worldinfo} presets:${res.counts.presets}`);
           setSyncStatus(
-            res.ok ? `已回灌至 ${res.hostKind}: ${summary}` : `部分回灌 (${res.hostKind}): ${summary}，错误: ${res.errors.join('; ')}`,
+            res.ok ? `${tLocale('已回灌至', 'Pushed to')} ${res.hostKind}: ${summary}` : `${tLocale('部分回灌', 'Partial push')} (${res.hostKind}): ${summary} (${res.errors.join('; ')})`,
             res.ok ? 'connected' : 'error',
           );
         })
-        .catch((err: unknown) => setSyncStatus(`同源回灌失败: ${err instanceof Error ? err.message : String(err)}`, 'error'));
+        .catch((err: unknown) => setSyncStatus(`${tLocale('同源回灌失败', 'Host push failed')}: ${err instanceof Error ? err.message : String(err)}`, 'error'));
     });
 
     hostToggleBtn.addEventListener('click', () => {

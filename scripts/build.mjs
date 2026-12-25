@@ -147,6 +147,7 @@ for (const filePath of walkFiles(distWeb)) {
   if (ext === '.js' || ext === '.mjs') {
     next = next.replace(jsImportRe, `$1${relPrefix}$2`);
     next = next.replace(jsDynamicPathRe, `$1./$2$3`);
+    next = next.replace(/`\/scripts\/extensions\/\$/g, "`${globalThis.__PURELUKER_BASE_PATH__||'/'}scripts/extensions/$");
   } else if (ext === '.css') {
     next = next.replace(cssUrlRe, `$1${relPrefix}$2`);
   } else if (ext === '.html') {
@@ -216,6 +217,26 @@ try {
 
 // 5. Bundle shared TypeScript + Hono + idb shim into a single production IIFE bundle via esbuild
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+
+// Collect built-in extensions (folders with manifest.json under public/scripts/extensions, excluding third-party)
+const builtinExtensions = [];
+const builtinExtDir = path.join(upstreamPublic, 'scripts', 'extensions');
+if (fs.existsSync(builtinExtDir)) {
+  for (const entry of fs.readdirSync(builtinExtDir, { withFileTypes: true })) {
+    if (!entry.isDirectory() || entry.name === 'third-party') continue;
+    const manifestPath = path.join(builtinExtDir, entry.name, 'manifest.json');
+    if (!fs.existsSync(manifestPath)) continue;
+    try {
+      const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+      builtinExtensions.push({ name: entry.name, manifest });
+    } catch {
+      builtinExtensions.push({ name: entry.name, manifest: null });
+    }
+  }
+  builtinExtensions.sort((a, b) => a.name.localeCompare(b.name));
+}
+console.log(`[build:${target.id}] Collected ${builtinExtensions.length} built-in extensions`);
+
 const shimOutPath = path.join(distWeb, SHIM_FILENAME);
 await esbuild.build({
   entryPoints: [path.join(ROOT, 'src', 'shim', 'entry.ts')],
@@ -229,6 +250,7 @@ await esbuild.build({
     __PURELUKER_UPSTREAM_BRAND__: JSON.stringify(UPSTREAM_BRAND),
     __PURELUKER_TARGET_DB_NAME__: JSON.stringify(DB_NAME),
     __PURELUKER_VERSION__: JSON.stringify(pkg.version),
+    __PURELUKER_BUILTIN_EXTENSIONS__: JSON.stringify(builtinExtensions),
   },
   plugins: [
     {

@@ -21,6 +21,9 @@ import {
 declare const __PURELUKER_TARGET_ID__: string | undefined;
 declare const __PURELUKER_TARGET_DB_NAME__: string | undefined;
 declare const __PURELUKER_VERSION__: string | undefined;
+declare const __PURELUKER_BUILTIN_EXTENSIONS__:
+  | Array<{ name: string; manifest: Record<string, unknown> | null }>
+  | undefined;
 
 const g = globalThis as Record<string, unknown>;
 const currentScriptSrc =
@@ -111,6 +114,8 @@ if (HOST_MODE !== 'host') {
     store: syncStore,
     generation: generationClient,
     transportState,
+    builtinExtensions:
+      typeof __PURELUKER_BUILTIN_EXTENSIONS__ !== 'undefined' ? __PURELUKER_BUILTIN_EXTENSIONS__ : [],
     versionInfo: {
       pkgVersion: appVersion,
       agent: `${TARGET_ID === 'sillytavern' ? 'PureTavern' : 'PureLuker'}:${appVersion}:static`,
