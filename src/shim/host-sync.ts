@@ -98,7 +98,7 @@ function makeHeaders(csrfToken: string, bearerToken: string | undefined): Record
 
 /**
  * Thin parasitic sync glue between browser IndexedDB and same-origin Luker / SillyTavern backends.
- * Offline cross-host archive conversion is intentionally delegated to ST-pack-transfer.
+ * Offline cross-host archive conversion is intentionally delegated to external archive tools.
  */
 export function createHostSyncApi(options: HostSyncOptions): HostSyncApi {
   const { store, nativeFetch, targetId, dbName } = options;

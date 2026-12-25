@@ -224,7 +224,7 @@ export async function generateDocsSite() {
         <h1 class="hero-name">PureLuker</h1>
         <p class="hero-tagline">基于 <code>funnycups/Luker</code> 上游前端构建的纯胶水、零后端静态 Web/PWA 与 Tauri 2 轻壳。完全保留 Luker 原生标准接口，不发明私有桥接协议；代码仓不存上游源码、不存 <code>dist/</code>，全部产物由 CI 编译发布。</p>
         <div class="callout">
-          <strong>重要提醒（AIStudioBridge / ASB）</strong>：如需配合 <strong>AIStudioBridge（ASB）</strong> 或其他 Chrome/Edge 扩展使用，<strong>必须通过纯前端 + 真实浏览器运行</strong>（本地静态服 / Docker 静态版 / GitHub Pages / Cloudflare Pages 等）。<strong>桌面版（Tauri / Electron）与 Android APK 的 WebView 无法加载浏览器扩展，ASB 对桌面版和 APK 无效。</strong>
+          <strong>重要提醒（浏览器扩展）</strong>：如需配合 <strong>第三方浏览器扩展</strong> 或其他 Chrome/Edge 扩展使用，<strong>必须通过纯前端 + 真实浏览器运行</strong>（本地静态服 / Docker 静态版 / GitHub Pages / Cloudflare Pages 等）。<strong>桌面版（Tauri / Electron）与 Android APK 的 WebView 无法加载浏览器扩展，ASB 对桌面版和 APK 无效。</strong>
         </div>
         <div class="stats">
           <div class="stat"><div class="num">${manifest.totalRoutes}</div><div class="lbl">上游扫描路由总数</div></div>

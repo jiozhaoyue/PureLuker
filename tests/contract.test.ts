@@ -29,7 +29,6 @@ describe('PureLuker static Web/PWA bundle verification', () => {
     const docsHtml = fs.readFileSync(path.join(webDir, 'docs', 'index.html'), 'utf8');
     expect(docsHtml).toContain('OpenAI');
     expect(docsHtml).toContain('PureLuker');
-    expect(docsHtml).toContain('AIStudioBridge');
 
     for (const rel of [
       'pureluker-shim.js',

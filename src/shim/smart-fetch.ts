@@ -16,7 +16,7 @@ export interface SmartFetchResponse {
   transport: 'tauri' | 'capacitor' | 'harmony' | 'vscode-proxy' | 'extension-bridge' | 'remote-proxy' | 'direct';
 }
 
-interface TavernCorsBridge {
+interface HostBridge {
   version: string;
   transport: string;
   fetch: (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) => Promise<{
@@ -27,9 +27,9 @@ interface TavernCorsBridge {
   }>;
 }
 
-function getGlobalBridge(): TavernCorsBridge | null {
+function getGlobalBridge(): HostBridge | null {
   const g = globalThis as unknown as Record<string, unknown>;
-  const b = (g.__TAVERN_CORS_BRIDGE__ || g.__PURELUKER_CORS_BRIDGE__) as TavernCorsBridge | undefined;
+  const b = g.__HOST_BRIDGE__ as HostBridge | undefined;
   return b && typeof b.fetch === 'function' ? b : null;
 }
 
@@ -169,5 +169,11 @@ export async function smartFetch(url: string, init: SmartFetchInit = {}): Promis
 
 export function installGlobalSmartFetch(): void {
   const g = globalThis as unknown as Record<string, unknown>;
-  g.__PURELUKER_SMART_FETCH__ = smartFetch;
+  if (!g.__HOST_BRIDGE__ || typeof g.__HOST_BRIDGE__ !== 'object') {
+    g.__HOST_BRIDGE__ = { version: 1, transport: 'host-native' };
+  }
+  const hostBridge = g.__HOST_BRIDGE__ as Record<string, unknown>;
+  if (typeof hostBridge.fetch !== 'function') {
+    hostBridge.fetch = smartFetch;
+  }
 }

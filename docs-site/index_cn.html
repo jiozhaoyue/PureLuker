@@ -144,7 +144,7 @@
         <h1 class="hero-name">PureLuker</h1>
         <p class="hero-tagline">基于 <code>funnycups/Luker</code> 上游前端构建的纯胶水、零后端静态 Web/PWA 与 Tauri 2 轻壳。完全保留 Luker 原生标准接口，不发明私有桥接协议；代码仓不存上游源码、不存 <code>dist/</code>，全部产物由 CI 编译发布。</p>
         <div class="callout">
-          <strong>重要提醒（AIStudioBridge / ASB）</strong>：如需配合 <strong>AIStudioBridge（ASB）</strong> 或其他 Chrome/Edge 扩展使用，<strong>必须通过纯前端 + 真实浏览器运行</strong>（本地静态服 / Docker 静态版 / GitHub Pages / Cloudflare Pages 等）。<strong>桌面版（Tauri / Electron）与 Android APK 的 WebView 无法加载浏览器扩展，ASB 对桌面版和 APK 无效。</strong>
+          <strong>重要提醒（浏览器扩展）</strong>：如需配合 <strong>第三方浏览器扩展</strong> 或其他 Chrome/Edge 扩展使用，<strong>必须通过纯前端 + 真实浏览器运行</strong>（本地静态服 / Docker 静态版 / GitHub Pages / Cloudflare Pages 等）。<strong>桌面版（Tauri / Electron）与 Android APK 的 WebView 无法加载浏览器扩展，ASB 对桌面版和 APK 无效。</strong>
         </div>
         <div class="stats">
           <div class="stat"><div class="num">504</div><div class="lbl">上游扫描路由总数</div></div>
@@ -272,7 +272,7 @@ Model   : gemini-2.5-pro / gemini-2.5-flash</pre>
             <td><strong>对话生成与 SSE 流式传输（完整透传标准 OpenAI 参数）</strong><br/><span class="muted">/api/backends/chat-completions/generate, /api/provider-request/send, /api/generation/</span></td>
             <td><span class="badge b-warn">需 API / 代理 / 后端</span></td>
             <td>完全遵循 Luker/ST 原生标准接口，完整透传常用预设参数（温度/top_p/top_k/min_p/惩罚项/stop/seed/tools/response_format/reasoning_effort）。支持直连 CORS API、远程代理（PT/PL v1）或原生 ST/Luker 后端直连。</td>
-            <td>填写任意标准 OpenAI 兼容 URL 与 API Key、连接 PT/PL v1 代理，或直连 ST/Luker 后端。提示：如需配合 AIStudioBridge（ASB）等浏览器扩展使用，必须在纯前端 + 真实浏览器中运行，桌面版与 APK 无效。</td>
+            <td>填写任意标准 OpenAI 兼容 URL 与 API Key、连接 PT/PL v1 代理，或直连 ST/Luker 后端。提示：如需配合浏览器扩展使用，请在纯前端 + 真实浏览器中运行，桌面版与 APK 无效。</td>
           </tr>
 
           <tr>

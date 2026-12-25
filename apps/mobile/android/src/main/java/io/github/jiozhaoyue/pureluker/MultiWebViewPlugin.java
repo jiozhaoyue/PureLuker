@@ -138,7 +138,7 @@ public class MultiWebViewPlugin extends Plugin {
             if (wv == null) { call.reject("WebView not found"); return; }
             String quoted = JSONObject.quote(payload);
             wv.evaluateJavascript(
-                    "window.dispatchEvent(new CustomEvent('pureluker-wv-host-message', { detail: " + quoted + " }));",
+                    "window.dispatchEvent(new CustomEvent('host-webview-message', { detail: " + quoted + " }));",
                     null
             );
             call.resolve();

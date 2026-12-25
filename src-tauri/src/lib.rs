@@ -150,7 +150,7 @@ async fn pureluker_sse_forward(app: AppHandle, req: ThinProxyRequest) -> Result<
 
 /// Generic Multi-WebView primitive: open or reuse secondary WebviewWindow (zero business logic).
 #[tauri::command]
-async fn pureluker_wv_open(
+async fn host_wv_open(
     app: AppHandle,
     state: tauri::State<'_, MultiWvState>,
     req: MultiWvOpenRequest,
@@ -181,7 +181,7 @@ async fn pureluker_wv_open(
         }
 
         let init_bridge = format!(
-            "window.__PURELUKER_WV_CHILD_ID__ = {}; window.__PURELUKER_WV_POST_TO_HOST__ = function(payload) {{ try {{ window.__TAURI__?.core?.invoke('pureluker_wv_emit_host', {{ id: {}, payload: typeof payload === 'string' ? payload : JSON.stringify(payload) }}); }} catch (_) {{}} }};",
+            "window.__HOST_WEBVIEW_ID__ = {}; window.__HOST_WEBVIEW_POST__ = function(payload) {{ try {{ window.__TAURI__?.core?.invoke('host_wv_emit_host', {{ id: {}, payload: typeof payload === 'string' ? payload : JSON.stringify(payload) }}); }} catch (_) {{}} }};",
             serde_json::to_string(&req.id).unwrap_or_else(|_| r#""""#.to_string()),
             serde_json::to_string(&req.id).unwrap_or_else(|_| r#""""#.to_string()),
         );
@@ -222,7 +222,7 @@ async fn pureluker_wv_open(
 }
 
 #[tauri::command]
-async fn pureluker_wv_show(app: AppHandle, id: String) -> Result<(), String> {
+async fn host_wv_show(app: AppHandle, id: String) -> Result<(), String> {
     let label = wv_label(&id)?;
     let win = app.get_webview_window(&label).ok_or_else(|| "webview not found".to_string())?;
     win.show().map_err(|e| e.to_string())?;
@@ -231,14 +231,14 @@ async fn pureluker_wv_show(app: AppHandle, id: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn pureluker_wv_hide(app: AppHandle, id: String) -> Result<(), String> {
+async fn host_wv_hide(app: AppHandle, id: String) -> Result<(), String> {
     let label = wv_label(&id)?;
     let win = app.get_webview_window(&label).ok_or_else(|| "webview not found".to_string())?;
     win.hide().map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-async fn pureluker_wv_close(
+async fn host_wv_close(
     app: AppHandle,
     state: tauri::State<'_, MultiWvState>,
     id: String,
@@ -254,25 +254,25 @@ async fn pureluker_wv_close(
 }
 
 #[tauri::command]
-async fn pureluker_wv_inject_script(app: AppHandle, id: String, code: String) -> Result<(), String> {
+async fn host_wv_inject_script(app: AppHandle, id: String, code: String) -> Result<(), String> {
     let label = wv_label(&id)?;
     let win = app.get_webview_window(&label).ok_or_else(|| "webview not found".to_string())?;
     win.eval(&code).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-async fn pureluker_wv_post_message(app: AppHandle, id: String, payload: String) -> Result<(), String> {
+async fn host_wv_post_message(app: AppHandle, id: String, payload: String) -> Result<(), String> {
     let label = wv_label(&id)?;
     let win = app.get_webview_window(&label).ok_or_else(|| "webview not found".to_string())?;
     let encoded = serde_json::to_string(&payload).map_err(|e| e.to_string())?;
     let script = format!(
-        "window.dispatchEvent(new CustomEvent('pureluker-wv-host-message', {{ detail: {encoded} }}));"
+        "window.dispatchEvent(new CustomEvent('host-webview-message', {{ detail: {encoded} }}));"
     );
     win.eval(&script).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-async fn pureluker_wv_emit_host(app: AppHandle, id: String, payload: String) -> Result<(), String> {
+async fn host_wv_emit_host(app: AppHandle, id: String, payload: String) -> Result<(), String> {
     let _ = wv_label(&id)?;
     app.emit("pureluker://wv-message", MultiWvMessageEvent { id, payload })
         .map_err(|e| e.to_string())
@@ -285,13 +285,13 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             pureluker_http_forward,
             pureluker_sse_forward,
-            pureluker_wv_open,
-            pureluker_wv_show,
-            pureluker_wv_hide,
-            pureluker_wv_close,
-            pureluker_wv_inject_script,
-            pureluker_wv_post_message,
-            pureluker_wv_emit_host
+            host_wv_open,
+            host_wv_show,
+            host_wv_hide,
+            host_wv_close,
+            host_wv_inject_script,
+            host_wv_post_message,
+            host_wv_emit_host
         ])
         .run(tauri::generate_context!())
         .expect("error while running PureLuker");

@@ -96,7 +96,7 @@ export class MultiWebViewBridge {
     try {
       const escaped = JSON.stringify(payload);
       item.controller.runJavaScript(
-        `window.dispatchEvent(new CustomEvent('pureluker-wv-host-message', { detail: ${escaped} }));`,
+        `window.dispatchEvent(new CustomEvent('host-webview-message', { detail: ${escaped} }));`,
       );
     } catch {}
   }
@@ -105,7 +105,7 @@ export class MultiWebViewBridge {
     try {
       const detail = JSON.stringify({ id, payload });
       this.hostController.runJavaScript(
-        `window.dispatchEvent(new CustomEvent('pureluker-wv-message', { detail: ${detail} }));`,
+        `window.dispatchEvent(new CustomEvent('host-webview-child-message', { detail: ${detail} }));`,
       );
     } catch {}
   }

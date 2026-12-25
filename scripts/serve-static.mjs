@@ -64,5 +64,5 @@ const server = http.createServer((req, res) => {
 server.listen(port, host, () => {
   console.log(`PureLuker dev server listening at http://${host}:${port}/`);
   console.log(`Docs available at            http://${host}:${port}/docs/`);
-  console.log('Tip: Open in a real browser if you use browser extensions such as AIStudioBridge (ASB).');
+  console.log('Tip: Open in a real browser if you use browser extensions such as browser extensions.');
 });

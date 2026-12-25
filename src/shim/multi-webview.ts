@@ -1,5 +1,5 @@
 /**
- * Minimal generic Multi-WebView glue (`window.__PURELUKER_WV__`).
+ * Minimal generic Multi-WebView glue (`window.__HOST_BRIDGE__.webview`).
  * Zero business logic; disabled by default (zero idle memory); opt-in via PureLuker settings.
  */
 
@@ -25,7 +25,7 @@ export interface PureLukerMultiWebViewApi {
   onMessage: (id: string, handler: MultiWebViewMessageHandler) => () => void;
 }
 
-export const MULTI_WV_ENABLED_KEY = 'pureluker_multi_wv_enabled_v1';
+export const MULTI_WV_ENABLED_KEY = 'host_multi_wv_enabled_v1';
 const DEFAULT_IDLE_TIMEOUT_MS = 10 * 60 * 1000;
 
 interface NativeMultiWvBackend {
@@ -48,7 +48,7 @@ function detectNativeBackend(): NativeMultiWvBackend | null {
     return {
       kind: 'tauri',
       open: (id, url, opts) =>
-        invoke('pureluker_wv_open', {
+        invoke('host_wv_open', {
           req: {
             id,
             url,
@@ -57,11 +57,11 @@ function detectNativeBackend(): NativeMultiWvBackend | null {
             idle_timeout_ms: opts.idleTimeoutMs,
           },
         }),
-      show: (id) => invoke('pureluker_wv_show', { id }),
-      hide: (id) => invoke('pureluker_wv_hide', { id }),
-      close: (id) => invoke('pureluker_wv_close', { id }),
-      injectScript: (id, code) => invoke('pureluker_wv_inject_script', { id, code }),
-      postMessage: (id, payload) => invoke('pureluker_wv_post_message', { id, payload }),
+      show: (id) => invoke('host_wv_show', { id }),
+      hide: (id) => invoke('host_wv_hide', { id }),
+      close: (id) => invoke('host_wv_close', { id }),
+      injectScript: (id, code) => invoke('host_wv_inject_script', { id, code }),
+      postMessage: (id, payload) => invoke('host_wv_post_message', { id, payload }),
       subscribe: (cb) => {
         let unlisten: (() => void) | null = null;
         if (typeof g.__TAURI__?.event?.listen === 'function') {
@@ -140,11 +140,11 @@ function detectNativeBackend(): NativeMultiWvBackend | null {
           if (detail && typeof detail.id === 'string') cb(detail.id, detail.payload);
         };
         if (typeof globalThis.addEventListener === 'function') {
-          globalThis.addEventListener('pureluker-wv-message', handler);
+          globalThis.addEventListener('host-webview-child-message', handler);
         }
         return () => {
           if (typeof globalThis.removeEventListener === 'function') {
-            globalThis.removeEventListener('pureluker-wv-message', handler);
+            globalThis.removeEventListener('host-webview-child-message', handler);
           }
         };
       },
@@ -306,6 +306,10 @@ export function createMultiWebViewGlue(options?: {
 
 export function installMultiWebViewGlue(): PureLukerMultiWebViewApi {
   const api = createMultiWebViewGlue();
-  (globalThis as any).__PURELUKER_WV__ = api;
+  const g = globalThis as any;
+  if (!g.__HOST_BRIDGE__ || typeof g.__HOST_BRIDGE__ !== "object") {
+    g.__HOST_BRIDGE__ = { version: 1, transport: "host-native" };
+  }
+  g.__HOST_BRIDGE__.webview = api;
   return api;
 }

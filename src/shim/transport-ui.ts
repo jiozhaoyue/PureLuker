@@ -209,7 +209,7 @@ export function installTransportUi(
     const modeSelect = section.querySelector<HTMLSelectElement>('#pl_transport_mode')!;
     const multiWvToggle = section.querySelector<HTMLInputElement>('#pl_multi_wv_toggle');
     if (multiWvToggle) {
-      const wvApi = (globalThis as any).__PURELUKER_WV__;
+      const wvApi = (globalThis as any).__HOST_BRIDGE__?.webview;
       multiWvToggle.checked = Boolean(wvApi?.isEnabled?.());
       multiWvToggle.addEventListener('change', () => {
         void wvApi?.setEnabled?.(multiWvToggle.checked);

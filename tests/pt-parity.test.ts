@@ -209,7 +209,7 @@ describe('PureLuker Host-Native data/default-user/ ZIP & Multi-Profile Parity', 
     let bin = '';
     for (let i = 0; i < zipBytes.length; i++) bin += String.fromCharCode(zipBytes[i]);
     const b64 = btoa(bin);
-    (globalThis as any).__TAVERN_CORS_BRIDGE__ = {
+    (globalThis as any).__HOST_BRIDGE__ = {
       version: '1.0.0',
       transport: 'gm-xmlhttprequest',
       fetch: async () => ({ status: 200, headers: { 'content-type': 'application/zip' }, bodyBase64: b64 }),
@@ -229,7 +229,7 @@ describe('PureLuker Host-Native data/default-user/ ZIP & Multi-Profile Parity', 
       expect(imp.transport).toBe('extension-bridge');
       expect((await dstStore.get<{ theme: string }>('kv', 'settings'))?.theme).toBe('LANTheme');
     } finally {
-      delete (globalThis as any).__TAVERN_CORS_BRIDGE__;
+      delete (globalThis as any).__HOST_BRIDGE__;
     }
   });
 });

@@ -256,8 +256,8 @@ jobs:
           NOTES=$(cat <<EOF
           ## PureLuker ${TAG}
 
-          > **重要提醒（AIStudioBridge / ASB）**
-          > 如需配合 **AIStudioBridge（ASB）** 或其他 Chrome/Edge 扩展使用，**必须通过纯前端 + 真实浏览器运行**（本地静态服 / Docker 静态版 / GitHub Pages / Cloudflare Pages）。
+          > **重要提醒（浏览器扩展）**
+          > 如需配合 **第三方浏览器扩展** 或其他 Chrome/Edge 扩展使用，**必须通过纯前端 + 真实浏览器运行**（本地静态服 / Docker 静态版 / GitHub Pages / Cloudflare Pages）。
           > **桌面版（Tauri）与 Android APK 的 WebView 无法加载浏览器扩展，ASB 对桌面版和 APK 无效。**
 
           ### 发布产物

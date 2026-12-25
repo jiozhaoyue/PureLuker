@@ -1857,7 +1857,7 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
   });
 
 
-  // Luker native LAN Migration (never 501; usable directly by Luker UI & ST-pack-transfer)
+  // Native LAN Migration (never 501; standard API contract)
   app.post('/api/users/lan-migration/address', (c) => {
     const origin = typeof location !== 'undefined' ? location.origin : 'http://127.0.0.1';
     return c.json({

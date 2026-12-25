@@ -38,7 +38,7 @@ public class MultiWebViewPlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMessageHan
                 let config = WKWebViewConfiguration()
                 config.userContentController.add(self, name: "PureLukerWvHost")
                 let bridgeScript = WKUserScript(
-                    source: "window.__PURELUKER_WV_CHILD_ID__ = \(self.jsQuote(id)); window.__PURELUKER_WV_POST_TO_HOST__ = function(p){ window.webkit?.messageHandlers?.PureLukerWvHost?.postMessage({ id: \(self.jsQuote(id)), payload: typeof p === 'string' ? p : JSON.stringify(p) }); };",
+                    source: "window.__HOST_WEBVIEW_ID__ = \(self.jsQuote(id)); window.__HOST_WEBVIEW_POST__ = function(p){ window.webkit?.messageHandlers?.PureLukerWvHost?.postMessage({ id: \(self.jsQuote(id)), payload: typeof p === 'string' ? p : JSON.stringify(p) }); };",
                     injectionTime: .atDocumentStart,
                     forMainFrameOnly: false
                 )
@@ -101,7 +101,7 @@ public class MultiWebViewPlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMessageHan
         let payload = call.getString("payload") ?? ""
         DispatchQueue.main.async {
             guard let wv = self.webViews[id] else { call.reject("WebView not found"); return }
-            let js = "window.dispatchEvent(new CustomEvent('pureluker-wv-host-message', { detail: \(self.jsQuote(payload)) }));"
+            let js = "window.dispatchEvent(new CustomEvent('host-webview-message', { detail: \(self.jsQuote(payload)) }));"
             wv.evaluateJavaScript(js, completionHandler: nil)
             call.resolve()
         }

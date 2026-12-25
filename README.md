@@ -6,8 +6,8 @@
 >
 > **纯前端、免后端**的 [`funnycups/Luker`](https://github.com/funnycups/Luker) 静态 Web/PWA、全量单体 HTML 与全平台薄壳（桌面 Tauri / VS Code / Android / iOS / 鸿蒙 HarmonyOS NEXT）。仓库零上游源码、零 `dist/` 产物，AGPL-3.0-only。
 
-> **Important (AIStudioBridge / ASB Users)**
-> To use **[AIStudioBridge (ASB)](https://github.com/jiozhaoyue/AIStudioBridge)** or other Chrome/Edge extensions, you **must run PureLuker in a real browser** (local static server, Docker static edition, Single-File HTML over HTTP, GitHub Pages, or Cloudflare Pages). Desktop/mobile WebViews cannot load browser extensions.
+> **Important (浏览器扩展 Users)**
+> To use **[browser extensions](https://github.com/jiozhaoyue/browser extensions)** or other Chrome/Edge extensions, you **must run PureLuker in a real browser** (local static server, Docker static edition, Single-File HTML over HTTP, GitHub Pages, or Cloudflare Pages). Desktop/mobile WebViews cannot load browser extensions.
 
 - **Web App (PureLuker)**: https://jiozhaoyue.github.io/PureLuker/
 - **Docs Site**: https://jiozhaoyue.github.io/PureLuker/docs/ ([中文文档站](https://jiozhaoyue.github.io/PureLuker/docs/index_cn.html))

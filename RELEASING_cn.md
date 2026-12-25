@@ -49,8 +49,8 @@ git push origin v0.1.0
 - **Android APK（Tauri 2 纯静态薄壳，无内置 Node）**：`PureLuker-<ver>-android-arm64.apk`
 - **完整性校验与构建溯源**：`SHA256SUMS.txt` + GitHub Artifact Attestations（`gh attestation verify <file> --repo jiozhaoyue/PureLuker`）
 
-> **重要提醒（AIStudioBridge / ASB）**
-> 想要配合 **AIStudioBridge（ASB）** 使用时，**必须运行在纯前端 + 真实浏览器中**（本地静态服 / Docker 静态版 / GitHub Pages / Cloudflare Pages）。桌面版（Tauri）与 Android APK 的 WebView 无法加载浏览器扩展，ASB 对桌面版和 APK 无效。
+> **重要提醒（浏览器扩展）**
+> 想要配合 **第三方浏览器扩展** 使用时，**必须运行在纯前端 + 真实浏览器中**（本地静态服 / Docker 静态版 / GitHub Pages / Cloudflare Pages）。桌面版（Tauri）与 Android APK 的 WebView 无法加载浏览器扩展，ASB 对桌面版和 APK 无效。
 
 ## 五、回滚策略
 

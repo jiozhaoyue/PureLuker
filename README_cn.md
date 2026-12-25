@@ -6,8 +6,8 @@
 >
 > Pure frontend, backend-free static **Web/PWA, Full Single-File HTML, and thin multi-platform shell** for [`funnycups/Luker`](https://github.com/funnycups/Luker).
 
-> **重要提醒（AIStudioBridge / ASB 必读）**
-> 如需配合 **[AIStudioBridge（ASB）](https://github.com/jiozhaoyue/AIStudioBridge)** 或其他 Chrome/Edge 扩展使用，**必须通过真实浏览器运行纯前端版**（本地静态服 / Docker 静态版 / HTTP 单体 HTML / GitHub Pages / Cloudflare Pages）。桌面版与移动端 WebView 无法安装浏览器扩展。
+> **重要提醒（浏览器扩展 必读）**
+> 如需配合 **[第三方浏览器扩展](https://github.com/jiozhaoyue/browser extensions)** 或其他 Chrome/Edge 扩展使用，**必须通过真实浏览器运行纯前端版**（本地静态服 / Docker 静态版 / HTTP 单体 HTML / GitHub Pages / Cloudflare Pages）。桌面版与移动端 WebView 无法安装浏览器扩展。
 
 - **在线 Web 版**: https://jiozhaoyue.github.io/PureLuker/
 - **文档站**: https://jiozhaoyue.github.io/PureLuker/docs/index_cn.html ([English Docs](https://jiozhaoyue.github.io/PureLuker/docs/))

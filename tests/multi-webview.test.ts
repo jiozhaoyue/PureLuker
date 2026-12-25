@@ -62,7 +62,7 @@ describe('PureLuker generic Multi-WebView glue', () => {
     const received: unknown[] = [];
     const off = wv.onMessage('worker1', (p) => received.push(p));
 
-    await wv.open('worker1', 'https://aistudio.google.com', { visible: false, userAgentMode: 'chrome', idleTimeoutMs: 5000 });
+    await wv.open('worker1', 'https://example.com', { visible: false, userAgentMode: 'chrome', idleTimeoutMs: 5000 });
     await wv.show('worker1');
     await wv.hide('worker1');
     await wv.injectScript('worker1', 'console.log(1)');
