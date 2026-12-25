@@ -90,7 +90,7 @@ export class PureLukerVfs {
   private metas = new Map<string, VfsMeta>();
   private dirtyPaths = new Set<string>();
   private db: IDBPDatabase | null = null;
-  private dbName = 'pureluker_vfs_v2';
+  private dbName = 'pureluker';
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
   private flushPromise: Promise<void> | null = null;
   private fds = new Map<number, { path: string; pos: number; flags: string }>();
@@ -125,7 +125,7 @@ export class PureLukerVfs {
     }
   }
 
-  async hydrate(dbName = 'pureluker_vfs_v2'): Promise<void> {
+  async hydrate(dbName = 'pureluker'): Promise<void> {
     this.dbName = dbName;
     if (typeof indexedDB === 'undefined') return;
     try {

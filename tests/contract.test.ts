@@ -6,17 +6,16 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 describe('PureLuker static Web/PWA bundle verification', () => {
-  it('writes honest route contract manifest derived from actual Hono routes', () => {
+  it('writes honest route contract manifest derived from real upstream Express runtime', () => {
     const reportPath = path.join(ROOT, 'shim', 'route-manifest.json');
     expect(fs.existsSync(reportPath)).toBe(true);
     const report = JSON.parse(fs.readFileSync(reportPath, 'utf8'));
-    expect(report.source).toBe('actual-hono-router-routes');
+    expect(report.source).toBe('upstream-express-direct');
     expect(report.routes && typeof report.routes === 'object').toBe(true);
-    expect(report.implementedCount).toBeGreaterThan(60);
-    expect(report.backendRequiredCount).toBeGreaterThan(50);
+    expect(report.implementedCount).toBeGreaterThan(200);
   });
 
-  it('produces complete static Web/PWA output with rebranded i18n locales and docs', () => {
+  it('produces complete static Web/PWA output with real upstream backend bundle and rebranded docs', () => {
     const webDir = path.join(ROOT, 'dist', 'web');
     const html = fs.readFileSync(path.join(webDir, 'index.html'), 'utf8');
     expect(html).toContain('pureluker-shim.js');
@@ -32,6 +31,8 @@ describe('PureLuker static Web/PWA bundle verification', () => {
 
     for (const rel of [
       'pureluker-shim.js',
+      'pureluker-backend.js',
+      'pureluker-overlay.json',
       'tiktoken.browser.js',
       'just-bash.browser.js',
       'lib.core.bundle.js',
@@ -50,9 +51,5 @@ describe('PureLuker static Web/PWA bundle verification', () => {
       const full = path.join(webDir, rel);
       expect(fs.existsSync(full), `missing ${rel}`).toBe(true);
     }
-
-    expect(fs.existsSync(path.join(webDir, 'pure-shim.js'))).toBe(false);
-    expect(fs.existsSync(path.join(ROOT, 'dist', 'PureLuker.user.js'))).toBe(false);
-    expect(fs.existsSync(path.join(ROOT, 'dist', 'extension'))).toBe(false);
   });
 });

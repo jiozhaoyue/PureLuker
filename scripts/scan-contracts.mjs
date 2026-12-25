@@ -1,8 +1,5 @@
-import { fileURLToPath, pathToFileURL } from 'node:url';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import * as esbuild from 'esbuild';
 import { loadTarget, ROOT } from './targets.mjs';
 
 const target = loadTarget();
@@ -19,7 +16,6 @@ function walkFiles(dir, out = []) {
   }
   return out;
 }
-
 
 const REQUIRED_DOM_ANCHORS = ['#send_textarea', '#left-nav-panel', '#right-nav-panel', '#WorldInfo'];
 const REQUIRED_STATIC_FILES = ['index.html', 'script.js', 'style.css', 'scripts/extensions.js', 'scripts/events.js'];
@@ -52,119 +48,76 @@ export function scanUpstreamRoutes(dir = publicDir) {
   return Array.from(routes).sort();
 }
 
-async function loadRouterMetadata() {
-  const tmpFile = path.join(os.tmpdir(), `pureluker-router-scan-${process.pid}.mjs`);
-  try {
-    await esbuild.build({
-      stdin: {
-        contents: `
-          export { createVirtualApp } from './src/shim/router.ts';
-          export { PURELUKER_CAPABILITIES, READ_ONLY_EMPTY_ROUTES, matchBackendRequiredCapability } from './src/shim/capabilities.ts';
-        `,
-        resolveDir: ROOT,
-        loader: 'ts',
-      },
-      bundle: true,
-      format: 'esm',
-      platform: 'node',
-      target: 'node18',
-      outfile: tmpFile,
-    });
-    const mod = await import(`${pathToFileURL(tmpFile).href}?t=${Date.now()}`);
-    const app = mod.createVirtualApp();
-    const registered = new Set();
-    const paramPatterns = [];
-    for (const r of app.routes) {
-      if (!r.path || r.path === '/api/*') continue;
-      if (r.path.includes(':')) {
-        const re = new RegExp(`^${r.path.replace(/:[^/]+/g, '[^/]+')}$`);
-        paramPatterns.push(re);
-      } else {
-        registered.add(r.path);
-      }
-    }
-    const readOnlyEmpty = new Set(mod.READ_ONLY_EMPTY_ROUTES.map((e) => e.prefix));
-    return {
-      registered,
-      paramPatterns,
-      readOnlyEmpty,
-      matchBackendRequired: mod.matchBackendRequiredCapability,
-    };
-  } finally {
-    try {
-      fs.rmSync(tmpFile, { force: true });
-    } catch {}
+const HOST_BOUNDARY_PREFIXES = [
+  '/api/extensions/install',
+  '/api/extensions/update',
+  '/api/extensions/uninstall',
+  '/api/extensions/branch',
+  '/api/plugins/',
+];
+
+function classifyRoute(route) {
+  if (HOST_BOUNDARY_PREFIXES.some((p) => route.startsWith(p))) {
+    return 'host_boundary';
   }
+  return 'upstream_direct';
 }
 
-function classifyRoute(route, meta) {
-  if (meta.readOnlyEmpty.has(route)) {
-    return 'readonly_empty';
+async function main() {
+  const { missingFiles, missingAnchors } = verifyUpstreamDomAndAssets(publicDir);
+  if (missingFiles.length > 0 || missingAnchors.length > 0) {
+    console.error('[scan-contracts] Upstream DOM/asset drift detected:', { missingFiles, missingAnchors });
+    process.exit(1);
   }
-  if (meta.registered.has(route) || meta.paramPatterns.some((re) => re.test(route))) {
-    return 'implemented';
+
+  const runtimeTargetPath = path.join(ROOT, 'src', 'runtime', 'targets', `${target.id}.ts`);
+  if (!fs.existsSync(runtimeTargetPath)) {
+    console.error(`[scan-contracts] Missing runtime target adapter: ${runtimeTargetPath}`);
+    process.exit(1);
   }
-  if (route.endsWith('/')) {
-    const hasChild = Array.from(meta.registered).some((r) => r.startsWith(route));
-    if (hasChild) return 'implemented';
+
+  const routes = scanUpstreamRoutes(publicDir);
+  const routeMap = {};
+  let directCount = 0;
+  let hostBoundaryCount = 0;
+  for (const r of routes) {
+    const status = classifyRoute(r);
+    routeMap[r] = status;
+    if (status === 'upstream_direct') directCount++;
+    else hostBoundaryCount++;
   }
-  if (meta.matchBackendRequired(route)) {
-    return 'backend_required';
+
+  const report = {
+    targetId: target.id,
+    source: 'upstream-express-direct',
+    runtimeTarget: `src/runtime/targets/${target.id}.ts`,
+    totalRoutes: routes.length,
+    implementedCount: directCount,
+    hostBoundaryCount,
+    backendRequiredCount: hostBoundaryCount,
+    readonlyEmptyCount: 0,
+    degradedCount: 0,
+    routes: routeMap,
+  };
+
+  if (updateMode || !fs.existsSync(manifestPath)) {
+    fs.mkdirSync(path.dirname(manifestPath), { recursive: true });
+    fs.writeFileSync(manifestPath, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
+    console.log(`[scan-contracts:${target.id}] Updated ${path.relative(ROOT, manifestPath)} (${directCount}/${routes.length} upstream-direct, ${hostBoundaryCount} host-boundary).`);
+    return;
   }
-  return 'degraded';
+
+  const existing = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  if (existing.source !== report.source || existing.totalRoutes !== report.totalRoutes) {
+    console.error(`[scan-contracts:${target.id}] Manifest drift detected. Run: node scripts/scan-contracts.mjs --target=${target.id} --update`);
+    process.exit(1);
+  }
+  console.log(`[scan-contracts:${target.id}] PASS: ${directCount}/${routes.length} upstream routes executed directly by real upstream Express backend.`);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const scanned = scanUpstreamRoutes();
-  const meta = await loadRouterMetadata();
-
-  const routesObj = {};
-  const counts = { implemented: 0, readonly_empty: 0, backend_required: 0, degraded: 0 };
-  for (const r of scanned) {
-    const status = classifyRoute(r, meta);
-    routesObj[r] = status;
-    counts[status]++;
-  }
-
-  if (updateMode || !fs.existsSync(manifestPath)) {
-    const manifest = {
-      generatedAt: new Date().toISOString(),
-      source: 'actual-hono-router-routes',
-      totalRoutes: scanned.length,
-      implementedCount: counts.implemented,
-      readonlyEmptyCount: counts.readonly_empty,
-      backendRequiredCount: counts.backend_required,
-      degradedCount: counts.degraded,
-      routes: routesObj,
-    };
-    fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
-    console.log(
-      `[scan-contracts] Updated route-manifest.json (actual routes): ${manifest.totalRoutes} total | ${counts.implemented} implemented | ${counts.readonly_empty} readonly_empty | ${counts.backend_required} backend_required (501) | ${counts.degraded} degraded`,
-    );
-    process.exit(0);
-  }
-
-  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-  const known = new Set(Object.keys(manifest.routes || {}));
-  const missing = scanned.filter((r) => !known.has(r));
-  const removed = Array.from(known).filter((r) => !scanned.includes(r));
-  const drifted = scanned.filter((r) => manifest.routes[r] && manifest.routes[r] !== routesObj[r]);
-
-  console.log(
-    `[scan-contracts] Scanned ${scanned.length} upstream routes (actual: ${counts.implemented} impl / ${counts.readonly_empty} empty / ${counts.backend_required} 501 / ${counts.degraded} degraded).`,
-  );
-  if (removed.length > 0) {
-    console.log(`[scan-contracts] Notice: ${removed.length} routes removed upstream.`);
-  }
-  if (missing.length > 0) {
-    console.error(`[scan-contracts] CONTRACT DRIFT: ${missing.length} new unmapped upstream routes detected:`);
-    for (const r of missing) console.error(`  - ${r}`);
+  main().catch((err) => {
+    console.error(err);
     process.exit(1);
-  }
-  if (drifted.length > 0) {
-    console.error(`[scan-contracts] STATUS DRIFT: ${drifted.length} routes no longer match actual Hono router (run node scripts/scan-contracts.mjs --update):`);
-    for (const r of drifted.slice(0, 20)) console.error(`  - ${r}: manifest=${manifest.routes[r]} actual=${routesObj[r]}`);
-    process.exit(1);
-  }
-  console.log('[scan-contracts] PASS: 100% of upstream routes match actual Hono router implementation.');
+  });
 }

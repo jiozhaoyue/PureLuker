@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createHostSyncApi, SNAPSHOT_SCHEMA, SNAPSHOT_VERSION } from '../src/shim/host-sync.js';
+import { createHostSyncApi, SNAPSHOT_SCHEMA } from '../src/shim/host-sync.js';
 
 function createMemVfsHandle(initial: Record<string, string> = {}) {
   const map = new Map<string, Uint8Array>();
@@ -20,7 +20,7 @@ function createMemVfsHandle(initial: Record<string, string> = {}) {
 }
 
 describe('VFS host-sync snapshot & remote sync', () => {
-  it('exports and imports VFS v2 snapshots losslessly', async () => {
+  it('exports and imports VFS snapshots losslessly', async () => {
     const srcVfs = createMemVfsHandle({
       '/app/data/default-user/settings.json': '{"theme":"Dark"}',
     });
@@ -32,19 +32,18 @@ describe('VFS host-sync snapshot & remote sync', () => {
       localFetch: dummyFetch,
       nativeFetch: dummyFetch,
       targetId: 'luker',
-      dbName: 'pureluker_vfs_v2',
+      dbName: 'pureluker',
     });
     const dstSync = createHostSyncApi({
       getVfs: async () => dstVfs,
       localFetch: dummyFetch,
       nativeFetch: dummyFetch,
       targetId: 'luker',
-      dbName: 'pureluker_vfs_v2',
+      dbName: 'pureluker',
     });
 
     const snap = await srcSync.exportSnapshot();
     expect(snap.schema).toBe(SNAPSHOT_SCHEMA);
-    expect(snap.version).toBe(SNAPSHOT_VERSION);
     expect(Object.keys(snap.files)).toContain('/app/data/default-user/settings.json');
 
     const res = await dstSync.importSnapshot(snap);

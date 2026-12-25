@@ -1,9 +1,6 @@
-export const SNAPSHOT_SCHEMA = 'pureluker-vfs-snapshot';
-export const SNAPSHOT_VERSION = 2;
-
+export const SNAPSHOT_SCHEMA = 'pureluker-snapshot';
 export interface PureSnapshot {
   schema: typeof SNAPSHOT_SCHEMA;
-  version: typeof SNAPSHOT_VERSION;
   targetId: string;
   dbName: string;
   exportedAt: string;
@@ -127,7 +124,6 @@ export function createHostSyncApi(options: HostSyncOptions): HostSyncApi {
     }
     return {
       schema: SNAPSHOT_SCHEMA,
-      version: SNAPSHOT_VERSION,
       targetId,
       dbName,
       exportedAt: new Date().toISOString(),

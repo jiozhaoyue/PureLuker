@@ -25,7 +25,7 @@ export interface PureLukerMultiWebViewApi {
   onMessage: (id: string, handler: MultiWebViewMessageHandler) => () => void;
 }
 
-export const MULTI_WV_ENABLED_KEY = 'host_multi_wv_enabled_v1';
+export const MULTI_WV_ENABLED_KEY = 'host_multi_wv_enabled';
 const DEFAULT_IDLE_TIMEOUT_MS = 10 * 60 * 1000;
 
 interface NativeMultiWvBackend {

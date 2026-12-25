@@ -264,7 +264,7 @@ Model   : gemini-2.5-pro / gemini-2.5-flash</pre>
         </ol>
         <pre>Luker 原生 UI
   └─ POST /api/backends/chat-completions/generate
-       └─ PureLuker generation-client.ts
+       └─ PureLuker node-fetch / smartFetch
             └─ nativeFetch("https://example-bridge.invalid/v1/chat/completions", ...)
                  └─ 外部脚本 document_start 拦截并返回标准 Response / SSE</pre>
         <div class="callout">

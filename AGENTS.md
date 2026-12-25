@@ -29,7 +29,7 @@ Managed by mini-trellis. Edits outside this block are preserved.
 ## PureLuker 硬约束（胶水边界与门禁）
 
 - **职责边界**：PureLuker 只做三件事——① 拉取上游 + 动态品牌替换 + 静态部署；② 最小 `fetch`/`XHR`/`WebSocket` 传输拦截与宿主切换；③ 调成熟开源库与既有仓（如 `ST-pack-transfer`）的薄胶水。
-- **禁手写通用轮子**：PNG chunk 编解码（用 `png-chunks-extract` / `png-chunks-encode` / `png-chunk-text`）、RFC 6902 JSON Patch（用 `fast-json-patch`）、ZIP/压缩（用 `fflate`）、分词器（用按需懒加载 `js-tiktoken`）、虚拟 Shell（用懒加载 `just-bash/browser`）一律禁手搓。
+- **零手写后端业务**：禁止在 `src/shim/` 重复编写上游业务路由；全部业务由 `src/runtime/` 适配层直接执行原版 Luker / SillyTavern Node.js Express 后端源码，ZIP/压缩用 `fflate`，加密哈希用 `@noble/hashes`。
 - **半成品禁提交**：新增的写入/注册/存储函数必须在同一提交内具备真实的读取、消费与验收闭环，严禁留零调用死代码。
 - **体积硬上限（由 `scripts/check-glue-budget.mjs` 强制拦截）**：
   - `dist/web/pureluker-shim.js` ≤ 250 KB

@@ -19,7 +19,7 @@ const iconsDir = path.join(ROOT, 'assets', 'icons');
 const docsSiteDir = path.join(ROOT, 'docs-site');
 const BRAND_NAME = target.brandName || 'PureLuker';
 const UPSTREAM_BRAND = target.upstreamBrand || 'Luker';
-const DB_NAME = target.dbName || 'pureluker_v1';
+const DB_NAME = target.dbName || 'pureluker';
 const SHIM_FILENAME = target.shimFilename || 'pureluker-shim.js';
 
 if (!fs.existsSync(path.join(upstreamPublic, 'index.html'))) {

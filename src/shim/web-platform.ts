@@ -22,7 +22,7 @@ export interface WebPlatformApi {
   isWakeLockActive(): boolean;
 }
 
-const CHANNEL_NAME = 'pureluker_tabs_v1';
+const CHANNEL_NAME = 'pureluker_tabs';
 
 export function createWebPlatformApi(): WebPlatformApi {
   let channel: BroadcastChannel | null = null;

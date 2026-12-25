@@ -43,7 +43,7 @@ const TARGET_ID = (typeof __PURELUKER_TARGET_ID__ !== 'undefined' && __PURELUKER
 const TARGET_DB_NAME =
   (typeof g.__PURELUKER_DB_NAME__ === 'string' && g.__PURELUKER_DB_NAME__) ||
   (typeof __PURELUKER_TARGET_DB_NAME__ !== 'undefined' && __PURELUKER_TARGET_DB_NAME__) ||
-  'pureluker_vfs_v2';
+  'pureluker';
 
 g.__PURELUKER_TARGET_ID__ = TARGET_ID;
 g.__PURELUKER_DB_NAME__ = TARGET_DB_NAME;

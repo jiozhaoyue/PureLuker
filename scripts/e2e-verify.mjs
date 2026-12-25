@@ -417,7 +417,7 @@ async function runMode(chromeBin, mode) {
                 // Also mutate Luker's live extensionSettings & flush via saveSettingsDebounced so beforeunload does not overwrite with stale in-memory state
                 const stCtx = window.SillyTavern?.getContext?.();
                 if (stCtx?.extensionSettings) {
-                    stCtx.extensionSettings.__pl_e2e_persist = 'persisted_v1';
+                    stCtx.extensionSettings.__pl_e2e_persist = 'persisted_ok';
                     await stCtx.saveSettingsDebounced?.();
                     await new Promise((r) => setTimeout(r, 1200));
                 }
@@ -491,7 +491,7 @@ async function runMode(chromeBin, mode) {
                 const parsedSettings = typeof sRes.settings === 'string' ? JSON.parse(sRes.settings) : sRes.settings;
                 const me = await (await fetch('/api/users/me')).json();
                 return {
-                    settingsPersisted: parsedSettings?.extension_settings?.__pl_e2e_persist === 'persisted_v1' || parsedSettings?.onboarding_completed === true,
+                    settingsPersisted: parsedSettings?.extension_settings?.__pl_e2e_persist === 'persisted_ok' || parsedSettings?.onboarding_completed === true,
                     avatarPersisted: typeof me?.avatar === 'string' && me.avatar.startsWith('data:image/png;base64,'),
                     namePersisted: me?.handle === 'default-user',
                 };
