@@ -125,6 +125,14 @@ function rewriteJsImports(relPath, code) {
     if (!resolved) return full;
     return `${pre}${quote}pl-vfs/${resolved}${quote}${post}`;
   });
+  // Rewrite runtime dynamic import(expr) so blob: modules can dynamically import VFS paths (e.g. built-in extensions)
+  out = out.replace(
+    /(?<![.\w$])\bimport\s*\((?!\s*['"]pl-vfs\/)((?:[^()\n;{}]|\([^()\n;{}]*\))+)\)(?!\s*\{)/g,
+    (full, expr) => {
+      if (expr.includes('__PL_RESOLVE_IMPORT__')) return full;
+      return `import((globalThis.__PL_RESOLVE_IMPORT__||((x)=>x))(${expr}))`;
+    },
+  );
   return out;
 }
 
@@ -162,6 +170,7 @@ const singleHtml = `<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, viewport-fit=cover, initial-scale=1">
 <meta name="darkreader-lock">
+<link rel="icon" href="data:,">
 <title>${brandName} (Single-File ${FLAVOR === 'full' ? 'Full Offline' : 'Lite'} Edition)</title>
 <style id="__pl_sf_splash_style">
 html,body{margin:0;padding:0;background:#1a1a1e;color:#e4e4e7;font-family:system-ui,-apple-system,sans-serif;}
@@ -213,10 +222,10 @@ html,body{margin:0;padding:0;background:#1a1a1e;color:#e4e4e7;font-family:system
       if (!rawUrl || typeof rawUrl !== 'string') return null;
       if (/^(?:data:|blob:|mailto:|javascript:|#)/i.test(rawUrl)) return null;
       let pathname = rawUrl;
-      if (/^https?:/i.test(rawUrl)) {
+      if (/^(?:https?|file):/i.test(rawUrl)) {
         try {
           const u = new URL(rawUrl);
-          if (u.origin !== location.origin) return null;
+          if (u.protocol !== 'file:' && u.origin !== location.origin) return null;
           pathname = u.pathname;
         } catch { return null; }
       }
@@ -246,6 +255,12 @@ html,body{margin:0;padding:0;background:#1a1a1e;color:#e4e4e7;font-family:system
       if (rec.mime.startsWith('text/css')) {
         const cssDir = relPath.includes('/') ? relPath.slice(0, relPath.lastIndexOf('/')) : '';
         let css = new TextDecoder().decode(rec.bytes);
+        css = css.replace(/@import\\s+(['"])([^'"]+)\\1/g, (m, q, ref) => {
+          const resolved = normPath(ref, cssDir);
+          if (!resolved) return m;
+          const u = getBlobUrl(resolved);
+          return u ? '@import "' + u + '"' : m;
+        });
         css = css.replace(/url\\(\\s*(['"]?)([^'"\\)\\s]+)\\1\\s*\\)/g, (m, q, ref) => {
           const resolved = normPath(ref, cssDir);
           if (!resolved) return m;
@@ -259,6 +274,15 @@ html,body{margin:0;padding:0;background:#1a1a1e;color:#e4e4e7;font-family:system
       return rec.blobUrl;
     }
 
+    window.__PL_RESOLVE_IMPORT__ = (spec) => {
+      try {
+        const s = typeof spec === 'string' ? spec : String(spec);
+        const hit = normPath(s);
+        if (hit) return getBlobUrl(hit);
+      } catch {}
+      return spec;
+    };
+
     setProgress(70, 'Building dynamic ESM import map & VFS interceptors...');
     const importMap = { imports: {} };
     for (const [relPath, rec] of vfs.entries()) {
@@ -268,6 +292,22 @@ html,body{margin:0;padding:0;background:#1a1a1e;color:#e4e4e7;font-family:system
         importMap.imports['./' + relPath] = u;
         importMap.imports['/' + relPath] = u;
       }
+    }
+
+    // Intercept Worker(scriptURL) so web workers (e.g. object-patch-worker.js) resolve from VFS
+    if (typeof window.Worker === 'function') {
+      const OrigWorker = window.Worker;
+      window.Worker = function(scriptURL, opts) {
+        if (location.protocol === 'file:') {
+          throw new DOMException('Workers are unavailable under file:// origin', 'SecurityError');
+        }
+        try {
+          const hit = normPath(typeof scriptURL === 'string' ? scriptURL : String(scriptURL));
+          if (hit) return new OrigWorker(getBlobUrl(hit), opts);
+        } catch {}
+        return new OrigWorker(scriptURL, opts);
+      };
+      window.Worker.prototype = OrigWorker.prototype;
     }
 
     // Intercept fetch & XHR for all VFS static assets (API routes fall through to pureluker-shim.js)
@@ -301,6 +341,129 @@ html,body{margin:0;padding:0;background:#1a1a1e;color:#e4e4e7;font-family:system
       } catch {}
       return origXhrOpen.call(this, method, url, ...rest);
     };
+
+    // Synchronously intercept DOM src/href assignments & setAttribute BEFORE the browser starts a network/file fetch
+    function patchAttrProp(Ctor, prop) {
+      const desc = Ctor && Ctor.prototype && Object.getOwnPropertyDescriptor(Ctor.prototype, prop);
+      if (!desc || !desc.set || !desc.get) return;
+      Object.defineProperty(Ctor.prototype, prop, {
+        configurable: true,
+        enumerable: desc.enumerable,
+        get() { return desc.get.call(this); },
+        set(val) {
+          try {
+            const hit = normPath(String(val));
+            if (hit) {
+              desc.set.call(this, getBlobUrl(hit));
+              return;
+            }
+          } catch {}
+          desc.set.call(this, val);
+        },
+      });
+    }
+    patchAttrProp(HTMLLinkElement, 'href');
+    patchAttrProp(HTMLScriptElement, 'src');
+    patchAttrProp(HTMLImageElement, 'src');
+    patchAttrProp(HTMLMediaElement, 'src');
+    patchAttrProp(HTMLSourceElement, 'src');
+    const origSetAttr = Element.prototype.setAttribute;
+    Element.prototype.setAttribute = function(name, value) {
+      const lower = String(name).toLowerCase();
+      if (
+        (lower === 'href' && this.tagName === 'LINK') ||
+        (lower === 'src' && (this.tagName === 'IMG' || this.tagName === 'SCRIPT' || this.tagName === 'AUDIO' || this.tagName === 'VIDEO' || this.tagName === 'SOURCE'))
+      ) {
+        try {
+          const hit = normPath(String(value));
+          if (hit) return origSetAttr.call(this, name, getBlobUrl(hit));
+        } catch {}
+      }
+      if (lower === 'style' && typeof value === 'string' && value.includes('url(')) {
+        return origSetAttr.call(this, name, rewriteCssUrls(value));
+      }
+      return origSetAttr.call(this, name, value);
+    };
+
+    // Rewrite CSS url(...) references in inline styles (e.g. backgrounds/__transparent.png)
+    function rewriteCssUrls(val) {
+      if (typeof val !== 'string' || !val.includes('url(')) return val;
+      return val.replace(/url\\(\\s*(['"]?)([^'"\\)\\s]+)\\1\\s*\\)/g, (m, q, ref) => {
+        const hit = normPath(ref);
+        if (!hit) return m;
+        const u = getBlobUrl(hit);
+        return u ? 'url("' + u + '")' : m;
+      });
+    }
+    const origSetProp = CSSStyleDeclaration.prototype.setProperty;
+    CSSStyleDeclaration.prototype.setProperty = function(prop, value, priority) {
+      return origSetProp.call(this, prop, rewriteCssUrls(value), priority);
+    };
+    function rewriteHtmlVfsRefs(val) {
+      if (typeof val !== 'string') return val;
+      if (val.includes('src=') || val.includes('href=')) {
+        val = val.replace(/\\b(src|href)=("([^"]+)"|'([^']+)')/gi, (m, attr, quoted, dval, sval) => {
+          const raw = dval ?? sval;
+          const hit = normPath(raw);
+          if (!hit) return m;
+          const u = getBlobUrl(hit);
+          return u ? attr + '="' + u + '"' : m;
+        });
+      }
+      if (val.includes('url(')) val = rewriteCssUrls(val);
+      return val;
+    }
+    const styleProtos = [Object.getPrototypeOf(document.documentElement.style), CSSStyleDeclaration.prototype];
+    const cssPropMap = [
+      ['backgroundImage', 'background-image'],
+      ['background-image', 'background-image'],
+      ['background', 'background'],
+      ['cssText', null],
+    ];
+    for (const sp of new Set(styleProtos)) {
+      if (!sp) continue;
+      for (const [jsProp, cssName] of cssPropMap) {
+        const desc = Object.getOwnPropertyDescriptor(sp, jsProp);
+        if (desc && desc.set && desc.get) {
+          Object.defineProperty(sp, jsProp, {
+            configurable: true,
+            enumerable: desc.enumerable,
+            get() { return desc.get.call(this); },
+            set(val) { desc.set.call(this, rewriteCssUrls(val)); },
+          });
+        } else if (cssName) {
+          try {
+            Object.defineProperty(sp, jsProp, {
+              configurable: true,
+              enumerable: true,
+              get() { return this.getPropertyValue(cssName); },
+              set(val) { this.setProperty(cssName, rewriteCssUrls(val)); },
+            });
+          } catch {}
+        }
+      }
+    }
+    const innerHtmlDesc = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML');
+    if (innerHtmlDesc && innerHtmlDesc.set && innerHtmlDesc.get) {
+      Object.defineProperty(Element.prototype, 'innerHTML', {
+        configurable: true,
+        enumerable: innerHtmlDesc.enumerable,
+        get() { return innerHtmlDesc.get.call(this); },
+        set(val) { innerHtmlDesc.set.call(this, rewriteHtmlVfsRefs(val)); },
+      });
+    }
+    const origInsertAdj = Element.prototype.insertAdjacentHTML;
+    if (origInsertAdj) {
+      Element.prototype.insertAdjacentHTML = function(pos, html) {
+        return origInsertAdj.call(this, pos, rewriteHtmlVfsRefs(html));
+      };
+    }
+    const origCreateFrag = Range.prototype.createContextualFragment;
+    if (origCreateFrag) {
+      Range.prototype.createContextualFragment = function(html) {
+        return origCreateFrag.call(this, rewriteHtmlVfsRefs(html));
+      };
+    }
 
     // Observe dynamically inserted <img src>, <link href>, <script src> for VFS resolution
     function rewriteElement(el) {

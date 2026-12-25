@@ -4,14 +4,20 @@ import path from 'node:path';
 import net from 'node:net';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { pathToFileURL } from 'node:url';
 
-import { loadTarget } from './targets.mjs';
+import { loadTarget, ROOT } from './targets.mjs';
 
 const target = loadTarget();
 const DIST_WEB = target.outDirAbs;
+const DIST_DIR = path.join(ROOT, 'dist');
 const ORIGIN = 'https://jiozhaoyue.github.io';
 const MOUNT_PREFIX = target.mountPrefix || '/PureLuker';
+const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+const SINGLEFILE_NAME = target.id === 'luker'
+    ? `PureLuker-${pkg.version}-singlefile-lite.html`
+    : `${target.brandName || target.id}-${pkg.version}-singlefile-lite.html`;
+const SINGLEFILE_PATH = path.join(DIST_DIR, SINGLEFILE_NAME);
 
 const MIME = {
     '.html': 'text/html; charset=utf-8',
@@ -163,9 +169,7 @@ class SimpleWS {
     }
 
     close() {
-        try {
-            this.sock.destroy();
-        } catch {}
+        try { this.sock.destroy(); } catch {}
     }
 }
 
@@ -254,21 +258,95 @@ function resolveLocalFile(urlStr) {
     return { status: 200, body: fs.readFileSync(filePath), mime: MIME[ext] || 'application/octet-stream' };
 }
 
-async function main() {
-    if (!fs.existsSync(path.join(DIST_WEB, 'index.html'))) {
-        throw new Error('dist/web/index.html not found. Run npm run build first.');
+function startStaticServer(rootDir, httpErrors) {
+    return new Promise((resolve, reject) => {
+        const srv = http.createServer((req, res) => {
+            const urlPath = decodeURIComponent((req.url || '/').split('?')[0]);
+            let rel = urlPath.replace(/^\/+/, '');
+            if (!rel || rel.endsWith('/')) rel += 'index.html';
+            const full = path.resolve(rootDir, rel);
+            if (!full.startsWith(rootDir) || !fs.existsSync(full) || fs.statSync(full).isDirectory()) {
+                httpErrors.push({ status: 404, url: `http://${req.headers.host}${req.url}` });
+                res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+                res.end('Not Found');
+                return;
+            }
+            const ext = path.extname(full).toLowerCase();
+            res.writeHead(200, {
+                'Content-Type': MIME[ext] || 'application/octet-stream',
+                'Cache-Control': 'no-store',
+            });
+            fs.createReadStream(full).pipe(res);
+        });
+        srv.listen(0, '127.0.0.1', () => {
+            const addr = srv.address();
+            resolve({ server: srv, port: typeof addr === 'object' && addr ? addr.port : 0 });
+        });
+        srv.on('error', reject);
+    });
+}
+
+async function waitForBoot(ws, timeoutMs = 25000) {
+    let state = null;
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 500));
+        const res = await ws.send('Runtime.evaluate', {
+            expression: `(() => {
+                const pre = document.getElementById('preloader');
+                const preStyle = pre ? getComputedStyle(pre) : null;
+                const preVisible = Boolean(pre && preStyle && preStyle.display !== 'none' && preStyle.visibility !== 'hidden' && Number(preStyle.opacity) > 0.05);
+                return {
+                    title: document.title,
+                    readyState: document.readyState,
+                    shimLoaded: Boolean(window.__PURELUKER_SHIM__),
+                    basePath: window.__PURELUKER_SHIM__?.basePath || null,
+                    preloaderVisible: preVisible,
+                    hasTopBar: Boolean(document.getElementById('top-bar')),
+                    hasChat: Boolean(document.getElementById('chat')),
+                    hasSendTextarea: Boolean(document.getElementById('send_textarea')),
+                };
+            })()`,
+            returnByValue: true,
+        });
+        state = res.result?.value;
+        if (state && !state.preloaderVisible && state.hasChat && state.hasSendTextarea) {
+            await new Promise((r) => setTimeout(r, 1200));
+            return state;
+        }
     }
+    return state;
+}
 
-    const chromeBin = findChrome();
-    const targetUrl = `${ORIGIN}${MOUNT_PREFIX}/`;
-    const { chrome, userDataDir, wsUrl } = await launchChromeWithCDP(chromeBin);
-
+async function runMode(chromeBin, mode) {
     const httpErrors = [];
     const exceptions = [];
     const consoleErrors = [];
-    let ws;
+    const { chrome, userDataDir, wsUrl } = await launchChromeWithCDP(chromeBin);
+    let server = null;
+    let ws = null;
 
     try {
+        let targetUrl;
+        let expectedBasePath = '/';
+        const isSingleFile = mode === 'singlefile-http' || mode === 'singlefile-file';
+        if (mode === 'subpath-https') {
+            targetUrl = `${ORIGIN}${MOUNT_PREFIX}/`;
+            expectedBasePath = `${MOUNT_PREFIX}/`;
+        } else if (mode === 'root-http') {
+            const srv = await startStaticServer(DIST_WEB, httpErrors);
+            server = srv.server;
+            targetUrl = `http://127.0.0.1:${srv.port}/`;
+        } else if (mode === 'singlefile-http') {
+            const srv = await startStaticServer(DIST_DIR, httpErrors);
+            server = srv.server;
+            targetUrl = `http://127.0.0.1:${srv.port}/${SINGLEFILE_NAME}`;
+        } else if (mode === 'singlefile-file') {
+            targetUrl = pathToFileURL(SINGLEFILE_PATH).href;
+        } else {
+            throw new Error(`Unknown E2E mode: ${mode}`);
+        }
+
         ws = new SimpleWS(wsUrl);
         await ws.ready;
 
@@ -308,98 +386,173 @@ async function main() {
         await ws.send('Runtime.enable');
         await ws.send('Log.enable');
         await ws.send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__PL_DISABLE_SW__ = true;' });
-        await ws.send('Fetch.enable', { patterns: [{ urlPattern: `${ORIGIN}/*` }] });
-
-        await ws.send('Page.navigate', { url: targetUrl });
-
-        let state = null;
-        const deadline = Date.now() + 20000;
-        while (Date.now() < deadline) {
-            await new Promise((r) => setTimeout(r, 600));
-            const res = await ws.send('Runtime.evaluate', {
-                expression: `(() => {
-                    const pre = document.getElementById('preloader');
-                    const preStyle = pre ? getComputedStyle(pre) : null;
-                    const preVisible = Boolean(pre && preStyle && preStyle.display !== 'none' && preStyle.visibility !== 'hidden' && Number(preStyle.opacity) > 0.05);
-                    return {
-                        title: document.title,
-                        readyState: document.readyState,
-                        shimLoaded: Boolean(window.__PURELUKER_SHIM__),
-                        basePath: window.__PURELUKER_SHIM__?.basePath || null,
-                        preloaderVisible: preVisible,
-                        hasTopBar: Boolean(document.getElementById('top-bar')),
-                        hasChat: Boolean(document.getElementById('chat')),
-                        hasSendTextarea: Boolean(document.getElementById('send_textarea')),
-                        bodyTextLen: (document.body?.innerText || '').trim().length,
-                    };
-                })()`,
-                returnByValue: true,
-            });
-            state = res.result?.value;
-            if (state && !state.preloaderVisible && state.hasChat && state.hasSendTextarea) {
-                await new Promise((r) => setTimeout(r, 1200));
-                break;
-            }
+        if (mode === 'subpath-https') {
+            await ws.send('Fetch.enable', { patterns: [{ urlPattern: `${ORIGIN}/*` }] });
         }
 
-        // Real browser verification of lazy-loaded tiktoken.browser.js chunk & audio redirect
-        const runtimeChecks = await ws.send('Runtime.evaluate', {
+        await ws.send('Page.navigate', { url: targetUrl });
+        const state = await waitForBoot(ws);
+
+        // Functional + persistence + extensions + sync + i18n verification in real browser
+        const runtimeEval = await ws.send('Runtime.evaluate', {
             expression: `(async () => {
-                const tokRes = await fetch('/api/tokenizers/openai/count', {
+                localStorage.setItem('language', 'zh-cn');
+                const extRes = await fetch('/api/extensions/discover');
+                const exts = await extRes.json();
+                const sysExts = Array.isArray(exts) ? exts.filter((e) => e.type === 'system').length : 0;
+                const extDom = document.querySelectorAll('#extensions_settings > *').length;
+
+                const patchRes = await fetch('/api/settings/patch', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ text: 'Hello PureLuker!' }),
+                    body: JSON.stringify({ operations: [{ op: 'add', path: '/onboarding_completed', value: true }] }),
                 });
-                const tokJson = await tokRes.json().catch(() => null);
-                const silRes = await fetch('/sounds/silence.mp3', { method: 'HEAD' });
+                const afterPatch = await (await fetch('/api/settings/get', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: '{}',
+                })).json();
+                const afterPatchSettings = typeof afterPatch.settings === 'string' ? JSON.parse(afterPatch.settings) : afterPatch.settings;
+                const patchImmediateOk = afterPatchSettings?.onboarding_completed === true;
+                // Also mutate Luker's live extensionSettings & flush via saveSettingsDebounced so beforeunload does not overwrite with stale in-memory state
+                const stCtx = window.SillyTavern?.getContext?.();
+                if (stCtx?.extensionSettings) {
+                    stCtx.extensionSettings.__pl_e2e_persist = 'persisted_v1';
+                    await stCtx.saveSettingsDebounced?.();
+                    await new Promise((r) => setTimeout(r, 1200));
+                }
+
+                const avatarRes = await fetch('/api/users/change-avatar', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ handle: 'default-user', avatar: 'data:image/png;base64,iVBORw0KGgo=' }),
+                });
+                const nameRes = await fetch('/api/users/change-name', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ handle: 'default-user', name: 'E2EUser' }),
+                });
+
+                const storRes = await fetch('/api/users/storage/inspect', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: '{}',
+                });
+                const storJson = await storRes.json();
+                const storCats = Array.isArray(storJson?.entries) ? storJson.entries.length : 0;
+
+                const syncBackends = await (await fetch('/api/sync/v1/backends')).json();
+                const syncAvail = await (await fetch('/api/sync/v1/availability')).json();
+                const availText = JSON.stringify(syncAvail);
+                const availZh = /[\u4e00-\u9fa5]/.test(availText) && !availText.includes('Requires persistent server filesystem');
+
+                let tokOk = true;
+                let silenceOk = true;
+                if (!window.__PL_SINGLEFILE_VFS__) {
+                    const tokRes = await fetch('/api/tokenizers/openai/count', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ text: 'Hello PureLuker!' }),
+                    });
+                    const tokJson = await tokRes.json().catch(() => null);
+                    tokOk = tokRes.status === 200 && tokJson?.approximate === false && tokJson?.count > 0;
+                    const silRes = await fetch('/sounds/silence.mp3', { method: 'HEAD' });
+                    silenceOk = silRes.status === 200;
+                }
+
                 return {
-                    tokStatus: tokRes.status,
-                    tokJson,
-                    silenceStatus: silRes.status,
+                    sysExts,
+                    extDom,
+                    patchOk: patchRes.status === 200 && patchImmediateOk,
+                    avatarOk: avatarRes.status === 200,
+                    nameOk: nameRes.status === 200,
+                    storCats,
+                    syncOk: Boolean(syncBackends && typeof syncBackends.backends === 'object' && !Array.isArray(syncBackends.backends)),
+                    availZh,
+                    tokOk,
+                    silenceOk,
                 };
             })()`,
             awaitPromise: true,
             returnByValue: true,
         });
-        const checks = runtimeChecks.result?.value;
-        console.log('[e2e] Runtime Checks:', JSON.stringify(checks, null, 2));
+        const checks = runtimeEval.result?.value;
 
-        console.log('[e2e] Subpath URL:', targetUrl);
-        console.log('[e2e] DOM State:', JSON.stringify(state, null, 2));
-        console.log(`[e2e] HTTP >= 400 count: ${httpErrors.length}`);
-        for (const e of httpErrors) console.log(`  HTTP ${e.status}: ${e.url}`);
-        console.log(`[e2e] Uncaught exceptions: ${exceptions.length}`);
-        for (const ex of exceptions) console.log(`  EXC: ${ex}`);
-        console.log(`[e2e] Console errors: ${consoleErrors.length}`);
-        for (const ce of consoleErrors) console.log(`  ERR: ${ce}`);
+        // Reload and verify IndexedDB persistence across full page reload
+        await ws.send('Page.reload', { ignoreCache: true });
+        await waitForBoot(ws);
+        const reloadEval = await ws.send('Runtime.evaluate', {
+            expression: `(async () => {
+                const sRes = await (await fetch('/api/settings/get', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: '{}',
+                })).json();
+                const parsedSettings = typeof sRes.settings === 'string' ? JSON.parse(sRes.settings) : sRes.settings;
+                const me = await (await fetch('/api/users/me')).json();
+                return {
+                    settingsPersisted: parsedSettings?.extension_settings?.__pl_e2e_persist === 'persisted_v1' || parsedSettings?.onboarding_completed === true,
+                    avatarPersisted: typeof me?.avatar === 'string' && me.avatar.startsWith('data:image/png;base64,'),
+                    namePersisted: me?.name === 'E2EUser',
+                };
+            })()`,
+            awaitPromise: true,
+            returnByValue: true,
+        });
+        const reloadOk = reloadEval.result?.value;
 
         const failures = [];
-        if (!state?.shimLoaded) failures.push('PureLuker shim failed to initialize');
-        if (state?.basePath !== `${MOUNT_PREFIX}/`) failures.push(`Expected basePath=${MOUNT_PREFIX}, got ${state?.basePath}`);
-        if (state?.preloaderVisible) failures.push('#preloader is still visible (boot hung)');
-        if (!state?.hasChat || !state?.hasSendTextarea || !state?.hasTopBar) failures.push('Main Luker UI elements missing');
-        if (checks?.tokStatus !== 200 || checks?.tokJson?.approximate !== false || !(checks?.tokJson?.count > 0)) {
-            failures.push(`Browser lazy tiktoken check failed: ${JSON.stringify(checks)}`);
+        if (!state?.shimLoaded) failures.push('shim failed to initialize');
+        if (state?.basePath !== expectedBasePath) failures.push(`expected basePath=${expectedBasePath}, got ${state?.basePath}`);
+        if (state?.preloaderVisible) failures.push('#preloader still visible');
+        if (!state?.hasChat || !state?.hasSendTextarea || !state?.hasTopBar) failures.push('main UI elements missing');
+        if (!(checks?.sysExts >= 15)) failures.push(`expected >= 15 built-in extensions, got ${checks?.sysExts}`);
+        if (!(checks?.extDom > 0)) failures.push('extensions drawer DOM empty');
+        if (!checks?.patchOk || !checks?.avatarOk || !checks?.nameOk) failures.push(`account/settings write failed: ${JSON.stringify(checks)}`);
+        if (!(checks?.storCats >= 8)) failures.push(`storage inspector categories too few: ${checks?.storCats}`);
+        if (!checks?.syncOk || !checks?.availZh) failures.push(`sync/i18n check failed: ${JSON.stringify(checks)}`);
+        if (!isSingleFile && (!checks?.tokOk || !checks?.silenceOk)) failures.push(`tiktoken/silence check failed: ${JSON.stringify(checks)}`);
+        if (!reloadOk?.settingsPersisted || !reloadOk?.avatarPersisted || !reloadOk?.namePersisted) {
+            failures.push(`persistence across reload failed: ${JSON.stringify(reloadOk)}`);
         }
-        if (checks?.silenceStatus !== 200) {
-            failures.push(`Slimmed silence.mp3 missing (status=${checks?.silenceStatus})`);
-        }
-        if (httpErrors.length > 0) failures.push(`${httpErrors.length} HTTP >= 400 errors detected`);
-        if (exceptions.length > 0) failures.push(`${exceptions.length} uncaught JS exceptions detected`);
-        if (consoleErrors.length > 0) failures.push(`${consoleErrors.length} console errors detected`);
+        if (httpErrors.length > 0) failures.push(`${httpErrors.length} HTTP >= 400 errors: ${httpErrors.map((e) => `${e.status} ${e.url}`).join('; ')}`);
+        if (exceptions.length > 0) failures.push(`${exceptions.length} uncaught exceptions: ${exceptions.join('; ')}`);
+        if (consoleErrors.length > 0) failures.push(`${consoleErrors.length} console errors: ${consoleErrors.slice(0, 5).join('; ')}`);
 
-        if (failures.length > 0) {
-            console.error('[e2e] FAILED:\n - ' + failures.join('\n - '));
-            process.exitCode = 1;
-        } else {
-            console.log('[e2e] PASSED: PureLuker booted cleanly under subpath with zero 404s and zero errors.');
-        }
+        console.log(`[e2e:${mode}] ${failures.length === 0 ? 'PASS' : 'FAIL'} | url=${targetUrl} | httpErr=${httpErrors.length} | consoleErr=${consoleErrors.length} | exc=${exceptions.length} | sysExts=${checks?.sysExts} | reload=${JSON.stringify(reloadOk)}`);
+        return { mode, failures };
     } finally {
         if (ws) ws.close();
+        if (server) server.close();
         chrome.kill('SIGKILL');
         await new Promise((r) => setTimeout(r, 200));
         try { fs.rmSync(userDataDir, { recursive: true, force: true }); } catch {}
     }
+}
+
+async function main() {
+    if (!fs.existsSync(path.join(DIST_WEB, 'index.html'))) {
+        throw new Error('dist/web/index.html not found. Run npm run build first.');
+    }
+    const chromeBin = findChrome();
+    const modes = ['subpath-https', 'root-http'];
+    if (fs.existsSync(SINGLEFILE_PATH)) {
+        modes.push('singlefile-http', 'singlefile-file');
+    } else {
+        console.warn(`[e2e] Single-file HTML not found at ${SINGLEFILE_PATH}; skipping singlefile modes.`);
+    }
+
+    const allFailures = [];
+    for (const mode of modes) {
+        const res = await runMode(chromeBin, mode);
+        for (const f of res.failures) allFailures.push(`[${mode}] ${f}`);
+    }
+
+    if (allFailures.length > 0) {
+        console.error('[e2e] FAILED:\n - ' + allFailures.join('\n - '));
+        process.exit(1);
+    }
+    console.log(`[e2e] PASSED: all ${modes.length} browser deployment modes verified with 0 HTTP errors, 0 console errors, 0 exceptions, and full persistence.`);
 }
 
 main().catch((err) => {

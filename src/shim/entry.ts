@@ -79,9 +79,17 @@ installMultiWebViewGlue();
 
 function detectBasePath(): string {
   try {
+    if ((globalThis as Record<string, unknown>).__PL_SINGLEFILE_VFS__) {
+      return '/';
+    }
+    if (globalThis.location?.protocol === 'file:') {
+      return '/';
+    }
     if (currentScriptSrc) {
       const u = new URL(currentScriptSrc);
-      return u.pathname.replace(/[^/]*$/, '');
+      if (u.protocol === 'http:' || u.protocol === 'https:') {
+        return u.pathname.replace(/[^/]*$/, '');
+      }
     }
     if (globalThis.location?.pathname) {
       const p = globalThis.location.pathname;
@@ -129,10 +137,28 @@ const STATIC_ROOT_RE =
   /^\/(?:scripts|lib|css|img|webfonts|locales|presets|sounds|assets|data|default-user|docs)\/|^\/(?:lib\.core\.bundle\.js|lib\.optional\.bundle\.js|codemirror\.bundle\.js|script\.js|lib\.js|init\.js|style\.css)$/;
 
 function normalizeApiPath(pathname: string): string {
+  if (globalThis.location?.protocol === 'file:') {
+    const fileDir = (globalThis.location.pathname || '').replace(/[^/]*$/, '');
+    if (fileDir && fileDir !== '/' && pathname.startsWith(fileDir)) {
+      return '/' + pathname.slice(fileDir.length);
+    }
+  }
   if (BASE_PATH !== '/' && pathname.startsWith(BASE_PATH)) {
     return '/' + pathname.slice(BASE_PATH.length);
   }
   return pathname;
+}
+
+function isSameOriginUrl(parsed: URL): boolean {
+  if (!globalThis.location) return true;
+  if (globalThis.location.protocol === 'file:' && parsed.protocol === 'file:') return true;
+  return parsed.origin === globalThis.location.origin;
+}
+
+function resolveCanonicalOrigin(parsed: URL): string {
+  return parsed.protocol === 'http:' || parsed.protocol === 'https:'
+    ? parsed.origin
+    : 'https://pureluker.local';
 }
 
 function rewriteStaticUrlIfNeeded(parsed: URL): string | null {
@@ -197,11 +223,11 @@ globalThis.fetch = async function pureLukerFetch(
     typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
   try {
     const parsed = new URL(urlStr, globalThis.location?.href || 'https://pureluker.local/');
-    const sameOrigin = !globalThis.location || parsed.origin === globalThis.location.origin;
+    const sameOrigin = isSameOriginUrl(parsed);
     if (sameOrigin) {
       const apiPath = normalizeApiPath(parsed.pathname);
       if (canHandlePath(apiPath)) {
-        const canonicalUrl = `${parsed.origin}${apiPath}${parsed.search}`;
+        const canonicalUrl = `${resolveCanonicalOrigin(parsed)}${apiPath}${parsed.search}`;
         const req =
           input instanceof Request
             ? new Request(canonicalUrl, input)
@@ -252,7 +278,7 @@ if (typeof XMLHttpRequest !== 'undefined') {
     let rawUrl = typeof url === 'string' ? url : url.href;
     try {
       const parsed = new URL(rawUrl, globalThis.location?.href || 'https://pureluker.local/');
-      const sameOrigin = !globalThis.location || parsed.origin === globalThis.location.origin;
+      const sameOrigin = isSameOriginUrl(parsed);
       if (sameOrigin) {
         const rewrittenStatic = rewriteStaticUrlIfNeeded(parsed);
         if (rewrittenStatic) rawUrl = rewrittenStatic;
@@ -273,11 +299,11 @@ if (typeof XMLHttpRequest !== 'undefined') {
         this.__plUrl || '/',
         globalThis.location?.href || 'https://pureluker.local/',
       );
-      const sameOrigin = !globalThis.location || parsed.origin === globalThis.location.origin;
+      const sameOrigin = isSameOriginUrl(parsed);
       if (sameOrigin) {
         const apiPath = normalizeApiPath(parsed.pathname);
         if (canHandlePath(apiPath)) {
-          const canonicalUrl = `${parsed.origin}${apiPath}${parsed.search}`;
+          const canonicalUrl = `${resolveCanonicalOrigin(parsed)}${apiPath}${parsed.search}`;
           const method = (this.__plMethod || 'GET').toUpperCase();
           const reqInit: RequestInit = { method, headers: this.__plHeaders || {} };
           if (method !== 'GET' && method !== 'HEAD' && body != null && !(body instanceof Document)) {

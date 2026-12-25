@@ -2087,17 +2087,14 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
         ),
       });
     }
-    // Avoid doomed browser mixed-content / PNA loopback errors from HTTPS pages when no native bridge is active
-    const isRemoteHttpsPage =
-      typeof globalThis.location !== 'undefined' &&
-      globalThis.location.protocol === 'https:' &&
-      !/^(?:localhost|127\.0\.0\.1|\[::1\])$/i.test(globalThis.location.hostname || '');
+    // Avoid doomed browser CORS / mixed-content / ERR_CONNECTION_REFUSED loopback startup probes when no native bridge or remote proxy is active
     const hostBridge = (globalThis as Record<string, unknown>).__HOST_BRIDGE__ as
       | { capabilities?: () => { crossOriginHttp?: boolean } }
       | undefined;
     const hasNativeBridge = Boolean(hostBridge?.capabilities?.()?.crossOriginHttp);
+    const hasRemoteProxy = Boolean(options?.transportState?.getConnectedRemote?.());
     const isLoopbackTarget = /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:\/|$)/i.test(targetUrl);
-    if (isRemoteHttpsPage && !hasNativeBridge && isLoopbackTarget && c.req.path.startsWith('/api/sd/')) {
+    if (!hasNativeBridge && !hasRemoteProxy && isLoopbackTarget && c.req.path.startsWith('/api/sd/')) {
       const leaf = c.req.path.split('/').pop() || '';
       if (['models', 'schedulers', 'samplers', 'workflows', 'upscalers', 'vaes', 'loras', 'embeddings'].includes(leaf)) {
         return c.json([]);
