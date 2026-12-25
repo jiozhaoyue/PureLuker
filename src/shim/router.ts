@@ -286,19 +286,37 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
     });
   });
 
-  // Settings
-  app.get('/api/settings/fields', async (c) => {
+  // Settings (matches upstream Luker grouped resource-read ETag + JSON Pointer contract)
+  const buildSettingsGrouped = async () => {
     const saved = (await store.get<Record<string, unknown>>('kv', 'settings')) ?? {};
-    const fields = Object.keys(saved).map((key) => ({ path: key, group: 'root' }));
-    return c.json({ groups: fields.length ? ['root'] : [], fields });
+    const fields: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(saved)) {
+      fields[`/${k.replace(/~/g, '~0').replace(/\//g, '~1')}`] = v;
+    }
+    const serialized = JSON.stringify(fields);
+    let h = 2166136261;
+    for (let i = 0; i < serialized.length; i++) {
+      h ^= serialized.charCodeAt(i);
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+    const etag = `"pl-${h.toString(16)}-${serialized.length}"`;
+    return { saved, fields, etag };
+  };
+  app.get('/api/settings/fields', async (c) => {
+    const { fields, etag } = await buildSettingsGrouped();
+    const hasFields = Object.keys(fields).length > 0;
+    return c.json({ groups: hasFields ? [{ id: 'root', etag }] : [], fields: [] });
   });
   app.get('/api/settings/group', async (c) => {
-    return c.json((await store.get<Record<string, unknown>>('kv', 'settings')) ?? {});
+    const groupId = c.req.query('group') || 'root';
+    const { fields, etag } = await buildSettingsGrouped();
+    return c.json({ group: groupId, fields }, 200, { ETag: etag });
   });
   app.get('/api/settings/field', async (c) => {
-    const fieldPath = c.req.query('path') || '';
-    const saved = (await store.get<Record<string, unknown>>('kv', 'settings')) ?? {};
-    return c.json(fieldPath ? (saved[fieldPath] ?? null) : null);
+    const rawPath = c.req.query('path') || '';
+    const { saved, etag } = await buildSettingsGrouped();
+    const key = rawPath.startsWith('/') ? rawPath.slice(1).replace(/~1/g, '/').replace(/~0/g, '~') : rawPath;
+    return c.json(key ? (saved[key] ?? null) : null, 200, { ETag: etag });
   });
   app.all('/api/settings/get', async (c) => {
     const [settings, themes, worldNames, presets, quickReplies] = await Promise.all([
