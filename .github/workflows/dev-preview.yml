@@ -1,0 +1,78 @@
+name: Dev Preview (Pages & Docker :dev)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+  packages: write
+
+concurrency:
+  group: pages-dev-deploy
+  cancel-in-progress: true
+
+jobs:
+  meta:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.m.outputs.version }}
+      channel: ${{ steps.m.outputs.channel }}
+      image: ${{ steps.m.outputs.image }}
+      upstream_repo: ${{ steps.m.outputs.upstream_repo }}
+      upstream_tag: ${{ steps.m.outputs.upstream_tag }}
+      upstream_commit: ${{ steps.m.outputs.upstream_commit }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - id: m
+        run: node .github/scripts/release-meta.mjs
+
+  web:
+    needs: meta
+    uses: ./.github/workflows/_build-web.yml
+    with:
+      version: ${{ needs.meta.outputs.version }}
+      build_singlefile: false
+
+  stage-pages:
+    needs: web
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: dist/web
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist/web
+
+  deploy-pages:
+    needs: stage-pages
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
+
+  docker-dev:
+    needs: [meta, web]
+    uses: ./.github/workflows/_docker.yml
+    with:
+      image: ${{ needs.meta.outputs.image }}
+      version: ${{ needs.meta.outputs.version }}
+      channel: dev
+      is_tag: false
+      upstream_repo: ${{ needs.meta.outputs.upstream_repo }}
+      upstream_tag: ${{ needs.meta.outputs.upstream_tag }}
+      upstream_commit: ${{ needs.meta.outputs.upstream_commit }}

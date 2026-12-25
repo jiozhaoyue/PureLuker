@@ -15,7 +15,7 @@ export interface SmartFetchResponse {
   bodyBytes: Uint8Array;
   text: () => string;
   json: <T = unknown>() => T;
-  transport: 'tauri' | 'capacitor' | 'harmony' | 'vscode-proxy' | 'extension-bridge' | 'remote-proxy' | 'direct';
+  transport: 'tauri' | 'harmony' | 'vscode-proxy' | 'extension-bridge' | 'remote-proxy' | 'direct';
 }
 
 interface HostBridgeLike {
@@ -144,7 +144,6 @@ export function detectActiveCorsTransport(): {
 } {
   const g = globalThis as unknown as Record<string, any>;
   if (getTauriInvoke()) return { cors: true, transport: 'host-native' };
-  if (g.Capacitor?.Plugins?.PureLukerProxy?.forward) return { cors: true, transport: 'host-native' };
   if (g.PureLukerHarmonyProxy?.forward) return { cors: true, transport: 'host-native' };
   if (resolveQueryProxy()) return { cors: true, transport: 'stateless-proxy' };
   const ext = getExternalBridge();
@@ -191,24 +190,7 @@ export async function smartFetch(url: string, init: SmartFetchInit = {}): Promis
     return makeResp(res.status, headersObjToPlain(res.headers), bytes, 'tauri');
   }
 
-  // 1b. Capacitor (Android / iOS) native thin shell
-  if (g.Capacitor?.Plugins?.PureLukerProxy?.forward) {
-    const res = await g.Capacitor.Plugins.PureLukerProxy.forward({
-      requestId: reqId,
-      url,
-      method,
-      headers,
-      body: textBodyOrFallback,
-      bodyBase64,
-      stream: false,
-    });
-    const bytes = typeof res.bodyBase64 === 'string'
-      ? bytesFromBase64(res.bodyBase64)
-      : new TextEncoder().encode(res.body || '');
-    return makeResp(res.status || 200, headersObjToPlain(res.headers), bytes, 'capacitor');
-  }
-
-  // 1c. HarmonyOS NEXT ArkWeb native thin shell
+  // 1b. HarmonyOS NEXT ArkWeb native thin shell
   if (g.PureLukerHarmonyProxy?.forward) {
     const raw = await g.PureLukerHarmonyProxy.forward(
       JSON.stringify({ requestId: reqId, url, method, headers, body: textBodyOrFallback, bodyBase64, stream: false }),

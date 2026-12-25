@@ -1,54 +1,60 @@
-name: Build HarmonyOS NEXT Unsigned HAP
+name: Build HarmonyOS NEXT Package
 
 on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+      reuse_web_dist:
+        required: false
+        type: boolean
+        default: true
   workflow_dispatch:
-  push:
-    tags:
-      - 'v*'
 
 permissions:
   contents: read
-  id-token: write
-  attestations: write
 
 jobs:
   build-harmony:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
-          cache: 'npm'
-
-      - name: Fetch upstream, build PureLuker dist/web & stage into rawfile
+          node-version: 24
+          cache: npm
+      - name: Obtain dist/web (build directly on standalone dispatch)
+        if: inputs.reuse_web_dist != true
         run: |
           npm ci
-          npm run fetch-upstream
+          node scripts/fetch-upstream.mjs --target=luker
           (cd .upstream && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
-          npm run build
-          mkdir -p apps/harmony/entry/src/main/resources/rawfile
-          cp -r dist/web apps/harmony/entry/src/main/resources/rawfile/web
-
-      - name: Assemble HAP or stage source archive
+          node scripts/build.mjs --target=luker
+      - uses: actions/download-artifact@v4
+        if: inputs.reuse_web_dist == true
+        with:
+          name: web-dist
+          path: dist/web
+      - name: Stage rawfile & assemble HAP or source archive
+        env:
+          VER: ${{ inputs.version || 'dev' }}
         run: |
-          mkdir -p out
+          mkdir -p apps/harmony/entry/src/main/resources/rawfile out
+          cp -r dist/web apps/harmony/entry/src/main/resources/rawfile/web
           if command -v hvigorw >/dev/null 2>&1; then
             (cd apps/harmony && hvigorw assembleHap --mode module -p product=default -p buildMode=release --no-daemon)
-            cp apps/harmony/entry/build/default/outputs/default/*.hap out/
+            HAP="$(find apps/harmony/entry/build -name '*.hap' | head -n 1)"
+            cp "$HAP" "out/PureLuker-${VER}-harmony-unsigned.hap"
           else
-            echo "hvigorw not preinstalled on GitHub-hosted runner; staged rawfile bundle ready for DevEco CLI."
-            tar -czf out/PureLuker-harmony-staged-src.tar.gz apps/harmony
+            echo "hvigorw not preinstalled on GitHub-hosted runner; staging rawfile bundle for DevEco CLI."
+            tar -czf "out/PureLuker-${VER}-harmony-staged-src.tar.gz" apps/harmony
           fi
-          (cd out && sha256sum * > SHA256SUMS.txt)
-
-      - name: Attest build provenance (SLSA / Sigstore)
-        uses: actions/attest-build-provenance@v2
-        with:
-          subject-path: out/*
-
+          ls -lh out
       - uses: actions/upload-artifact@v4
         with:
-          name: PureLuker-harmony-package
+          name: harmony-package
           path: out/*
+          if-no-files-found: error

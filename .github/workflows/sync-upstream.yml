@@ -1,4 +1,4 @@
-name: Sync Upstreams (Luker & SillyTavern)
+name: Sync Upstreams (Auto-Verify & Fast-Forward)
 
 on:
   schedule:
@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: write
+  issues: write
 
 jobs:
   sync:
@@ -22,7 +23,7 @@ jobs:
           ref: main
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
       - run: npm ci
       - name: Check upstream release branch (${{ matrix.target }})
@@ -31,15 +32,20 @@ jobs:
           REPO=$(node -e "import('./scripts/targets.mjs').then(m => console.log(m.loadTarget('${{ matrix.target }}').repository))")
           BRANCH=$(node -e "import('./scripts/targets.mjs').then(m => console.log(m.loadTarget('${{ matrix.target }}').branch))")
           LOCK=$(node -e "import('./scripts/targets.mjs').then(m => console.log(m.loadTarget('${{ matrix.target }}').lockFile))")
+          MANIFEST=$(node -e "import('./scripts/targets.mjs').then(m => console.log(m.loadTarget('${{ matrix.target }}').manifestFile))")
           LATEST=$(git ls-remote "https://github.com/${REPO}.git" "refs/heads/${BRANCH}" | awk '{print $1}')
           CURRENT=""
           if [ -f "$LOCK" ]; then CURRENT=$(node -p "require('./$LOCK').commit || ''"); fi
-          echo "repo=$REPO" >> "$GITHUB_OUTPUT"
-          echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
-          echo "lock=$LOCK" >> "$GITHUB_OUTPUT"
-          echo "latest=$LATEST" >> "$GITHUB_OUTPUT"
-          echo "changed=$([ "$LATEST" != "$CURRENT" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-      - name: Update lock, refresh contracts & verify (${{ matrix.target }})
+          {
+            echo "repo=$REPO"
+            echo "branch=$BRANCH"
+            echo "lock=$LOCK"
+            echo "manifest=$MANIFEST"
+            echo "latest=$LATEST"
+            echo "changed=$([ "$LATEST" != "$CURRENT" ] && echo true || echo false)"
+          } >> "$GITHUB_OUTPUT"
+      - name: Verify upstream update before touching main (${{ matrix.target }})
+        id: verify
         if: steps.check.outputs.changed == 'true'
         env:
           LATEST: ${{ steps.check.outputs.latest }}
@@ -64,22 +70,27 @@ jobs:
           if [ -f "$UPSTREAM_DIR/package-lock.json" ]; then
             (cd "$UPSTREAM_DIR" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
           fi
+          npm run typecheck
           node scripts/scan-contracts.mjs --target=${{ matrix.target }} --update
           node scripts/build.mjs --target=${{ matrix.target }}
-          if [ "${{ matrix.target }}" = "luker" ]; then npm test; fi
+          if [ "${{ matrix.target }}" = "luker" ]; then
+            node scripts/build-singlefile.mjs --flavor=lite
+            npm run check:glue
+            npm test
+          fi
           node scripts/e2e-verify.mjs --target=${{ matrix.target }}
-      - name: Commit and push verified upstream sync (${{ matrix.target }})
-        if: steps.check.outputs.changed == 'true'
+      - name: Auto-commit verified sync to main (${{ matrix.target }})
+        if: steps.check.outputs.changed == 'true' && success()
         env:
           LATEST: ${{ steps.check.outputs.latest }}
           LOCK: ${{ steps.check.outputs.lock }}
+          MANIFEST: ${{ steps.check.outputs.manifest }}
           REPO: ${{ steps.check.outputs.repo }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          MANIFEST=$(node -e "import('./scripts/targets.mjs').then(m => console.log(m.loadTarget('${{ matrix.target }}').manifestFile))")
           git add "$LOCK" "$MANIFEST"
-          if [ "${{ matrix.target }}" = "luker" ]; then git add docs-site/index.html; fi
+          if [ "${{ matrix.target }}" = "luker" ]; then git add docs-site/index.html docs-site/index_cn.html; fi
           if git diff --cached --quiet; then
             echo "No changes to commit."
             exit 0
@@ -87,3 +98,19 @@ jobs:
           git pull --rebase origin main
           git commit -m "chore(upstream): sync ${REPO} to ${LATEST:0:8}"
           git push origin main
+      - name: Open or update failure alert issue (main left untouched)
+        if: steps.check.outputs.changed == 'true' && failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ steps.check.outputs.repo }}
+          LATEST: ${{ steps.check.outputs.latest }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          TITLE="Upstream sync failed: ${{ matrix.target }}"
+          BODY="Automated verification failed for \`${REPO}\` commit \`${LATEST}\`. \`main\` was left untouched.\n\nRun: ${RUN_URL}"
+          EXISTING="$(gh issue list --state open --search "in:title \"${TITLE}\"" --json number --jq '.[0].number // empty')"
+          if [ -n "$EXISTING" ]; then
+            gh issue comment "$EXISTING" --body "$(printf '%b' "$BODY")"
+          else
+            gh issue create --title "$TITLE" --body "$(printf '%b' "$BODY")"
+          fi

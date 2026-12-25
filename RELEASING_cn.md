@@ -4,54 +4,49 @@
 
 本仓库坚持 **零 `dist/` 入库、零上游源码入库、纯胶水 + CI 出包**。
 
-## 一、三轨版本策略
+## 一、单轴三档版本模型（对齐 Luker）
 
-| 轨道 | 触发方式 | Git Tag | GitHub Release | Docker 标签（`ghcr.io/jiozhaoyue/pureluker`） | 适用场景 |
+PureLuker 自身沿唯一 SemVer 主轴推进（`package.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`），上游版本由 `upstream.lock.json` 锁定并写入 Release 标题、正文与 Docker OCI labels，不拼进 git tag：
+
+| 档位 | 触发方式 | Git Tag | GitHub Release | Docker 标签（`ghcr.io/jiozhaoyue/pureluker`） | 适用场景 |
 | --- | --- | --- | --- | --- | --- |
-| **正式版（Stable）** | 推送 `vX.Y.Z` | `v0.1.0` | 正式 Release（`latest`） | `:0.1.0`、`:latest` | 日常稳定使用、全端下载 |
-| **预览版（Prerelease）** | 推送 `vX.Y.Z-{alpha,beta,rc}.N` | `v0.1.0-rc.1` | 标记 `Prerelease` | `:0.1.0-rc.1`、`:alpha`/`:beta`/`:rc` | 尝鲜验证、不覆盖 `:latest` |
-| **开发版（Dev / 源码部署）** | 推送 `main` 分支 | 无 Release | **不创建 Release** | `:dev`、`:sha-<commit>` | GitHub Pages 实时预览 + 源码直启 |
+| **正式版（Stable）** | 推送 `vX.Y.Z` | `v0.2.0` | 正式 Release（`latest`） | `:0.2.0`、`:latest`、`:sha-<short>` | 日常稳定使用、全端下载 |
+| **预览版（Prerelease）** | 推送 `vX.Y.Z-{alpha,beta,rc}.N` | `v0.1.0-rc.2` | 标记 `Prerelease` | `:0.1.0-rc.2`、`:rc`/`:beta`/`:alpha`、`:sha-<short>` | 尝鲜验证、不覆盖 `:latest` |
+| **开发版（Dev）** | 推送 `main` 分支 | 无 Release | **不创建 Release** | `:dev`、`:sha-<short>` | GitHub Pages 实时预览 |
 
-## 二、版本号强一致要求
+## 二、版本号与 CHANGELOG 强校验
 
-打 Tag 前必须确保以下三处版本号完全一致（CI `prepare` 阶段硬校验，不一致直接阻断发布）：
-1. Git Tag（去掉前缀 `v`，如 `0.1.0`）
-2. `package.json` → `version`
-3. `src-tauri/tauri.conf.json` → `version`（及 `src-tauri/Cargo.toml` → `version` 保持同步）
+打 Tag 前 CI `prepare` 阶段硬校验（任一不一致直接阻断发布）：
+1. Git Tag（去掉 `v`）、`package.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml` 四处版本号完全一致。
+2. `CHANGELOG.md` 中存在非空的 `## v<version> (YYYY-MM-DD)` 章节（由 `.github/scripts/release-notes.sh` 自动提取）。
 
-## 三、标准发版步骤
+本地自检命令：
 
 ```bash
-# 1. 更新版本号并提交
-git add package.json src-tauri/tauri.conf.json src-tauri/Cargo.toml
-git commit -m "chore(release): bump version to 0.1.0"
-
-# 2. 本地全量验证
+node .github/scripts/release-meta.mjs --check-versions
+bash .github/scripts/release-notes.sh v0.1.0-rc.2
 npm run verify
-
-# 3. 推送分支与 SemVer Tag 触发 release.yml
-git push origin main
-git tag -a v0.1.0 -m "PureLuker v0.1.0"
-git push origin v0.1.0
 ```
 
-预览版示例：`v0.1.0-rc.1` / `v0.1.0-beta.1` / `v0.1.0-alpha.1`。
-
-## 四、Release 产物矩阵（对标上游 Luker）
+## 三、Release 产物矩阵（统一由 `release.yml` 编排）
 
 - **Web/PWA + Docs**：`PureLuker-<ver>-web.zip`
-- **全量动态单体 HTML**：`PureLuker-<ver>-singlefile.html`
-- **Docker（多架构 `linux/amd64` + `linux/arm64`）**：`ghcr.io/jiozhaoyue/pureluker:<ver>`
-- **桌面版（Tauri 2 纯静态薄壳，无内置 Node）**：
-  - Windows：`x64`（`.exe` / `.msi`）
-  - macOS：`arm64` + `x64`（`.dmg`）
-  - Linux：`x64`（`.AppImage` / `.deb` / `.rpm`）
-- **Android APK（Tauri 2 纯静态薄壳，无内置 Node）**：`PureLuker-<ver>-android-arm64.apk`
-- **完整性校验与构建溯源**：`SHA256SUMS.txt` + GitHub Artifact Attestations（`gh attestation verify <file> --repo jiozhaoyue/PureLuker`）
+- **单体 HTML（双 Flavor）**：
+  - Lite（默认，≤ 18 MB）：`PureLuker-<ver>-singlefile-lite.html`
+  - Full（离线全量归档，≤ 65 MB）：`PureLuker-<ver>-singlefile-full.html`
+- **Docker（原生 `linux/amd64` + `linux/arm64` digest 合并）**：`ghcr.io/jiozhaoyue/pureluker:<ver>`
+- **统一全栈 Tauri 2 薄壳（共享单一 Rust 桥，无内置 Node）**：
+  - 桌面端（6 组合）：Windows（`x64` / `arm64`）、macOS（`arm64` / `x64`）、Linux（`x64` / `arm64`）
+  - Android：`PureLuker-<ver>-android-arm64.apk`
+  - iOS（未签名侧载 IPA）：`PureLuker-<ver>-ios-unsigned.ipa`
+- **扩展与鸿蒙薄壳**：VS Code `PureLuker-<ver>.vsix`、HarmonyOS NEXT `PureLuker-<ver>-harmony-staged-src.tar.gz`（有 DevEco CLI 时产出未签名 `.hap`）
+- **完整性校验与构建溯源**：`SHA256SUMS.txt` + GitHub SLSA Build Provenance Attestations（`gh attestation verify <file> --repo jiozhaoyue/PureLuker`）
+
+## 四、上游同步与多目标解耦
+
+- **Luker 主线**独享 `ci.yml` 与 `dev-preview.yml`（Pages + Docker `:dev`），不被副目标拖红。
+- **SillyTavern（`/st/`）**拆入独立 `sillytavern.yml` 验证。
+- **`sync-upstream.yml`** 自动在临时状态验证上游更新：**全绿直接免审推入 `main`**；验红时保持 `main` 不动并创建/更新告警 Issue。
 
 > **重要提醒（浏览器扩展）**
-> 想要配合 **第三方浏览器扩展** 使用时，**必须运行在纯前端 + 真实浏览器中**（本地静态服 / Docker 静态版 / GitHub Pages / Cloudflare Pages）。桌面版（Tauri）与 Android APK 的 WebView 无法加载浏览器扩展，ASB 对桌面版和 APK 无效。
-
-## 五、回滚策略
-
-- 发现严重问题时，在 GitHub Releases 删除或标记问题 Release，将 Docker `:latest` 指向前一稳定版本 Tag 重新打标推送，并发布修复补丁版本（如 `v0.1.1`），不强推覆盖已发布的正式 Tag。
+> 配合 **第三方浏览器扩展** 使用时，**必须运行在纯前端 + 真实浏览器中**（本地静态服 / Docker 静态版 / GitHub Pages / Cloudflare Pages）。桌面与移动端 WebView 无法加载浏览器扩展。

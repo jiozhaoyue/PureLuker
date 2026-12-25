@@ -4,6 +4,10 @@
   "description": "PureLuker thin-shell Webview for VS Code with token-authenticated localhost SSE proxy / PureLuker VS Code 薄壳 Webview 与本地令牌 SSE 代理",
   "version": "0.1.0",
   "publisher": "jiozhaoyue",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/jiozhaoyue/PureLuker.git"
+  },
   "license": "AGPL-3.0-only",
   "engines": {
     "vscode": "^1.90.0"

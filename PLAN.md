@@ -11,5 +11,5 @@
 - [x] **Phase 3.1**: `proxy/` stateless CORS forwarder (zero-dep Node.js + single-file Go + Python FastAPI, live-verified).
 - [x] **Phase 3.2**: `apps/vscode-extension` (VSIX Webview + token-authenticated localhost SSE proxy + `.github/workflows/vscode-vsix.yml`).
 - [x] **Phase 3.3**: Tauri 2 thin-shell `reqwest` HTTP/SSE bridge (`src-tauri/src/lib.rs`) + `.github/workflows/desktop-bundles.yml`.
-- [x] **Phase 3.4**: `apps/mobile` (Capacitor Android `LocalProxyPlugin.java` + iOS `LocalProxyPlugin.swift` + `.github/workflows/android-apk.yml` & `ios-ipa.yml`).
+- [x] **Phase 3.4**: Unified full-stack Tauri 2 mobile shell (`src-tauri/src/lib.rs` shared across Desktop, Android, and iOS via `.github/workflows/_mobile-tauri.yml`, orchestrated by `.github/workflows/release.yml`).
 - [x] **Phase 3.5**: `apps/harmony` (HarmonyOS NEXT ArkTS Stage + ArkWeb `rawfile` + `LocalBackendProxy.ets` NetworkKit bridge + `.github/workflows/harmony-hap.yml`).

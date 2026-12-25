@@ -64,7 +64,7 @@ export function createWebPlatformApi(): WebPlatformApi {
       try {
         if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return false;
         if (typeof location === 'undefined') return false;
-        // Skip file://, singlefile blob boot, and Tauri/Capacitor custom schemes unless http(s)
+        // Skip file://, singlefile blob boot, and Tauri custom schemes unless http(s)
         if (location.protocol !== 'https:' && location.protocol !== 'http:') return false;
         if ((globalThis as any).__PL_SINGLEFILE_VFS__ || (globalThis as any).__PL_DISABLE_SW__) return false;
         const probe = await fetch('./sw.js', { method: 'HEAD', cache: 'no-store' }).catch(() => null);

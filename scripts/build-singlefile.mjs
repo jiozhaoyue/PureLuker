@@ -6,9 +6,18 @@ import { loadTarget, ROOT } from './targets.mjs';
 const target = loadTarget();
 const distWeb = target.outDirAbs;
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+const flavorArgEq = process.argv.find((a) => a.startsWith('--flavor='));
+const flavorArgIdx = process.argv.indexOf('--flavor');
+const flavorVal = flavorArgEq
+  ? flavorArgEq.slice('--flavor='.length).trim().toLowerCase()
+  : flavorArgIdx !== -1 && process.argv[flavorArgIdx + 1]
+    ? String(process.argv[flavorArgIdx + 1]).trim().toLowerCase()
+    : '';
+const INCLUDE_OPTIONAL_HEAVY = process.argv.includes('--full') || flavorVal === 'full';
+const FLAVOR = INCLUDE_OPTIONAL_HEAVY ? 'full' : 'lite';
 const outName = target.id === 'luker'
-  ? `PureLuker-${pkg.version}-singlefile.html`
-  : `${target.brandName || target.id}-${pkg.version}-singlefile.html`;
+  ? `PureLuker-${pkg.version}-singlefile-${FLAVOR}.html`
+  : `${target.brandName || target.id}-${pkg.version}-singlefile-${FLAVOR}.html`;
 const outPath = path.join(ROOT, 'dist', outName);
 
 if (!fs.existsSync(path.join(distWeb, 'index.html'))) {
@@ -64,8 +73,7 @@ function normalizePosix(p) {
 }
 
 // Optional heavy lazy-loaded chunks & redundant legacy font fallbacks excluded from default Lite single-file HTML.
-// Pass --full to embed everything for strictly air-gapped offline archives.
-const INCLUDE_OPTIONAL_HEAVY = process.argv.includes('--full');
+// Pass --full or --flavor=full to embed everything for strictly air-gapped offline archives.
 const OPTIONAL_HEAVY_RE = /^(?:tiktoken\.browser\.js|just-bash\.browser\.js|pure-shim\.js|scripts\/extensions\/tts\/lib\/kokoro\.web\.js|lib\/pdf\.worker\.min\.mjs|lib\/pdf\.min\.mjs|webfonts\/.*\.(?:woff|ttf))$/;
 
 const allAbsFiles = walkAllFiles(distWeb)
@@ -154,7 +162,7 @@ const singleHtml = `<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, viewport-fit=cover, initial-scale=1">
 <meta name="darkreader-lock">
-<title>${brandName} (Single-File Full Edition)</title>
+<title>${brandName} (Single-File ${FLAVOR === 'full' ? 'Full Offline' : 'Lite'} Edition)</title>
 <style id="__pl_sf_splash_style">
 html,body{margin:0;padding:0;background:#1a1a1e;color:#e4e4e7;font-family:system-ui,-apple-system,sans-serif;}
 #__pl_sf_splash{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:#1a1a1e;z-index:2147483647;}

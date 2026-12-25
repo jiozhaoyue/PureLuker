@@ -29,7 +29,7 @@ export const MULTI_WV_ENABLED_KEY = 'host_multi_wv_enabled_v1';
 const DEFAULT_IDLE_TIMEOUT_MS = 10 * 60 * 1000;
 
 interface NativeMultiWvBackend {
-  kind: 'tauri' | 'capacitor' | 'harmony';
+  kind: 'tauri' | 'harmony';
   open: (id: string, url: string, opts: Required<MultiWebViewOpenOptions>) => Promise<void>;
   show: (id: string) => Promise<void>;
   hide: (id: string) => Promise<void>;
@@ -42,7 +42,7 @@ interface NativeMultiWvBackend {
 function detectNativeBackend(): NativeMultiWvBackend | null {
   const g = globalThis as any;
 
-  // 1. Tauri 2 Desktop Shell (supports both __TAURI__ global and __TAURI_INTERNALS__)
+  // 1. Tauri 2 Shell (Desktop, Android, iOS — supports both __TAURI__ global and __TAURI_INTERNALS__)
   const tauriInvoke =
     typeof g.__TAURI__?.core?.invoke === 'function'
       ? g.__TAURI__.core.invoke.bind(g.__TAURI__.core)
@@ -89,45 +89,7 @@ function detectNativeBackend(): NativeMultiWvBackend | null {
     };
   }
 
-  // 2. Capacitor Mobile Shell (Android / iOS)
-  const capPlugin = g.Capacitor?.Plugins?.PureLukerMultiWebView;
-  if (capPlugin && typeof capPlugin.open === 'function') {
-    return {
-      kind: 'capacitor',
-      open: (id, url, opts) =>
-        capPlugin.open({
-          id,
-          url,
-          visible: opts.visible,
-          userAgentMode: opts.userAgentMode,
-          idleTimeoutMs: opts.idleTimeoutMs,
-        }),
-      show: (id) => capPlugin.show({ id }),
-      hide: (id) => capPlugin.hide({ id }),
-      close: (id) => capPlugin.close({ id }),
-      injectScript: (id, code) => capPlugin.injectScript({ id, code }),
-      postMessage: (id, payload) => capPlugin.postMessage({ id, payload }),
-      subscribe: (cb) => {
-        let handle: any = null;
-        if (typeof capPlugin.addListener === 'function') {
-          Promise.resolve(
-            capPlugin.addListener('wvMessage', (ev: any) => {
-              if (ev && typeof ev.id === 'string') {
-                cb(ev.id, ev.payload);
-              }
-            }),
-          ).then((h: any) => {
-            handle = h;
-          }).catch(() => {});
-        }
-        return () => {
-          try { handle?.remove?.(); } catch {}
-        };
-      },
-    };
-  }
-
-  // 3. HarmonyOS ArkWeb Shell
+  // 2. HarmonyOS ArkWeb Shell
   const harmony = g.PureLukerHarmonyMultiWebView;
   if (harmony && typeof harmony.open === 'function') {
     return {

@@ -1,4 +1,4 @@
-name: CI
+name: CI (Luker Primary)
 
 on:
   pull_request:
@@ -6,41 +6,28 @@ on:
   push:
     branches: [main]
 
+concurrency:
+  group: ci-main-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
 jobs:
-  verify:
+  version-check:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [luker, sillytavern]
-    env:
-      PURELUKER_TARGET: ${{ matrix.target }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: node scripts/fetch-upstream.mjs --target=${{ matrix.target }}
-      - name: Install upstream JS dependencies (no native builds)
-        run: |
-          UPSTREAM_DIR=$(node -e "import('./scripts/targets.mjs').then(m => console.log(m.loadTarget('${{ matrix.target }}').upstreamDirAbs))")
-          if [ -f "$UPSTREAM_DIR/package-lock.json" ]; then
-            (cd "$UPSTREAM_DIR" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
-          fi
-      - name: Typecheck & contract check (${{ matrix.target }})
-        run: |
-          npm run typecheck
-          if [ "${{ matrix.target }}" = "luker" ]; then
-            node scripts/scan-contracts.mjs --target=luker
-          else
-            node scripts/scan-contracts.mjs --target=${{ matrix.target }} --update
-          fi
-      - name: Build (${{ matrix.target }})
-        run: node scripts/build.mjs --target=${{ matrix.target }}
-      - name: Unit tests (luker primary)
-        if: matrix.target == 'luker'
-        run: npm test
-      - name: Chromium subpath E2E (${{ matrix.target }})
-        run: node scripts/e2e-verify.mjs --target=${{ matrix.target }}
+          node-version: 24
+      - name: Check version alignment (package.json / tauri.conf.json / Cargo.toml)
+        run: node .github/scripts/release-meta.mjs --check-versions
+
+  web:
+    needs: version-check
+    uses: ./.github/workflows/_build-web.yml
+    with:
+      build_singlefile: false

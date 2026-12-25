@@ -106,10 +106,18 @@ if (HOST_MODE !== 'host') {
     onStreamStart: () => { void webPlatform.acquireWakeLock(); },
     onStreamEnd: () => { void webPlatform.releaseWakeLock(); },
   });
+  const appVersion = typeof __PURELUKER_VERSION__ !== 'undefined' ? __PURELUKER_VERSION__ : '0.0.1';
   const app = createVirtualApp({
     store: syncStore,
     generation: generationClient,
     transportState,
+    versionInfo: {
+      pkgVersion: appVersion,
+      agent: `${TARGET_ID === 'sillytavern' ? 'PureTavern' : 'PureLuker'}:${appVersion}:static`,
+      gitBranch: 'pureluker',
+      gitRevision: 'hono-browser-shim',
+      isLatest: true,
+    },
   });
 
 const STATIC_ROOT_RE =

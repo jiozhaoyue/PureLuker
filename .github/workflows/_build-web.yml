@@ -1,0 +1,85 @@
+name: Reusable - Build & Verify Web
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Version label for packaged web zip & single-file HTML
+        required: false
+        type: string
+        default: ''
+      build_singlefile:
+        description: Emit both lite and full Single-File HTML bundles
+        required: false
+        type: boolean
+        default: false
+    outputs:
+      upstream_repo:
+        value: ${{ jobs.build.outputs.upstream_repo }}
+      upstream_tag:
+        value: ${{ jobs.build.outputs.upstream_tag }}
+      upstream_commit:
+        value: ${{ jobs.build.outputs.upstream_commit }}
+      upstream_short:
+        value: ${{ jobs.build.outputs.upstream_short }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      upstream_repo: ${{ steps.meta.outputs.upstream_repo }}
+      upstream_tag: ${{ steps.meta.outputs.upstream_tag }}
+      upstream_commit: ${{ steps.meta.outputs.upstream_commit }}
+      upstream_short: ${{ steps.meta.outputs.upstream_short }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Read release & upstream metadata
+        id: meta
+        run: node .github/scripts/release-meta.mjs
+      - run: npm ci
+      - run: node scripts/fetch-upstream.mjs --target=luker
+      - name: Install upstream JS dependencies (no native builds)
+        working-directory: .upstream
+        run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+      - name: Verify Luker primary (typecheck, contracts, build, budget, unit, E2E)
+        run: |
+          npm run typecheck
+          node scripts/scan-contracts.mjs --target=luker
+          node scripts/build.mjs --target=luker
+          node scripts/build-singlefile.mjs --flavor=lite
+          if [ "${{ inputs.build_singlefile }}" = "true" ]; then
+            node scripts/build-singlefile.mjs --flavor=full
+          fi
+          npm run check:glue
+          npm test
+          node scripts/e2e-verify.mjs --target=luker
+      - name: Package release web zip
+        if: inputs.build_singlefile == true
+        env:
+          VER: ${{ inputs.version || steps.meta.outputs.version }}
+        run: |
+          (cd dist/web && zip -rq "../PureLuker-${VER}-web.zip" .)
+          ls -lh dist/PureLuker-*.zip dist/PureLuker-*-singlefile-*.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: dist/web
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: inputs.build_singlefile == true
+        with:
+          name: release-web-assets
+          path: |
+            dist/PureLuker-*.zip
+            dist/PureLuker-*-singlefile-lite.html
+            dist/PureLuker-*-singlefile-full.html
+          if-no-files-found: error

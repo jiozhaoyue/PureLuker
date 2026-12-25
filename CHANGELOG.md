@@ -1,0 +1,22 @@
+# Changelog
+
+All notable changes to PureLuker are documented here. Each release tag (`vX.Y.Z` or `vX.Y.Z-{alpha,beta,rc}.N`) must have a matching `## v<version> (YYYY-MM-DD)` section before tagging.
+
+## v0.1.0-rc.2 (2026-12-25)
+
+### Highlights
+
+- Replaced hand-rolled PNG chunk / JSON Patch helpers with `png-chunks-extract`, `png-chunks-encode`, `png-chunk-text`, and `fast-json-patch`.
+- Added OPFS recovery points & large binary media storage closure (`src/shim/opfs-storage.ts`), keeping avatars/backgrounds as raw binary when supported.
+- Slimmed keep-alive audio from upstream 14.5 MB `silent-keepalive.m4a` to 2.6 KB `silence.mp3` and split default Single-File HTML into `lite` (<= 18 MB) and optional `full` (<= 65 MB).
+- Added `scripts/check-glue-budget.mjs` budget & anti-wheel gate, and aligned grouped resource-read ETag / JSON Pointer contract.
+- Fixed SillyTavern `/version` handshake (`agent` field) so `/st/` boots cleanly past `#preloader`.
+- Fixed VS Code VSIX packaging (`repository` metadata in `apps/vscode-extension/package.json`).
+- Consolidated Desktop, Android, and iOS onto a single **Tauri 2** Rust thin-shell stack (`src-tauri/src/lib.rs`) and removed the duplicate Capacitor Android/iOS shell.
+- Rebuilt GitHub Actions onto a Luker-aligned single-axis 3-tier model (`dev` / `prerelease` / `stable`) with reusable `_build-web.yml`, native amd64+arm64 Docker digest merge, 6-target desktop builds, decoupled SillyTavern `/st/`, and auto-verified fast-forward upstream sync.
+
+## v0.1.0-rc.1 (2026-12-24)
+
+### Highlights
+
+- Initial prerelease of PureLuker pure-frontend static Web/PWA, Docker multi-arch image, Tauri 2 desktop bundles, and Android APK thin shell.

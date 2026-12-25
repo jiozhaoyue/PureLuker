@@ -11,6 +11,7 @@ const LIMITS = {
   maxShimBytes: 250 * 1024,
   maxSoundFileBytes: 200 * 1024,
   maxSinglefileLiteBytes: 18 * 1024 * 1024,
+  maxSinglefileFullBytes: 65 * 1024 * 1024,
 };
 
 const FORBIDDEN_SINGLEFILE_EXCLUDES = [
@@ -55,11 +56,14 @@ function checkSizeBudgets() {
 
   if (fs.existsSync(DIST_DIR)) {
     for (const file of fs.readdirSync(DIST_DIR)) {
-      if (!file.endsWith('-singlefile.html')) continue;
+      if (!/-singlefile(?:-(?:lite|full))?\.html$/.test(file)) continue;
+      const isFull = file.endsWith('-singlefile-full.html');
+      const limit = isFull ? LIMITS.maxSinglefileFullBytes : LIMITS.maxSinglefileLiteBytes;
+      const label = isFull ? 'Full' : 'Lite';
       const size = fs.statSync(path.join(DIST_DIR, file)).size;
-      console.log(`[gate] ${file}: ${(size / 1024 / 1024).toFixed(2)} MB / ${(LIMITS.maxSinglefileLiteBytes / 1024 / 1024).toFixed(0)} MB`);
-      if (size > LIMITS.maxSinglefileLiteBytes) {
-        failures.push(`Single-file HTML dist/${file} exceeds Lite budget (${size} > ${LIMITS.maxSinglefileLiteBytes})`);
+      console.log(`[gate] ${file} (${label}): ${(size / 1024 / 1024).toFixed(2)} MB / ${(limit / 1024 / 1024).toFixed(0)} MB`);
+      if (size > limit) {
+        failures.push(`Single-file HTML dist/${file} exceeds ${label} budget (${size} > ${limit})`);
       }
     }
   }

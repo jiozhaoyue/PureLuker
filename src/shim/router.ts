@@ -42,6 +42,7 @@ export interface VirtualRouterOptions {
   transportState?: GenerationTransportState;
   versionInfo?: {
     pkgVersion: string;
+    agent?: string;
     gitBranch: string;
     gitRevision: string;
     isLatest: boolean;
@@ -196,10 +197,14 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
   const generation = options.generation ?? new GenerationClient({ transportState: options.transportState });
   const versionInfo = options.versionInfo ?? {
     pkgVersion: '0.0.1',
+    agent: 'PureLuker:0.0.1:static',
     gitBranch: 'pureluker',
     gitRevision: 'hono-browser-shim',
     isLatest: true,
   };
+  if (!versionInfo.agent) {
+    versionInfo.agent = `PureLuker:${versionInfo.pkgVersion || '0.0.1'}:static`;
+  }
   const activeControllers = new Map<string, AbortController>();
   const app = new Hono();
 
