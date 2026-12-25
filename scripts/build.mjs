@@ -216,6 +216,18 @@ await esbuild.build({
     __PURELUKER_TARGET_DB_NAME__: JSON.stringify(DB_NAME),
     __PURELUKER_VERSION__: JSON.stringify(pkg.version),
   },
+  plugins: [
+    {
+      name: 'externalize-tiktoken-to-lazy-chunk',
+      setup(build) {
+        build.onResolve({ filter: /^js-tiktoken$/ }, () => ({ path: 'tiktoken-lazy', namespace: 'lazy-stub' }));
+        build.onLoad({ filter: /.*/, namespace: 'lazy-stub' }, () => ({
+          contents: 'export function getEncoding() { throw new Error("Use tiktoken.browser.js lazy chunk in browser."); }',
+          loader: 'js',
+        }));
+      },
+    },
+  ],
   outfile: shimOutPath,
 });
 
@@ -223,6 +235,22 @@ if (target.emitUniversalShim) {
   fs.copyFileSync(shimOutPath, path.join(distWeb, 'pure-shim.js'));
   console.log('[build] Emitted universal parasitic shim: dist/web/pure-shim.js');
 }
+
+// 5c. Bundle js-tiktoken as a lazy-loaded standalone ESM chunk (keeps pureluker-shim.js ultra-light)
+await esbuild.build({
+  stdin: {
+    contents: `export { getEncoding } from "js-tiktoken";`,
+    resolveDir: ROOT,
+    loader: 'js',
+  },
+  bundle: true,
+  format: 'esm',
+  platform: 'browser',
+  target: 'es2022',
+  minify: true,
+  outfile: path.join(distWeb, 'tiktoken.browser.js'),
+});
+console.log('[build] Bundled lazy tokenizer chunk: tiktoken.browser.js');
 
 // 5b. Bundle upstream pure-JS virtual Bash engine (just-bash/browser) as a lazy-loaded standalone chunk
 const justBashEntry = path.join(upstreamNodeModules, 'just-bash', 'dist', 'bundle', 'browser.js');

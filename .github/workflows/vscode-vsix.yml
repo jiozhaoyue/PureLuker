@@ -8,35 +8,40 @@ on:
 
 permissions:
   contents: read
+  id-token: write
+  attestations: write
 
 jobs:
   build-vsix:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: recursive
 
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: 'npm'
 
-      - name: Build PureLuker dist/web
+      - name: Fetch upstream & build PureLuker dist/web
         run: |
           npm ci
+          npm run fetch-upstream
+          (cd .upstream && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
           npm run build
 
       - name: Stage dist/web and package VSIX
         run: |
-          mkdir -p apps/vscode-extension/media
+          mkdir -p apps/vscode-extension/media out
           cp -r dist/web apps/vscode-extension/media/web
-          cd apps/vscode-extension
-          npm install
-          npm run compile
-          npx --yes @vscode/vsce package --no-dependencies -o ../../PureLuker-vscode.vsix
+          (cd apps/vscode-extension && npm install --no-audit --no-fund && npm run compile && npx --yes @vscode/vsce package --no-dependencies -o ../../out/PureLuker-vscode.vsix)
+          (cd out && sha256sum * > SHA256SUMS.txt)
+
+      - name: Attest build provenance (SLSA / Sigstore)
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: out/*
 
       - uses: actions/upload-artifact@v4
         with:
           name: PureLuker-vscode-vsix
-          path: PureLuker-vscode.vsix
+          path: out/*

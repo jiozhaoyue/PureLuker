@@ -1,6 +1,25 @@
-import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import { strFromU8, strToU8, unzip, zip } from 'fflate';
+import { writeOpfsBytes } from './opfs-storage.js';
 import { embedCharacterInPng, extractCharacterFromPng, isPngBytes } from './png-card.js';
 import { STORE_NAMES, type StorageAdapter, type StoreName } from './store.js';
+
+function zipAsync(files: Record<string, Uint8Array>, level: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 = 6): Promise<Uint8Array> {
+  return new Promise((resolve, reject) => {
+    zip(files, { level }, (err, data) => {
+      if (err) reject(err);
+      else resolve(data);
+    });
+  });
+}
+
+function unzipAsync(zipBytes: Uint8Array): Promise<Record<string, Uint8Array>> {
+  return new Promise((resolve, reject) => {
+    unzip(zipBytes, (err, data) => {
+      if (err) reject(err);
+      else resolve(data);
+    });
+  });
+}
 
 export type ConflictStrategy = 'merge' | 'skip' | 'replace-module' | 'replace-all';
 
@@ -264,11 +283,11 @@ export async function exportDefaultUserZip(
     ),
   );
 
-  return zipSync(files, { level: 6 });
+  return zipAsync(files, 6);
 }
 
-function parseZipEntries(zipBytes: Uint8Array): Array<{ rawPath: string; relPath: string; bytes: Uint8Array }> {
-  const raw = unzipSync(zipBytes);
+async function parseZipEntries(zipBytes: Uint8Array): Promise<Array<{ rawPath: string; relPath: string; bytes: Uint8Array }>> {
+  const raw = await unzipAsync(zipBytes);
   const seen = new Set<string>();
   const out: Array<{ rawPath: string; relPath: string; bytes: Uint8Array }> = [];
   for (const [rawPath, bytes] of Object.entries(raw)) {
@@ -288,7 +307,7 @@ export async function previewDefaultUserZip(
   storage: StorageAdapter,
   zipBytes: Uint8Array,
 ): Promise<ImportPreview> {
-  const entries = parseZipEntries(zipBytes);
+  const entries = await parseZipEntries(zipBytes);
   let added = 0;
   let conflicts = 0;
   const conflictKeys: string[] = [];
@@ -359,18 +378,30 @@ export async function importDefaultUserZip(
   strategy: ConflictStrategy = 'merge',
   options: { createRecoveryPoint?: boolean; selection?: unknown } = {},
 ): Promise<ImportResult> {
-  const entries = parseZipEntries(zipBytes);
+  const entries = await parseZipEntries(zipBytes);
   const selectedStores = normalizeSelectionStores(options.selection);
 
   let recoveryId: string | null = null;
   if (options.createRecoveryPoint !== false) {
     const recoveryZip = await exportDefaultUserZip(storage);
     recoveryId = `recovery_${Date.now()}`;
-    await storage.set('backups', recoveryId, {
-      createdAt: new Date().toISOString(),
-      format: 'data/default-user.zip',
-      zipBytes: recoveryZip,
-    });
+    const opfsFile = `${recoveryId}.zip`;
+    const storedInOpfs = await writeOpfsBytes(opfsFile, recoveryZip);
+    await storage.set('backups', recoveryId, storedInOpfs
+      ? {
+          createdAt: new Date().toISOString(),
+          format: 'data/default-user.zip',
+          storage: 'opfs',
+          opfsFile,
+          sizeBytes: recoveryZip.byteLength,
+        }
+      : {
+          createdAt: new Date().toISOString(),
+          format: 'data/default-user.zip',
+          storage: 'idb',
+          sizeBytes: recoveryZip.byteLength,
+          zipBytes: recoveryZip,
+        });
   }
 
   const touched = new Set<StoreName>();

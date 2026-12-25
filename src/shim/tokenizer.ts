@@ -1,6 +1,37 @@
-import { getEncoding, type Tiktoken, type TiktokenEncoding } from 'js-tiktoken';
+export type TiktokenEncoding = 'cl100k_base' | 'o200k_base' | 'p50k_base' | 'r50k_base';
 
-const cache = new Map<TiktokenEncoding, Tiktoken>();
+interface TiktokenLike {
+  encode(text: string): number[];
+  decode(ids: number[]): string;
+}
+
+interface TiktokenModule {
+  getEncoding(name: TiktokenEncoding): TiktokenLike;
+}
+
+const cache = new Map<TiktokenEncoding, TiktokenLike>();
+let modulePromise: Promise<TiktokenModule> | null = null;
+
+function resolveChunkUrl(): string {
+  const g = globalThis as Record<string, unknown>;
+  const base = typeof g.__PURELUKER_BASE_PATH__ === 'string' && g.__PURELUKER_BASE_PATH__
+    ? g.__PURELUKER_BASE_PATH__
+    : './';
+  return `${base.endsWith('/') ? base : `${base}/`}tiktoken.browser.js`;
+}
+
+async function loadTiktokenModule(): Promise<TiktokenModule> {
+  if (!modulePromise) {
+    modulePromise = (async () => {
+      if (typeof document !== 'undefined') {
+        const runtimeImport = new Function('specifier', 'return import(specifier);') as (s: string) => Promise<TiktokenModule>;
+        return await runtimeImport(resolveChunkUrl());
+      }
+      return (await import('js-tiktoken')) as unknown as TiktokenModule;
+    })();
+  }
+  return modulePromise;
+}
 
 export function resolveEncodingName(tokenizerId?: string): TiktokenEncoding {
   const id = String(tokenizerId || '').toLowerCase();
@@ -12,24 +43,25 @@ export function resolveEncodingName(tokenizerId?: string): TiktokenEncoding {
   return 'cl100k_base';
 }
 
-function getCachedEncoding(enc: TiktokenEncoding): Tiktoken {
+async function getCachedEncoding(enc: TiktokenEncoding): Promise<TiktokenLike> {
   let inst = cache.get(enc);
   if (!inst) {
-    inst = getEncoding(enc);
+    const mod = await loadTiktokenModule();
+    inst = mod.getEncoding(enc);
     cache.set(enc, inst);
   }
   return inst;
 }
 
-export function encodeExact(text: string, tokenizerId?: string): {
+export async function encodeExact(text: string, tokenizerId?: string): Promise<{
   ids: number[];
   count: number;
   chunks: string[];
   encoding: TiktokenEncoding;
   approximate: false;
-} {
+}> {
   const encoding = resolveEncodingName(tokenizerId);
-  const enc = getCachedEncoding(encoding);
+  const enc = await getCachedEncoding(encoding);
   const ids = enc.encode(String(text ?? ''));
   const chunks = ids.map((id) => enc.decode([id]));
   return {
@@ -41,13 +73,13 @@ export function encodeExact(text: string, tokenizerId?: string): {
   };
 }
 
-export function decodeExact(ids: number[], tokenizerId?: string): {
+export async function decodeExact(ids: number[], tokenizerId?: string): Promise<{
   text: string;
   encoding: TiktokenEncoding;
   approximate: false;
-} {
+}> {
   const encoding = resolveEncodingName(tokenizerId);
-  const enc = getCachedEncoding(encoding);
+  const enc = await getCachedEncoding(encoding);
   return {
     text: enc.decode(ids),
     encoding,

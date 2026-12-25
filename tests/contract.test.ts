@@ -32,6 +32,7 @@ describe('PureLuker static Web/PWA bundle verification', () => {
 
     for (const rel of [
       'pureluker-shim.js',
+      'tiktoken.browser.js',
       'just-bash.browser.js',
       'lib.core.bundle.js',
       'lib.optional.bundle.js',

@@ -1565,18 +1565,18 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
     });
   app.post('/api/tokenizers/:provider/encode', async (c) => {
     const body = await parseBody<{ text?: string; model?: string }>(c);
-    const res = encodeExact(String(body.text || ''), body.model || c.req.param('provider'));
+    const res = await encodeExact(String(body.text || ''), body.model || c.req.param('provider'));
     return c.json(res);
   });
   app.post('/api/tokenizers/:provider/decode', async (c) => {
     const body = await parseBody<{ ids?: number[]; model?: string }>(c);
     const ids = Array.isArray(body.ids) ? body.ids.map(Number).filter((n) => Number.isFinite(n)) : [];
-    const res = decodeExact(ids, body.model || c.req.param('provider'));
+    const res = await decodeExact(ids, body.model || c.req.param('provider'));
     return c.json({ ...res, count: ids.length });
   });
   app.post('/api/tokenizers/:provider/count', async (c) => {
     const body = await parseBody<{ text?: string; model?: string }>(c);
-    const res = encodeExact(String(body.text || ''), body.model || c.req.param('provider'));
+    const res = await encodeExact(String(body.text || ''), body.model || c.req.param('provider'));
     return c.json({ count: res.count, encoding: res.encoding, approximate: false });
   });
 
