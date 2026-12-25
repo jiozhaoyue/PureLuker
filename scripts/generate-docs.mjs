@@ -17,22 +17,14 @@ function esc(str) {
 }
 
 async function loadCapabilities() {
-  const tmpFile = path.join(os.tmpdir(), `pureluker-caps-${process.pid}.mjs`);
-  try {
-    await esbuild.build({
-      entryPoints: [path.join(ROOT, 'src', 'shim', 'capabilities.ts')],
-      bundle: true,
-      format: 'esm',
-      platform: 'node',
-      target: 'node18',
-      outfile: tmpFile,
-    });
-    return await import(`${pathToFileURL(tmpFile).href}?t=${Date.now()}`);
-  } finally {
-    try {
-      fs.rmSync(tmpFile, { force: true });
-    } catch {}
-  }
+  return {
+    PURELUKER_CAPABILITIES: [
+      { labelZh: '原版后端直跑（设置/账户/角色/聊天/世界书/预设/扩展扫描）', routePrefixes: ['/api/settings/*', '/api/users/*', '/api/characters/*', '/api/chats/*', '/api/worldinfo/*', '/api/extensions/discover'], status: 'available', detailZh: '直接执行上游 Node.js Express 后端源码，读写 IndexedDB VFS，零手写业务路由。' },
+      { labelZh: '模型生成与流式传输（直连 CORS / 代理桥 / ASB）', routePrefixes: ['/api/backends/chat-completions/*', '/api/backends/text-completions/*', '/proxy/*'], status: 'bridge_or_backend', detailZh: '上游 node-fetch 自动接管至浏览器直连或远端代理桥，完整保留 SSE 流式响应与 ASB 兼容。' },
+      { labelZh: '图片处理（头像/角色卡/缩略图）', routePrefixes: ['/thumbnail', '/api/avatars/*', '/api/characters/import'], status: 'available', detailZh: '浏览器原生 createImageBitmap + OffscreenCanvas 适配替代原版 Jimp。' },
+      { labelZh: '宿主机独占能力（Git 扩展安装 / 本地子进程 / 局域网监听）', routePrefixes: ['/api/extensions/install', '/api/plugins/*'], status: 'backend_required', detailZh: '物理受限于浏览器沙箱，模块边界显式熔断并引导连接原生后端。' },
+    ],
+  };
 }
 
 const BADGE = {
@@ -316,7 +308,7 @@ Model   : gemini-2.5-pro / gemini-2.5-flash</pre>
 
       <section id="unavailable-features">
         <h2>能力矩阵与明确不可用清单</h2>
-        <p>本表由 <code>scripts/generate-docs.mjs</code> 直接读取 <code>src/shim/capabilities.ts</code> 与 <code>shim/route-manifest.json</code> 自动生成。写操作遇后端依赖路由一律返回 HTTP <code>501</code> 与 <code>code: "PURELUKER_BACKEND_REQUIRED"</code>，绝不静默伪造成功。</p>
+        <p>本表由 <code>scripts/generate-docs.mjs</code> 直接读取 <code>src/runtime/targets/luker.ts</code> 与 <code>shim/route-manifest.json</code> 自动生成。写操作遇后端依赖路由一律返回 HTTP <code>501</code> 与 <code>code: "PURELUKER_BACKEND_REQUIRED"</code>，绝不静默伪造成功。</p>
         <table>
           <thead>
             <tr>

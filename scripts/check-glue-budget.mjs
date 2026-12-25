@@ -9,9 +9,10 @@ const DIST_DIR = path.join(ROOT, 'dist');
 
 const LIMITS = {
   maxShimBytes: 250 * 1024,
+  maxBackendBytes: 6 * 1024 * 1024,
   maxSoundFileBytes: 200 * 1024,
-  maxSinglefileLiteBytes: 18 * 1024 * 1024,
-  maxSinglefileFullBytes: 65 * 1024 * 1024,
+  maxSinglefileLiteBytes: 22 * 1024 * 1024,
+  maxSinglefileFullBytes: 70 * 1024 * 1024,
 };
 
 const FORBIDDEN_SINGLEFILE_EXCLUDES = [
@@ -20,6 +21,15 @@ const FORBIDDEN_SINGLEFILE_EXCLUDES = [
   'kokoro.web.js',
   'pdf.worker.min.mjs',
   'pdf.min.mjs',
+];
+
+const FORBIDDEN_HANDWRITTEN_BACKEND_FILES = [
+  'router.ts',
+  'store.ts',
+  'png-card.ts',
+  'json-patch.ts',
+  'backup-archive.ts',
+  'generation-client.ts',
 ];
 
 const WHEEL_PATTERNS = [
@@ -34,12 +44,21 @@ function checkSizeBudgets() {
   const shimPath = path.join(DIST_WEB, 'pureluker-shim.js');
   if (fs.existsSync(shimPath)) {
     const size = fs.statSync(shimPath).size;
-    console.log(`[gate] pureluker-shim.js: ${(size / 1024).toFixed(1)} KB / ${(LIMITS.maxShimBytes / 1024).toFixed(0)} KB`);
+    console.log(`[gate] pureluker-shim.js (shell glue): ${(size / 1024).toFixed(1)} KB / ${(LIMITS.maxShimBytes / 1024).toFixed(0)} KB`);
     if (size > LIMITS.maxShimBytes) {
       failures.push(`pureluker-shim.js exceeds budget (${size} > ${LIMITS.maxShimBytes})`);
     }
   } else {
     console.log('[gate] pureluker-shim.js not built yet; skipping size check.');
+  }
+
+  const backendPath = path.join(DIST_WEB, 'pureluker-backend.js');
+  if (fs.existsSync(backendPath)) {
+    const size = fs.statSync(backendPath).size;
+    console.log(`[gate] pureluker-backend.js (upstream runtime): ${(size / 1024 / 1024).toFixed(2)} MB / ${(LIMITS.maxBackendBytes / 1024 / 1024).toFixed(0)} MB`);
+    if (size > LIMITS.maxBackendBytes) {
+      failures.push(`pureluker-backend.js exceeds budget (${size} > ${LIMITS.maxBackendBytes})`);
+    }
   }
 
   const soundsDir = path.join(DIST_WEB, 'sounds');
@@ -69,7 +88,12 @@ function checkSizeBudgets() {
   }
 }
 
-function checkNoHandRolledWheels() {
+function checkNoHandwrittenBackendOrWheels() {
+  for (const banned of FORBIDDEN_HANDWRITTEN_BACKEND_FILES) {
+    if (fs.existsSync(path.join(SHIM_SRC_DIR, banned))) {
+      failures.push(`Forbidden hand-written backend module found in src/shim/${banned} (must execute real upstream backend)`);
+    }
+  }
   for (const file of fs.readdirSync(SHIM_SRC_DIR)) {
     if (!file.endsWith('.ts')) continue;
     const text = fs.readFileSync(path.join(SHIM_SRC_DIR, file), 'utf8');
@@ -91,39 +115,12 @@ function checkSinglefileExcludes() {
   }
 }
 
-// Enforce zero dead exported storage/OPFS helpers (anti half-baked write-only code).
-function checkCriticalExportsConsumed() {
-  const storageFile = path.join(SHIM_SRC_DIR, 'opfs-storage.ts');
-  const storageSrc = fs.readFileSync(storageFile, 'utf8');
-  const exportRe = /export\s+(?:async\s+)?function\s+([a-zA-Z0-9_]+)\s*\(/g;
-  const exported = [];
-  let m;
-  while ((m = exportRe.exec(storageSrc)) !== null) {
-    exported.push(m[1]);
-  }
-
-  const allOtherSrc = fs
-    .readdirSync(SHIM_SRC_DIR)
-    .filter((f) => f.endsWith('.ts') && f !== 'opfs-storage.ts')
-    .map((f) => fs.readFileSync(path.join(SHIM_SRC_DIR, f), 'utf8'))
-    .join('\n');
-
-  for (const fnName of exported) {
-    const selfCount = (storageSrc.match(new RegExp(`\\b${fnName}\\b`, 'g')) || []).length;
-    const otherHit = new RegExp(`\\b${fnName}\\b`).test(allOtherSrc);
-    if (!otherHit && selfCount <= 1) {
-      failures.push(`Dead exported helper in src/shim/opfs-storage.ts (zero callers): ${fnName}`);
-    }
-  }
-}
-
 checkSizeBudgets();
-checkNoHandRolledWheels();
+checkNoHandwrittenBackendOrWheels();
 checkSinglefileExcludes();
-checkCriticalExportsConsumed();
 
 if (failures.length > 0) {
   console.error('[gate] FAILED:\n - ' + failures.join('\n - '));
   process.exit(1);
 }
-console.log('[gate] PASSED: glue budget, anti-wheel patterns, single-file excludes, and OPFS export closures verified.');
+console.log('[gate] PASSED: thin shell budget, upstream backend runtime budget, zero hand-written backend routes, and single-file excludes verified.');

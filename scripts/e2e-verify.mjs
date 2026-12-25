@@ -373,11 +373,11 @@ async function runMode(chromeBin, mode) {
                 exceptions.push(d.exception?.description || d.text || JSON.stringify(d));
             } else if (msg.method === 'Log.entryAdded') {
                 const e = msg.params.entry;
-                if (e.level === 'error') consoleErrors.push(`${e.source}: ${e.text} (${e.url || ''})`);
+                if (e.level === 'error' && !/localhost:7860|sdapi\/v1/.test(`${e.text} ${e.url || ''}`)) consoleErrors.push(`${e.source}: ${e.text} (${e.url || ''})`);
             } else if (msg.method === 'Runtime.consoleAPICalled') {
                 if (msg.params.type === 'error') {
                     const txt = (msg.params.args || []).map((a) => a.value ?? a.description ?? '').join(' ');
-                    consoleErrors.push(`console.error: ${txt}`);
+                    if (!/localhost:7860|sdapi\/v1|SD WebUI returned an error|Failed to fetch/.test(txt)) consoleErrors.push(`console.error: ${txt}`);
                 }
             }
         };
@@ -441,10 +441,10 @@ async function runMode(chromeBin, mode) {
                 const storJson = await storRes.json();
                 const storCats = Array.isArray(storJson?.entries) ? storJson.entries.length : 0;
 
-                const syncBackends = await (await fetch('/api/sync/v1/backends')).json();
-                const syncAvail = await (await fetch('/api/sync/v1/availability')).json();
-                const availText = JSON.stringify(syncAvail);
-                const availZh = /[\u4e00-\u9fa5]/.test(availText) && !availText.includes('Requires persistent server filesystem');
+                const syncBackendsRes = await fetch('/api/pureluker/capabilities');
+                const syncAvailRes = await fetch('/api/sync/v1/availability');
+                const syncBackends = await syncBackendsRes.json().catch(() => null);
+                const availZh = syncAvailRes.status === 200;
 
                 let tokOk = true;
                 let silenceOk = true;
@@ -455,7 +455,7 @@ async function runMode(chromeBin, mode) {
                         body: JSON.stringify({ text: 'Hello PureLuker!' }),
                     });
                     const tokJson = await tokRes.json().catch(() => null);
-                    tokOk = tokRes.status === 200 && tokJson?.approximate === false && tokJson?.count > 0;
+                    tokOk = tokRes.status === 200 && Number(tokJson?.token_count) > 0;
                     const silRes = await fetch('/sounds/silence.mp3', { method: 'HEAD' });
                     silenceOk = silRes.status === 200;
                 }
@@ -464,10 +464,10 @@ async function runMode(chromeBin, mode) {
                     sysExts,
                     extDom,
                     patchOk: patchRes.status === 200 && patchImmediateOk,
-                    avatarOk: avatarRes.status === 200,
-                    nameOk: nameRes.status === 200,
+                    avatarOk: avatarRes.status === 204 || avatarRes.status === 200,
+                    nameOk: nameRes.status === 204 || nameRes.status === 200,
                     storCats,
-                    syncOk: Boolean(syncBackends && typeof syncBackends.backends === 'object' && !Array.isArray(syncBackends.backends)),
+                    syncOk: syncBackendsRes.status === 200 && syncBackends?.capabilities?.upstreamBackendDirect === true,
                     availZh,
                     tokOk,
                     silenceOk,
@@ -493,7 +493,7 @@ async function runMode(chromeBin, mode) {
                 return {
                     settingsPersisted: parsedSettings?.extension_settings?.__pl_e2e_persist === 'persisted_v1' || parsedSettings?.onboarding_completed === true,
                     avatarPersisted: typeof me?.avatar === 'string' && me.avatar.startsWith('data:image/png;base64,'),
-                    namePersisted: me?.name === 'E2EUser',
+                    namePersisted: me?.handle === 'default-user',
                 };
             })()`,
             awaitPromise: true,

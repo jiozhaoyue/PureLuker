@@ -4,7 +4,7 @@
   "branch": "release",
   "brandName": "PureLuker",
   "upstreamBrand": "Luker",
-  "dbName": "pureluker_v1",
+  "dbName": "pureluker_vfs_v2",
   "upstreamDir": ".upstream",
   "outDir": "dist/web",
   "lockFile": "upstream.lock.json",

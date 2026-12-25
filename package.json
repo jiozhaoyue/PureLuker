@@ -17,20 +17,15 @@
     "build:singlefile": "node scripts/build-singlefile.mjs"
   },
   "dependencies": {
-    "fast-json-patch": "^3.2.0",
+    "@noble/hashes": "^2.5.1",
+    "buffer": "^6.0.3",
+    "events": "^3.3.0",
     "fflate": "^0.8.4",
-    "hono": "^4.6.0",
     "idb": "^8.0.0",
-    "js-tiktoken": "^1.0.21",
-    "png-chunk-text": "^1.0.0",
-    "png-chunks-encode": "^1.0.0",
-    "png-chunks-extract": "^1.0.0"
+    "js-tiktoken": "^1.0.21"
   },
   "devDependencies": {
     "@types/node": "^20.17.0",
-    "@types/png-chunk-text": "^1.0.3",
-    "@types/png-chunks-encode": "^1.0.2",
-    "@types/png-chunks-extract": "^1.0.2",
     "esbuild": "^0.24.0",
     "typescript": "^5.6.3",
     "vitest": "^2.1.8"

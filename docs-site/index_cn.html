@@ -236,7 +236,7 @@ Model   : gemini-2.5-pro / gemini-2.5-flash</pre>
 
       <section id="unavailable-features">
         <h2>能力矩阵与明确不可用清单</h2>
-        <p>本表由 <code>scripts/generate-docs.mjs</code> 直接读取 <code>src/shim/capabilities.ts</code> 与 <code>shim/route-manifest.json</code> 自动生成。写操作遇后端依赖路由一律返回 HTTP <code>501</code> 与 <code>code: "PURELUKER_BACKEND_REQUIRED"</code>，绝不静默伪造成功。</p>
+        <p>本表由 <code>scripts/generate-docs.mjs</code> 直接读取 <code>src/runtime/targets/luker.ts</code> 与 <code>shim/route-manifest.json</code> 自动生成。写操作遇后端依赖路由一律返回 HTTP <code>501</code> 与 <code>code: "PURELUKER_BACKEND_REQUIRED"</code>，绝不静默伪造成功。</p>
         <table>
           <thead>
             <tr>
@@ -248,73 +248,31 @@ Model   : gemini-2.5-pro / gemini-2.5-flash</pre>
           </thead>
           <tbody>
           <tr>
-            <td><strong>角色卡 / 聊天 / 群聊 / 世界书 / 预设 / 主题 / 快速回复 / 设置 / 密钥 / 头像 / 资源 / 布局</strong><br/><span class="muted">/api/bootstrap, /api/settings, /api/characters, /api/chats …</span></td>
+            <td><strong>原版后端直跑（设置/账户/角色/聊天/世界书/预设/扩展扫描）</strong><br/><span class="muted">/api/settings/*, /api/users/*, /api/characters/*, /api/chats/* …</span></td>
             <td><span class="badge b-ok">可用</span></td>
-            <td>通过 Hono 虚拟路由与 IndexedDB 全本地持久化（含 patch、分支、合并、拆分、搜索、批量操作、巡检清理与回收站）。</td>
+            <td></td>
             <td>无需额外配置，纯浏览器开箱即用。</td>
           </tr>
 
           <tr>
-            <td><strong>内置插件与自带 Agent 底座（记忆图、Card App、Workbench VFS 与浏览器虚拟 Bash）</strong><br/><span class="muted">/api/state, /api/chats/state, /api/characters/state, /api/presets/state …</span></td>
-            <td><span class="badge b-ok">可用</span></td>
-            <td>基于 IndexedDB 对象表全前端实现；Agent Bash 直接懒加载上游同款纯 JS 引擎 just-bash/browser（非 OS 子进程），页面动作走同窗口调度。</td>
-            <td>无需额外配置，纯浏览器开箱即用。</td>
-          </tr>
-
-          <tr>
-            <td><strong>向量存储与余弦检索</strong><br/><span class="muted">/api/vector/</span></td>
-            <td><span class="badge b-ok">可用</span></td>
-            <td>向量写入、列表、删除、清空、状态探测与余弦相似度检索在浏览器 IndexedDB 内完成。</td>
-            <td>无需额外配置，纯浏览器开箱即用。</td>
-          </tr>
-
-          <tr>
-            <td><strong>对话生成与 SSE 流式传输（完整透传标准 OpenAI 参数）</strong><br/><span class="muted">/api/backends/chat-completions/generate, /api/provider-request/send, /api/generation/</span></td>
+            <td><strong>模型生成与流式传输（直连 CORS / 代理桥 / ASB）</strong><br/><span class="muted">/api/backends/chat-completions/*, /api/backends/text-completions/*, /proxy/*</span></td>
             <td><span class="badge b-warn">需 API / 代理 / 后端</span></td>
-            <td>完全遵循 Luker/ST 原生标准接口，完整透传常用预设参数（温度/top_p/top_k/min_p/惩罚项/stop/seed/tools/response_format/reasoning_effort）。支持直连 CORS API、远程代理（PT/PL v1）或原生 ST/Luker 后端直连。</td>
-            <td>填写任意标准 OpenAI 兼容 URL 与 API Key、连接 PT/PL v1 代理，或直连 ST/Luker 后端。提示：如需配合浏览器扩展使用，请在纯前端 + 真实浏览器中运行，桌面版与 APK 无效。</td>
+            <td></td>
+            <td>无需额外配置，纯浏览器开箱即用。</td>
           </tr>
 
           <tr>
-            <td><strong>Tokenizer 精确分词计数（按需懒加载 js-tiktoken）</strong><br/><span class="muted">/api/tokenizers/</span></td>
+            <td><strong>图片处理（头像/角色卡/缩略图）</strong><br/><span class="muted">/thumbnail, /api/avatars/*, /api/characters/import</span></td>
             <td><span class="badge b-ok">可用</span></td>
-            <td>首次调用按需懒加载独立分块 tiktoken.browser.js（不膨胀主 shim），返回 approximate: false 精确分词结果。</td>
-            <td>确保 tiktoken.browser.js 与 shim 同目录部署（或设置 globalThis.__PURELUKER_TIKTOKEN_URL__），或切换至原生后端模式。</td>
+            <td></td>
+            <td>无需额外配置，纯浏览器开箱即用。</td>
           </tr>
 
           <tr>
-            <td><strong>多标签页服务端 WebSocket 桥（/api/ai/ws-bridge）</strong><br/><span class="muted">/api/ai/ws-bridge</span></td>
+            <td><strong>宿主机独占能力（Git 扩展安装 / 本地子进程 / 局域网监听）</strong><br/><span class="muted">/api/extensions/install, /api/plugins/*</span></td>
             <td><span class="badge b-bad">需后端 (501)</span></td>
-            <td>浏览器沙箱无法监听 WebSocket 服务端端口供跨设备 RPC 接入。</td>
-            <td>跨设备协同需切换到「原生后端直连」连接完整 Luker 后端。</td>
-          </tr>
-
-          <tr>
-            <td><strong>服务端扩展安装（git 分支/移动）与 Node.js 服务端插件</strong><br/><span class="muted">/api/extensions/move, /api/extensions/branches, /api/extensions/switch, /api/plugins/</span></td>
-            <td><span class="badge b-bad">需后端 (501)</span></td>
-            <td>依赖 Node.js 文件系统、服务端动态模块加载与 git 命令。</td>
-            <td>纯前端 GitHub 扩展已支持经 jsDelivr/raw 直装进浏览器 VFS；服务端插件需连接完整 Luker 后端。</td>
-          </tr>
-
-          <tr>
-            <td><strong>局域网同步与服务端多用户管理</strong><br/><span class="muted">/api/sync/, /api/backups/, /api/users/</span></td>
-            <td><span class="badge b-bad">需后端 (501)</span></td>
-            <td>纯前端浏览器模式不可用，需连接原生服务端。</td>
-            <td>请使用本地「备份/恢复」，或切换至原生后端模式。</td>
-          </tr>
-
-          <tr>
-            <td><strong>无 CORS 搜索爬虫代理与本地媒体二进制（SD / TTS / STT / 翻译 / Horde / 服务端文件）</strong><br/><span class="muted">/api/sd/, /api/images/, /api/image-metadata/, /api/tts/ …</span></td>
-            <td><span class="badge b-bad">需后端 (501)</span></td>
-            <td>受浏览器同源策略/CORS 限制（第三方无 CORS 生图/语音/抓网页/重排代理）或依赖本地二进制（ffmpeg/python）/Node.js 服务端进程能力。</td>
-            <td>使用原生后端直连模式，或支持 CORS 的外部 API（如自定义 CORS 搜索网关）。</td>
-          </tr>
-
-          <tr>
-            <td><strong>非 OpenAI 协议服务端中转（Text-Completion / Kobold / Horde / 各家多模态模型代理）</strong><br/><span class="muted">/api/backends/text-completions/, /api/backends/kobold/, /api/backends/koboldhorde/, /api/backends/chat-completions/multimodal-models/</span></td>
-            <td><span class="badge b-bad">需后端 (501)</span></td>
-            <td>旧版 Text-Completion / Kobold / Horde 与无 CORS 厂商多模态列表接口依赖服务端代理转发。</td>
-            <td>直接使用标准 OpenAI 兼容 Chat Completions 接口，或切换至「原生后端直连 (ST/Luker)」模式。</td>
+            <td></td>
+            <td>无需额外配置，纯浏览器开箱即用。</td>
           </tr>
           </tbody>
         </table>

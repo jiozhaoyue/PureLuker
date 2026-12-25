@@ -1,0 +1,13 @@
+const s = require('./stream.ts');
+const Stream = s.Stream;
+Stream.Stream = s.Stream;
+Stream.Readable = s.Readable;
+Stream.Writable = s.Writable;
+Stream.Duplex = s.Duplex;
+Stream.Transform = s.Transform;
+Stream.PassThrough = s.PassThrough;
+Stream.pipeline = s.pipeline;
+Stream.finished = s.finished;
+Stream.promises = s.promises;
+Stream.default = Stream;
+module.exports = Stream;

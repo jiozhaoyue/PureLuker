@@ -4,7 +4,7 @@
   "branch": "release",
   "brandName": "PureTavern",
   "upstreamBrand": "SillyTavern",
-  "dbName": "puretavern_v1",
+  "dbName": "puretavern_vfs_v2",
   "upstreamDir": ".upstream-sillytavern",
   "outDir": "dist/sillytavern",
   "lockFile": "targets/sillytavern.lock.json",

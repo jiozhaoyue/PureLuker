@@ -6,6 +6,8 @@ import { execFileSync } from 'node:child_process';
 import * as esbuild from 'esbuild';
 import { generateDocsSite } from './generate-docs.mjs';
 import { loadTarget, ROOT } from './targets.mjs';
+import { createRuntimeEsbuildPlugin } from './runtime-esbuild-plugin.mjs';
+import { buildUpstreamOverlay } from './pack-overlay.mjs';
 
 const target = loadTarget();
 const upstreamDir = target.upstreamDirAbs;
@@ -106,6 +108,7 @@ const STATIC_PREFIXES =
 const SKIP_REWRITE = new Set([
   'pureluker-shim.js',
   'pure-shim.js',
+  'pureluker-backend.js',
   'lib.core.bundle.js',
   'lib.optional.bundle.js',
   'codemirror.bundle.js',
@@ -215,27 +218,8 @@ try {
   } catch {}
 }
 
-// 5. Bundle shared TypeScript + Hono + idb shim into a single production IIFE bundle via esbuild
+// 5. Bundle thin shell shim (pureluker-shim.js) + real upstream Node.js backend (pureluker-backend.js + pureluker-overlay.json)
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
-
-// Collect built-in extensions (folders with manifest.json under public/scripts/extensions, excluding third-party)
-const builtinExtensions = [];
-const builtinExtDir = path.join(upstreamPublic, 'scripts', 'extensions');
-if (fs.existsSync(builtinExtDir)) {
-  for (const entry of fs.readdirSync(builtinExtDir, { withFileTypes: true })) {
-    if (!entry.isDirectory() || entry.name === 'third-party') continue;
-    const manifestPath = path.join(builtinExtDir, entry.name, 'manifest.json');
-    if (!fs.existsSync(manifestPath)) continue;
-    try {
-      const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-      builtinExtensions.push({ name: entry.name, manifest });
-    } catch {
-      builtinExtensions.push({ name: entry.name, manifest: null });
-    }
-  }
-  builtinExtensions.sort((a, b) => a.name.localeCompare(b.name));
-}
-console.log(`[build:${target.id}] Collected ${builtinExtensions.length} built-in extensions`);
 
 const shimOutPath = path.join(distWeb, SHIM_FILENAME);
 await esbuild.build({
@@ -250,22 +234,41 @@ await esbuild.build({
     __PURELUKER_UPSTREAM_BRAND__: JSON.stringify(UPSTREAM_BRAND),
     __PURELUKER_TARGET_DB_NAME__: JSON.stringify(DB_NAME),
     __PURELUKER_VERSION__: JSON.stringify(pkg.version),
-    __PURELUKER_BUILTIN_EXTENSIONS__: JSON.stringify(builtinExtensions),
   },
-  plugins: [
-    {
-      name: 'externalize-tiktoken-to-lazy-chunk',
-      setup(build) {
-        build.onResolve({ filter: /^js-tiktoken$/ }, () => ({ path: 'tiktoken-lazy', namespace: 'lazy-stub' }));
-        build.onLoad({ filter: /.*/, namespace: 'lazy-stub' }, () => ({
-          contents: 'export function getEncoding() { throw new Error("Use tiktoken.browser.js lazy chunk in browser."); }',
-          loader: 'js',
-        }));
-      },
-    },
-  ],
   outfile: shimOutPath,
 });
+
+// 5a. Bundle real upstream Node.js backend with pure browser Node/FS/Express adapter runtime
+const backendEntry = path.join(ROOT, 'src', 'runtime', 'targets', `${target.id}.ts`);
+if (!fs.existsSync(backendEntry)) {
+  throw new Error(`Missing runtime target entry: ${backendEntry}`);
+}
+const backendOutPath = path.join(distWeb, 'pureluker-backend.js');
+await esbuild.build({
+  entryPoints: [backendEntry],
+  bundle: true,
+  format: 'esm',
+  platform: 'browser',
+  target: 'es2022',
+  minify: true,
+  nodePaths: [upstreamNodeModules],
+  inject: [path.join(ROOT, 'src', 'runtime', 'shims', 'globals-inject.ts')],
+  plugins: [createRuntimeEsbuildPlugin(upstreamDir)],
+  define: {
+    'process.env.NODE_ENV': '"production"',
+  },
+  outfile: backendOutPath,
+  logLevel: 'warning',
+});
+const backendSizeMb = (fs.statSync(backendOutPath).size / 1024 / 1024).toFixed(2);
+console.log(`[build:${target.id}] Bundled real upstream backend: pureluker-backend.js (${backendSizeMb} MB)`);
+
+// 5b-overlay. Pack read-only upstream VFS overlay (browser config.yaml, default/, package.json, extension manifests)
+const overlay = buildUpstreamOverlay(upstreamDir, target.id);
+const overlayOutPath = path.join(distWeb, 'pureluker-overlay.json');
+fs.writeFileSync(overlayOutPath, JSON.stringify(overlay), 'utf8');
+const overlaySizeKb = (fs.statSync(overlayOutPath).size / 1024).toFixed(1);
+console.log(`[build:${target.id}] Packed upstream VFS overlay: pureluker-overlay.json (${overlaySizeKb} KB, ${Object.keys(overlay.files || overlay).length} files)`);
 
 if (target.emitUniversalShim) {
   fs.copyFileSync(shimOutPath, path.join(distWeb, 'pure-shim.js'));
@@ -399,7 +402,7 @@ if (fs.existsSync(webManifestPath)) {
 const swVersion = `${target.id}-${Date.now().toString(36)}`;
 const swContent = `/* Auto-generated PureLuker Offline Service Worker (${swVersion}) */
 const CACHE_NAME = 'pureluker-shell-${swVersion}';
-const CORE_PRECACHE = ['./', './index.html', './manifest.json', './${SHIM_FILENAME}'];
+const CORE_PRECACHE = ['./', './index.html', './manifest.json', './${SHIM_FILENAME}', './pureluker-backend.js', './pureluker-overlay.json'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -468,7 +471,9 @@ self.addEventListener('fetch', (event) => {
     req.mode === 'navigate' ||
     url.pathname.endsWith('.html') ||
     url.pathname.endsWith('pureluker-shim.js') ||
-    url.pathname.endsWith('pure-shim.js');
+    url.pathname.endsWith('pure-shim.js') ||
+    url.pathname.endsWith('pureluker-backend.js') ||
+    url.pathname.endsWith('pureluker-overlay.json');
 
   if (isHtmlOrShim) {
     event.respondWith(

@@ -145,7 +145,7 @@ for (const absPath of allAbsFiles) {
   const ext = path.extname(relPath).toLowerCase();
   let buf = fs.readFileSync(absPath);
 
-  if ((ext === '.js' || ext === '.mjs') && relPath !== 'pureluker-shim.js' && relPath !== 'pure-shim.js') {
+  if ((ext === '.js' || ext === '.mjs') && relPath !== 'pureluker-shim.js' && relPath !== 'pure-shim.js' && relPath !== 'pureluker-backend.js') {
     const rewritten = rewriteJsImports(relPath, buf.toString('utf8'));
     buf = Buffer.from(rewritten, 'utf8');
   }

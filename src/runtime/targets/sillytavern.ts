@@ -1,0 +1,126 @@
+import { Buffer } from 'buffer';
+import { vfs } from '../vfs/index.js';
+import { createExpressBridge } from '../bridge/express-bridge.js';
+
+if (!(globalThis as any).global) (globalThis as any).global = globalThis;
+
+import { initConfig } from '../../../.upstream-sillytavern/src/config-init.js';
+import type { BootedBackend } from './luker.js';
+
+export async function bootSillyTavernBackend(opts: {
+  dbName: string;
+  overlayFiles: Record<string, string>;
+}): Promise<BootedBackend> {
+  const decodedOverlay: Record<string, Uint8Array> = {};
+  for (const [p, b64] of Object.entries(opts.overlayFiles)) {
+    decodedOverlay[p] = Buffer.from(b64, 'base64');
+  }
+  vfs.mountReadOnlyFiles(decodedOverlay);
+  await vfs.hydrate(opts.dbName);
+
+  const dataRoot = '/app/data';
+  if (!vfs.existsSync(dataRoot)) vfs.mkdirSync(dataRoot, { recursive: true });
+  if (!vfs.existsSync('/tmp')) vfs.mkdirSync('/tmp', { recursive: true });
+  if (!vfs.existsSync('/app/public/scripts/extensions/third-party')) {
+    vfs.mkdirSync('/app/public/scripts/extensions/third-party', { recursive: true });
+  }
+
+  (globalThis as any).DATA_ROOT = dataRoot;
+  const cliArgs = {
+    dataRoot,
+    configPath: '/app/config.yaml',
+    listen: false,
+    enableIPv4: true,
+    enableIPv6: false,
+    enableKeepAlive: true,
+    whitelistMode: false,
+    basicAuthMode: false,
+    enableUserAccounts: false,
+    disableCsrf: true,
+    enableCorsProxy: true,
+    requestProxyEnabled: false,
+  };
+  (globalThis as any).COMMAND_LINE_ARGS = cliArgs;
+
+  initConfig(cliArgs.configPath);
+
+  const expressMod = await import('express');
+  const express = (expressMod as any).default || expressMod;
+  const bodyParserMod = await import('body-parser');
+  const bodyParser = (bodyParserMod as any).default || bodyParserMod;
+  const cookieSessionMod = await import('cookie-session');
+  const cookieSession = (cookieSessionMod as any).default || cookieSessionMod;
+
+  const usersMod = await import('../../../.upstream-sillytavern/src/users.js');
+  const usersPublicMod = await import('../../../.upstream-sillytavern/src/endpoints/users-public.js');
+  const startupMod = await import('../../../.upstream-sillytavern/src/server-startup.js');
+  const multerPatchMod = await import('../../../.upstream-sillytavern/src/middleware/multerMonkeyPatch.js');
+  const routeErrorsMod = await import('../../../.upstream-sillytavern/src/middleware/routeErrors.js');
+  const utilMod = await import('../../../.upstream-sillytavern/src/util.js');
+  const settingsMod = await import('../../../.upstream-sillytavern/src/endpoints/settings.js');
+  const contentManagerMod = await import('../../../.upstream-sillytavern/src/endpoints/content-manager.js');
+  const { UPLOADS_DIRECTORY } = await import('../../../.upstream-sillytavern/src/constants.js');
+  const path = await import('../shims/path.js');
+
+  await usersMod.initUserStorage(dataRoot);
+  usersMod.ensurePublicDirectoriesExist();
+  usersMod.getUserDirectories('default-user');
+  const directories = await usersMod.getUserDirectoriesList();
+  await contentManagerMod.checkForNewContent(directories);
+  const defaultSettingsPath = '/app/data/default-user/settings.json';
+  if (!vfs.existsSync(defaultSettingsPath)) {
+    const seedPath = vfs.existsSync('/app/default/content/settings.json') ? '/app/default/content/settings.json' : null;
+    vfs.writeFileSync(defaultSettingsPath, seedPath ? vfs.readFileSync(seedPath) : '{}');
+  }
+
+  routeErrorsMod.forwardRouteRejections();
+  const app = express();
+  app.set('etag', false);
+  app.use(bodyParser.json({ limit: '500mb' }));
+  app.use(bodyParser.urlencoded({ extended: true, limit: '500mb' }));
+  app.use(cookieSession({
+    name: usersMod.getCookieSessionName(),
+    sameSite: 'lax',
+    httpOnly: true,
+    maxAge: usersMod.getSessionCookieAge(),
+    secret: usersMod.getCookieSecret(dataRoot),
+  }));
+  app.use(usersMod.setUserDataMiddleware);
+
+  app.get('/csrf-token', (_req: any, res: any) => {
+    res.json({ token: 'disabled' });
+  });
+  app.use('/api/users', usersPublicMod.router);
+  app.use(usersMod.requireLoginMiddleware);
+  app.post('/api/ping', (req: any, res: any) => {
+    if (req.query?.extend && req.session) req.session.touch = Date.now();
+    res.sendStatus(204);
+  });
+
+  const uploadsPath = path.join(dataRoot, UPLOADS_DIRECTORY);
+  app.use(multerPatchMod.getUploadMiddleware(uploadsPath));
+  app.use(multerPatchMod.default);
+  app.use(multerPatchMod.removeUploadWhenDone);
+
+  app.get('/version', async (_req: any, res: any) => {
+    const data = await utilMod.getVersion();
+    res.send(data);
+  });
+
+  startupMod.redirectDeprecatedEndpoints(app);
+  startupMod.setupPrivateEndpoints(app);
+  app.use(routeErrorsMod.routeErrorMiddleware);
+
+  await settingsMod.init();
+  await vfs.flush();
+
+  const bridge = createExpressBridge(app as any);
+  return {
+    handleRequest: bridge.handleRequest,
+    vfs,
+    flush: () => vfs.flush(),
+    targetId: 'sillytavern',
+  };
+}
+
+export const bootBackend = bootSillyTavernBackend;
