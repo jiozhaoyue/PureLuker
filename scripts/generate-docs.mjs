@@ -266,14 +266,14 @@ Model   : gemini-2.5-pro / gemini-2.5-flash</pre>
         <p>浏览器沙箱禁止网页监听本地 HTTP 端口（<code>127.0.0.1</code>）。若需要在纯浏览器内对接自定义传输层，<strong>不需要修改 PureLuker，也无需任何私有全局变量</strong>——只需像接标准 <code>2api</code> 一样走 HTTP <code>fetch</code> 契约：</p>
         <ol>
           <li>在 PureLuker 原生 API 连接面板选择 <code>Chat Completion → Custom (OpenAI-compatible)</code>，传输模式保持默认的「纯前端直连」。</li>
-          <li><strong>Custom Endpoint URL</strong> 填写与外部脚本约定的 HTTPS 占位地址（例如 <code>https://bridge.local/v1</code>，避免 HTTPS 页面混合内容告警）；<strong>API Key</strong> 填任意占位值或脚本校验口令。</li>
+          <li><strong>Custom Endpoint URL</strong> 填写与外部脚本约定的 HTTPS 占位地址（例如 <code>https://example-bridge.invalid/v1</code>，RFC 2606 保留域，避免 HTTPS 页面混合内容告警）；<strong>API Key</strong> 填任意占位值或脚本校验口令。</li>
           <li>外部脚本通过 <strong><code>document_start</code></strong>（MV3 扩展需 <code>world: "MAIN"</code> + <code>run_at: "document_start"</code>，油猴需 <code>@run-at document-start</code>）抢在 <code>pureluker-shim.js</code> 之前包裹 <code>globalThis.fetch</code>。</li>
           <li>当检测到命中约定地址的 <code>POST /v1/chat/completions</code>（及可选 <code>GET /v1/models</code>）时，在本地拦截并返回标准 <code>Response</code>（JSON 或 <code>text/event-stream</code> SSE 流）；其余请求原样透传。</li>
         </ol>
         <pre>Luker 原生 UI
   └─ POST /api/backends/chat-completions/generate
        └─ PureLuker generation-client.ts
-            └─ nativeFetch("https://bridge.local/v1/chat/completions", ...)
+            └─ nativeFetch("https://example-bridge.invalid/v1/chat/completions", ...)
                  └─ 外部脚本 document_start 拦截并返回标准 Response / SSE</pre>
         <div class="callout">
           <strong>边界说明</strong>：<code>PureLuker</code> 主仓不含任何浏览器扩展、油猴脚本、站点专属 RPC 实现或保活代码，与一切外部伴生项目完全独立。同一套标准 OpenAI <code>fetch</code> 拦截逻辑可同时复用至任意纯前端 OpenAI 兼容客户端。
