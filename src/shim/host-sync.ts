@@ -8,8 +8,8 @@ export interface PureSnapshot {
 }
 
 export interface VfsSyncHandle {
-  exportWritableFiles(): Record<string, Uint8Array>;
-  importWritableFiles(files: Record<string, Uint8Array>): Promise<void>;
+  exportWritableFiles(): Record<string, string | Uint8Array>;
+  importWritableFiles(files: Record<string, string>): Promise<number | void>;
 }
 
 export interface HostSyncOptions {
@@ -119,8 +119,8 @@ export function createHostSyncApi(options: HostSyncOptions): HostSyncApi {
     const vfs = await getVfs();
     const rawFiles = vfs.exportWritableFiles();
     const files: Record<string, string> = {};
-    for (const [p, bytes] of Object.entries(rawFiles)) {
-      files[p] = bytesToBase64(bytes);
+    for (const [p, val] of Object.entries(rawFiles)) {
+      files[p] = typeof val === 'string' ? val : bytesToBase64(val);
     }
     return {
       schema: SNAPSHOT_SCHEMA,
@@ -136,14 +136,16 @@ export function createHostSyncApi(options: HostSyncOptions): HostSyncApi {
       throw new Error(`Invalid snapshot: expected schema "${SNAPSHOT_SCHEMA}".`);
     }
     const vfs = await getVfs();
-    const decoded: Record<string, Uint8Array> = {};
+    const validated: Record<string, string> = {};
     let imported = 0;
     for (const [p, b64] of Object.entries(snapshot.files)) {
       if (typeof b64 !== 'string') continue;
-      decoded[p] = base64ToBytes(b64);
+      // Validate base64 payload before handing it to VFS
+      base64ToBytes(b64);
+      validated[p] = b64;
       imported += 1;
     }
-    await vfs.importWritableFiles(decoded);
+    await vfs.importWritableFiles(validated);
     return { imported };
   };
 
@@ -199,6 +201,68 @@ export function createHostSyncApi(options: HostSyncOptions): HostSyncApi {
       }
     }
 
+    // Characters (via native /api/characters/all + /api/characters/export -> /api/characters/import)
+    try {
+      const allRes = await nativeFetch(buildUrl(baseUrl, '/api/characters/all'), {
+        method: 'POST',
+        headers,
+        body: '{}',
+      });
+      if (allRes.ok) {
+        const chars = (await allRes.json()) as Array<{ avatar?: string }>;
+        if (Array.isArray(chars)) {
+          for (const c of chars) {
+            const avatar = typeof c?.avatar === 'string' ? c.avatar.trim() : '';
+            if (!avatar) continue;
+            try {
+              const expRes = await nativeFetch(buildUrl(baseUrl, '/api/characters/export'), {
+                method: 'POST',
+                headers,
+                body: JSON.stringify({ avatar_url: avatar, format: 'png' }),
+              });
+              if (!expRes.ok) continue;
+              const pngBytes = await expRes.arrayBuffer();
+              const fd = new FormData();
+              fd.append('avatar', new Blob([pngBytes], { type: 'image/png' }), avatar);
+              fd.append('file_type', 'png');
+              const impRes = await localFetch(new Request('https://pureluker.local/api/characters/import', {
+                method: 'POST',
+                body: fd,
+              }));
+              if (impRes.ok) counts.characters += 1;
+            } catch (err) {
+              errors.push(err instanceof Error ? err.message : `Failed to pull character ${avatar}`);
+            }
+          }
+        }
+      }
+    } catch (err) {
+      errors.push(err instanceof Error ? err.message : 'Failed to pull characters');
+    }
+
+    // OpenAI Presets (embedded in /api/settings/get response as openai_settings / openai_setting_names)
+    try {
+      const presetRes = await nativeFetch(buildUrl(baseUrl, '/api/settings/get'), { method: 'POST', headers, body: '{}' });
+      if (presetRes.ok) {
+        const pData = (await presetRes.json()) as { openai_settings?: Array<Record<string, unknown>>; openai_setting_names?: string[] };
+        if (Array.isArray(pData.openai_settings) && Array.isArray(pData.openai_setting_names)) {
+          for (let i = 0; i < pData.openai_setting_names.length; i++) {
+            const name = pData.openai_setting_names[i];
+            const preset = pData.openai_settings[i];
+            if (!name || !preset || typeof preset !== 'object') continue;
+            const saveRes = await localFetch(new Request('https://pureluker.local/api/presets/save', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ apiId: 'openai', name, preset }),
+            }));
+            if (saveRes.ok) counts.presets += 1;
+          }
+        }
+      }
+    } catch (err) {
+      errors.push(err instanceof Error ? err.message : 'Failed to pull presets');
+    }
+
     return { ok: errors.length === 0, hostKind, counts, errors };
   };
 
@@ -246,6 +310,55 @@ export function createHostSyncApi(options: HostSyncOptions): HostSyncApi {
             body: JSON.stringify({ name, data: wi }),
           });
           if (pushWi.ok) counts.worldinfo += 1;
+        }
+        // Push OpenAI presets
+        const pSettings = data as { openai_settings?: Array<Record<string, unknown>>; openai_setting_names?: string[] };
+        if (Array.isArray(pSettings.openai_settings) && Array.isArray(pSettings.openai_setting_names)) {
+          for (let i = 0; i < pSettings.openai_setting_names.length; i++) {
+            const name = pSettings.openai_setting_names[i];
+            const preset = pSettings.openai_settings[i];
+            if (!name || !preset || typeof preset !== 'object') continue;
+            const pushPreset = await nativeFetch(buildUrl(baseUrl, '/api/presets/save'), {
+              method: 'POST',
+              headers,
+              body: JSON.stringify({ apiId: 'openai', name, preset }),
+            });
+            if (pushPreset.ok) counts.presets += 1;
+          }
+        }
+      }
+      // Push characters
+      const localCharsRes = await localFetch(new Request('https://pureluker.local/api/characters/all', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      }));
+      if (localCharsRes.ok) {
+        const chars = (await localCharsRes.json()) as Array<{ avatar?: string }>;
+        if (Array.isArray(chars)) {
+          for (const c of chars) {
+            const avatar = typeof c?.avatar === 'string' ? c.avatar.trim() : '';
+            if (!avatar) continue;
+            const expRes = await localFetch(new Request('https://pureluker.local/api/characters/export', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ avatar_url: avatar, format: 'png' }),
+            }));
+            if (!expRes.ok) continue;
+            const pngBytes = await expRes.arrayBuffer();
+            const fd = new FormData();
+            fd.append('avatar', new Blob([pngBytes], { type: 'image/png' }), avatar);
+            fd.append('file_type', 'png');
+            const impHeaders: Record<string, string> = {};
+            if (csrf) impHeaders['X-CSRF-Token'] = csrf;
+            if (token) impHeaders.Authorization = `Bearer ${token}`;
+            const impRes = await nativeFetch(buildUrl(baseUrl, '/api/characters/import'), {
+              method: 'POST',
+              headers: impHeaders,
+              body: fd,
+            });
+            if (impRes.ok) counts.characters += 1;
+          }
         }
       }
     } catch (err) {

@@ -102,16 +102,27 @@ async function ensureLocalServer(
     }
 
     // Serve static dist/web assets with strict directory boundary guard
-    const reqPath = decodeURIComponent(urlObj.pathname === '/' ? '/index.html' : urlObj.pathname);
+    let reqPath: string;
+    try {
+      reqPath = decodeURIComponent(urlObj.pathname === '/' ? '/index.html' : urlObj.pathname);
+    } catch {
+      res.writeHead(400);
+      res.end('Bad Request');
+      return;
+    }
     const resolved = path.resolve(resolvedRoot, '.' + reqPath);
     if (resolved !== resolvedRoot && !resolved.startsWith(resolvedRoot + path.sep)) {
       res.writeHead(403);
       res.end('Forbidden');
       return;
     }
-    const target = fs.existsSync(resolved) && fs.statSync(resolved).isFile()
-      ? resolved
-      : path.join(resolvedRoot, 'index.html');
+    const isFile = fs.existsSync(resolved) && fs.statSync(resolved).isFile();
+    if (!isFile && path.extname(reqPath)) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Not Found');
+      return;
+    }
+    const target = isFile ? resolved : path.join(resolvedRoot, 'index.html');
     const ext = path.extname(target).toLowerCase();
     res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
     fs.createReadStream(target).pipe(res);

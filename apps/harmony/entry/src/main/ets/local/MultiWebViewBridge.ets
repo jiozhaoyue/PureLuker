@@ -50,7 +50,14 @@ export class MultiWebViewBridge {
       };
       this.instances.set(id, item);
     } else {
+      const urlChanged = item.url !== url;
+      item.url = url;
       item.visible = visible;
+      if (urlChanged) {
+        try {
+          item.controller.loadUrl(url);
+        } catch {}
+      }
     }
 
     if (item.timerId !== undefined) clearTimeout(item.timerId);

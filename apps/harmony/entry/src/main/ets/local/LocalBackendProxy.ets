@@ -8,6 +8,7 @@ export interface HarmonyProxyRequest {
   method?: string;
   headers?: Record<string, string>;
   body?: string;
+  bodyBase64?: string;
   stream?: boolean;
 }
 
@@ -30,6 +31,11 @@ export class LocalBackendProxy {
 
     const client = http.createHttp();
     const method = (req.method || 'POST').toUpperCase() as http.RequestMethod;
+    const extraData: string | ArrayBuffer | undefined = method === 'GET' || method === 'HEAD'
+      ? undefined
+      : req.bodyBase64
+        ? new util.Base64Helper().decodeSync(req.bodyBase64).buffer
+        : req.body;
     try {
       if (req.stream) {
         const decoder = util.TextDecoder.create('utf-8', { ignoreBOM: true });
@@ -41,7 +47,7 @@ export class LocalBackendProxy {
         const status = await client.requestInStream(req.url, {
           method,
           header: req.headers || {},
-          extraData: method === 'GET' || method === 'HEAD' ? undefined : req.body,
+          extraData,
           connectTimeout: 30000,
           readTimeout: 0,
         });
@@ -53,7 +59,7 @@ export class LocalBackendProxy {
       const resp = await client.request(req.url, {
         method,
         header: req.headers || {},
-        extraData: method === 'GET' || method === 'HEAD' ? undefined : req.body,
+        extraData,
         expectDataType: http.HttpDataType.ARRAY_BUFFER,
         connectTimeout: 30000,
         readTimeout: 120000,

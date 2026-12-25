@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'src/shim/**'
+      - 'src/runtime/**'
       - 'scripts/**'
       - 'targets/sillytavern*'
       - 'shim/route-manifest.sillytavern.json'

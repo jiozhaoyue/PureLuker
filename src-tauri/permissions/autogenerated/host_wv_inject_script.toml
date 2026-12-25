@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-host-wv-inject-script"
+description = "Enables the host_wv_inject_script command without any pre-configured scope."
+commands.allow = ["host_wv_inject_script"]
+
+[[permission]]
+identifier = "deny-host-wv-inject-script"
+description = "Denies the host_wv_inject_script command without any pre-configured scope."
+commands.deny = ["host_wv_inject_script"]

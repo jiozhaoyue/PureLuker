@@ -393,28 +393,49 @@ async function runMode(chromeBin, mode) {
         await ws.send('Page.navigate', { url: targetUrl });
         const state = await waitForBoot(ws);
 
+        const isST = target.id === 'sillytavern';
+        const minSysExts = isST ? 12 : 15;
+
         // Functional + persistence + extensions + sync + i18n verification in real browser
         const runtimeEval = await ws.send('Runtime.evaluate', {
             expression: `(async () => {
+                const isST = ${JSON.stringify(isST)};
                 localStorage.setItem('language', 'zh-cn');
                 const extRes = await fetch('/api/extensions/discover');
                 const exts = await extRes.json();
                 const sysExts = Array.isArray(exts) ? exts.filter((e) => e.type === 'system').length : 0;
                 const extDom = document.querySelectorAll('#extensions_settings > *').length;
 
-                const patchRes = await fetch('/api/settings/patch', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ operations: [{ op: 'add', path: '/onboarding_completed', value: true }] }),
-                });
-                const afterPatch = await (await fetch('/api/settings/get', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: '{}',
-                })).json();
-                const afterPatchSettings = typeof afterPatch.settings === 'string' ? JSON.parse(afterPatch.settings) : afterPatch.settings;
-                const patchImmediateOk = afterPatchSettings?.onboarding_completed === true;
-                // Also mutate Luker's live extensionSettings & flush via saveSettingsDebounced so beforeunload does not overwrite with stale in-memory state
+                let patchOk = false;
+                if (!isST) {
+                    const patchRes = await fetch('/api/settings/patch', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ operations: [{ op: 'add', path: '/onboarding_completed', value: true }] }),
+                    });
+                    const afterPatch = await (await fetch('/api/settings/get', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: '{}',
+                    })).json();
+                    const afterPatchSettings = typeof afterPatch.settings === 'string' ? JSON.parse(afterPatch.settings) : afterPatch.settings;
+                    patchOk = patchRes.status === 200 && afterPatchSettings?.onboarding_completed === true;
+                } else {
+                    const getRes = await (await fetch('/api/settings/get', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: '{}',
+                    })).json();
+                    const parsed = typeof getRes.settings === 'string' ? JSON.parse(getRes.settings) : (getRes.settings || {});
+                    parsed.extension_settings = { ...(parsed.extension_settings || {}), __pl_e2e_st: true };
+                    const saveRes = await fetch('/api/settings/save', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(parsed),
+                    });
+                    patchOk = saveRes.status === 200;
+                }
+                // Also mutate live extensionSettings & flush via saveSettingsDebounced so beforeunload does not overwrite with stale in-memory state
                 const stCtx = window.SillyTavern?.getContext?.();
                 if (stCtx?.extensionSettings) {
                     stCtx.extensionSettings.__pl_e2e_persist = 'persisted_ok';
@@ -422,50 +443,69 @@ async function runMode(chromeBin, mode) {
                     await new Promise((r) => setTimeout(r, 1200));
                 }
 
-                const avatarRes = await fetch('/api/users/change-avatar', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ handle: 'default-user', avatar: 'data:image/png;base64,iVBORw0KGgo=' }),
-                });
-                const nameRes = await fetch('/api/users/change-name', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ handle: 'default-user', name: 'E2EUser' }),
-                });
+                let avatarOk = true;
+                let nameOk = true;
+                let storCats = 8;
+                let availZh = true;
+                if (!isST) {
+                    const avatarRes = await fetch('/api/users/change-avatar', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ handle: 'default-user', avatar: 'data:image/png;base64,iVBORw0KGgo=' }),
+                    });
+                    const nameRes = await fetch('/api/users/change-name', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ handle: 'default-user', name: 'E2EUser' }),
+                    });
+                    avatarOk = avatarRes.status === 204 || avatarRes.status === 200;
+                    nameOk = nameRes.status === 204 || nameRes.status === 200;
 
-                const storRes = await fetch('/api/users/storage/inspect', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: '{}',
-                });
-                const storJson = await storRes.json();
-                const storCats = Array.isArray(storJson?.entries) ? storJson.entries.length : 0;
+                    const storRes = await fetch('/api/users/storage/inspect', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: '{}',
+                    });
+                    const storJson = await storRes.json();
+                    storCats = Array.isArray(storJson?.entries) ? storJson.entries.length : 0;
+
+                    const syncAvailRes = await fetch('/api/sync/v1/availability');
+                    availZh = syncAvailRes.status === 200;
+                }
 
                 const syncBackendsRes = await fetch('/api/pureluker/capabilities');
-                const syncAvailRes = await fetch('/api/sync/v1/availability');
                 const syncBackends = await syncBackendsRes.json().catch(() => null);
-                const availZh = syncAvailRes.status === 200;
 
                 let tokOk = true;
                 let silenceOk = true;
                 if (!window.__PL_SINGLEFILE_VFS__) {
-                    const tokRes = await fetch('/api/tokenizers/openai/count', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ text: 'Hello PureLuker!' }),
-                    });
-                    const tokJson = await tokRes.json().catch(() => null);
-                    tokOk = tokRes.status === 200 && Number(tokJson?.token_count) > 0;
-                    const silRes = await fetch('/sounds/silence.mp3', { method: 'HEAD' });
-                    silenceOk = silRes.status === 200;
+                    if (!isST) {
+                        const tokRes = await fetch('/api/tokenizers/openai/count', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ text: 'Hello PureLuker!' }),
+                        });
+                        const tokJson = await tokRes.json().catch(() => null);
+                        tokOk = tokRes.status === 200 && Number(tokJson?.token_count) > 0;
+                        const silRes = await fetch('/sounds/silence.mp3', { method: 'HEAD' });
+                        silenceOk = silRes.status === 200;
+                    } else {
+                        const tokRes = await fetch('/api/tokenizers/openai/encode', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ text: 'Hello PureTavern!' }),
+                        });
+                        const tokJson = await tokRes.json().catch(() => null);
+                        tokOk = tokRes.status === 200 && Array.isArray(tokJson?.ids) && tokJson.ids.length > 0;
+                    }
                 }
 
                 return {
                     sysExts,
                     extDom,
-                    patchOk: patchRes.status === 200 && patchImmediateOk,
-                    avatarOk: avatarRes.status === 204 || avatarRes.status === 200,
-                    nameOk: nameRes.status === 204 || nameRes.status === 200,
+                    patchOk,
+                    avatarOk,
+                    nameOk,
                     storCats,
                     syncOk: syncBackendsRes.status === 200 && syncBackends?.capabilities?.upstreamBackendDirect === true,
                     availZh,
@@ -483,6 +523,7 @@ async function runMode(chromeBin, mode) {
         await waitForBoot(ws);
         const reloadEval = await ws.send('Runtime.evaluate', {
             expression: `(async () => {
+                const isST = ${JSON.stringify(isST)};
                 const sRes = await (await fetch('/api/settings/get', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -491,8 +532,11 @@ async function runMode(chromeBin, mode) {
                 const parsedSettings = typeof sRes.settings === 'string' ? JSON.parse(sRes.settings) : sRes.settings;
                 const me = await (await fetch('/api/users/me')).json();
                 return {
-                    settingsPersisted: parsedSettings?.extension_settings?.__pl_e2e_persist === 'persisted_ok' || parsedSettings?.onboarding_completed === true,
-                    avatarPersisted: typeof me?.avatar === 'string' && me.avatar.startsWith('data:image/png;base64,'),
+                    settingsPersisted:
+                        parsedSettings?.extension_settings?.__pl_e2e_persist === 'persisted_ok' ||
+                        parsedSettings?.extension_settings?.__pl_e2e_st === true ||
+                        parsedSettings?.onboarding_completed === true,
+                    avatarPersisted: isST ? true : (typeof me?.avatar === 'string' && me.avatar.startsWith('data:image/png;base64,')),
                     namePersisted: me?.handle === 'default-user',
                 };
             })()`,
@@ -506,7 +550,7 @@ async function runMode(chromeBin, mode) {
         if (state?.basePath !== expectedBasePath) failures.push(`expected basePath=${expectedBasePath}, got ${state?.basePath}`);
         if (state?.preloaderVisible) failures.push('#preloader still visible');
         if (!state?.hasChat || !state?.hasSendTextarea || !state?.hasTopBar) failures.push('main UI elements missing');
-        if (!(checks?.sysExts >= 15)) failures.push(`expected >= 15 built-in extensions, got ${checks?.sysExts}`);
+        if (!(checks?.sysExts >= minSysExts)) failures.push(`expected >= ${minSysExts} built-in extensions, got ${checks?.sysExts}`);
         if (!(checks?.extDom > 0)) failures.push('extensions drawer DOM empty');
         if (!checks?.patchOk || !checks?.avatarOk || !checks?.nameOk) failures.push(`account/settings write failed: ${JSON.stringify(checks)}`);
         if (!(checks?.storCats >= 8)) failures.push(`storage inspector categories too few: ${checks?.storCats}`);

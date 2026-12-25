@@ -46,6 +46,7 @@ pub struct ThinProxyRequest {
     pub method: Option<String>,
     pub headers: Option<HashMap<String, String>>,
     pub body: Option<String>,
+    pub body_base64: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -70,6 +71,32 @@ fn encode_base64(input: &[u8]) -> String {
         out.push(if chunk.len() > 2 { TABLE[(triple & 0x3f) as usize] as char } else { '=' });
     }
     out
+}
+
+fn decode_base64(input: &str) -> Result<Vec<u8>, String> {
+    let mut out = Vec::with_capacity(input.len() * 3 / 4);
+    let mut buf: u32 = 0;
+    let mut bits: u32 = 0;
+    for b in input.bytes() {
+        if b.is_ascii_whitespace() || b == b'=' {
+            continue;
+        }
+        let val = match b {
+            b'A'..=b'Z' => (b - b'A') as u32,
+            b'a'..=b'z' => (b - b'a' + 26) as u32,
+            b'0'..=b'9' => (b - b'0' + 52) as u32,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return Err("invalid base64 character".into()),
+        };
+        buf = (buf << 6) | val;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((buf >> bits) & 0xff) as u8);
+        }
+    }
+    Ok(out)
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -129,7 +156,9 @@ async fn pureluker_http_forward(req: ThinProxyRequest) -> Result<ThinProxyRespon
         .request(method, &req.url)
         .timeout(Duration::from_secs(120))
         .headers(build_headers(&req.headers));
-    if let Some(body) = req.body {
+    if let Some(b64) = req.body_base64 {
+        builder = builder.body(decode_base64(&b64)?);
+    } else if let Some(body) = req.body {
         builder = builder.body(body);
     }
     let resp = builder.send().await.map_err(|e| format!("upstream error: {e}"))?;
@@ -153,7 +182,9 @@ async fn pureluker_sse_forward(app: AppHandle, req: ThinProxyRequest) -> Result<
     let method = reqwest::Method::from_str(req.method.as_deref().unwrap_or("POST"))
         .map_err(|e| format!("invalid method: {e}"))?;
     let mut builder = client.request(method, &req.url).headers(build_headers(&req.headers));
-    if let Some(body) = req.body {
+    if let Some(b64) = req.body_base64 {
+        builder = builder.body(decode_base64(&b64)?);
+    } else if let Some(body) = req.body {
         builder = builder.body(body);
     }
     let resp = builder.send().await.map_err(|e| format!("upstream error: {e}"))?;

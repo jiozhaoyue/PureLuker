@@ -85,7 +85,15 @@ const server = http.createServer(async (req, res) => {
   const urlObj = new URL(req.url || '/', `http://${req.headers.host || '127.0.0.1'}`);
 
   if (req.method === 'GET' && urlObj.pathname === '/v1/health') {
-    sendJson(res, 200, { ok: true, service: 'pureluker-cors-proxy', runtime: 'node', version: '1' });
+    sendJson(res, 200, {
+      ok: true,
+      status: 'ok',
+      protocol: 'pure-luker-generation-proxy',
+      protocolVersion: 1,
+      service: 'pureluker-cors-proxy',
+      runtime: 'node',
+      version: '1',
+    });
     return;
   }
 
@@ -95,13 +103,14 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    let spec;
+    let rawSpec;
     try {
-      spec = JSON.parse(await readBody(req));
+      rawSpec = JSON.parse(await readBody(req));
     } catch (err) {
       sendJson(res, 400, { error: `Invalid JSON body: ${err.message}` });
       return;
     }
+    const spec = rawSpec && typeof rawSpec.request === 'object' && rawSpec.request !== null ? rawSpec.request : rawSpec;
 
     if (!spec || typeof spec.url !== 'string' || !/^https?:\/\//i.test(spec.url)) {
       sendJson(res, 400, { error: 'Field "url" must be an http(s) URL' });

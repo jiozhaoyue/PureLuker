@@ -2,6 +2,7 @@ export interface SmartFetchInit {
   method?: string;
   headers?: Record<string, string>;
   body?: string | Uint8Array;
+  signal?: AbortSignal;
   proxyUrl?: string;
   proxyKey?: string;
   /** Internal guard to prevent infinite recursion when called via __HOST_BRIDGE__.fetch. */
@@ -212,6 +213,7 @@ export async function smartFetch(url: string, init: SmartFetchInit = {}): Promis
         ...(qProxy.key ? { 'X-PureLuker-Proxy-Key': qProxy.key } : {}),
       },
       body: JSON.stringify({ url, method, headers, body: bodyStr, bodyBase64 }),
+      signal: init.signal,
     });
     return makeResp(res.status, headersObjToPlain(res.headers), new Uint8Array(await res.arrayBuffer()), 'vscode-proxy');
   }
@@ -223,6 +225,7 @@ export async function smartFetch(url: string, init: SmartFetchInit = {}): Promis
       method,
       headers,
       body: method === 'GET' || method === 'HEAD' ? undefined : (init.body as BodyInit | undefined),
+      signal: init.signal,
     });
     return decodeExternalBridgeResponse(rawRes);
   }
@@ -238,6 +241,7 @@ export async function smartFetch(url: string, init: SmartFetchInit = {}): Promis
         ...(proxyKey ? { 'X-PureLuker-Proxy-Key': proxyKey } : {}),
       },
       body: JSON.stringify({ url, method, headers, body: bodyStr, bodyBase64 }),
+      signal: init.signal,
     });
     return makeResp(res.status, headersObjToPlain(res.headers), new Uint8Array(await res.arrayBuffer()), 'remote-proxy');
   }
@@ -247,8 +251,161 @@ export async function smartFetch(url: string, init: SmartFetchInit = {}): Promis
     method,
     headers,
     body: method === 'GET' || method === 'HEAD' ? undefined : (init.body as BodyInit | undefined),
+    signal: init.signal,
   });
   return makeResp(res.status, headersObjToPlain(res.headers), new Uint8Array(await res.arrayBuffer()), 'direct');
+}
+
+/**
+ * Streaming-aware HTTP forwarder returning a standard Web Response.
+ * Uses Tauri `pureluker_sse_forward` (`pureluker://stream`) and HarmonyOS
+ * `requestInStream` (`window.__purelukerHarmonyStream`) when available, and
+ * passes through real ReadableStream responses for VS Code / remote proxy / direct fetch.
+ */
+export async function smartFetchResponse(url: string, init: SmartFetchInit = {}): Promise<Response> {
+  const method = (init.method || 'GET').toUpperCase();
+  const headers = init.headers ? { ...init.headers } : {};
+  const isBinaryBody = init.body instanceof Uint8Array;
+  const bodyStr = isBinaryBody
+    ? undefined
+    : typeof init.body === 'string'
+      ? init.body
+      : undefined;
+  const bodyBase64 = isBinaryBody ? bytesToBase64(init.body as Uint8Array) : undefined;
+  const textBodyOrFallback = isBinaryBody ? new TextDecoder().decode(init.body as Uint8Array) : bodyStr;
+  const reqId = nextRequestId();
+  const g = globalThis as unknown as Record<string, any>;
+  const wantsStream =
+    /text\/event-stream/i.test(headers.Accept || headers.accept || '') ||
+    (typeof bodyStr === 'string' && /"stream"\s*:\s*true/.test(bodyStr));
+
+  // Tauri 2 true SSE streaming
+  const tauriInvoke = getTauriInvoke();
+  if (tauriInvoke && wantsStream && typeof g.__TAURI__?.event?.listen === 'function') {
+    const encoder = new TextEncoder();
+    let unlisten: (() => void) | null = null;
+    const stream = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        try {
+          unlisten = await g.__TAURI__.event.listen('pureluker://stream', (ev: any) => {
+            const p = ev?.payload;
+            if (!p || p.request_id !== reqId) return;
+            if (p.chunk) controller.enqueue(encoder.encode(String(p.chunk)));
+            if (p.error) {
+              try { controller.error(new Error(String(p.error))); } catch {}
+              unlisten?.();
+              return;
+            }
+            if (p.done) {
+              try { controller.close(); } catch {}
+              unlisten?.();
+            }
+          });
+        } catch (err) {
+          controller.error(err);
+        }
+      },
+      cancel() {
+        try { unlisten?.(); } catch {}
+      },
+    });
+    const status = await tauriInvoke('pureluker_sse_forward', {
+      req: { request_id: reqId, url, method, headers, body: textBodyOrFallback ?? null, body_base64: bodyBase64 ?? null },
+    });
+    return new Response(stream, {
+      status: Number(status) || 200,
+      headers: { 'Content-Type': 'text/event-stream; charset=utf-8' },
+    });
+  }
+
+  // HarmonyOS ArkWeb true SSE streaming
+  if (g.PureLukerHarmonyProxy?.forward && wantsStream) {
+    const encoder = new TextEncoder();
+    const prevHandler = g.__purelukerHarmonyStream;
+    let closed = false;
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        const handler = (raw: string) => {
+          if (closed) return;
+          try {
+            const p = typeof raw === 'string' ? JSON.parse(raw) : raw;
+            if (p?.requestId !== reqId) {
+              if (typeof prevHandler === 'function') prevHandler(raw);
+              return;
+            }
+            if (p.chunk) controller.enqueue(encoder.encode(String(p.chunk)));
+            if (p.done) {
+              closed = true;
+              try { controller.close(); } catch {}
+            }
+          } catch {}
+        };
+        g.__purelukerHarmonyStream = handler;
+        void g.PureLukerHarmonyProxy.forward(
+          JSON.stringify({ requestId: reqId, url, method, headers, body: textBodyOrFallback, bodyBase64, stream: true }),
+        ).catch((err: unknown) => {
+          if (!closed) {
+            closed = true;
+            try { controller.error(err); } catch {}
+          }
+        });
+      },
+      cancel() {
+        closed = true;
+      },
+    });
+    return new Response(stream, {
+      status: 200,
+      headers: { 'Content-Type': 'text/event-stream; charset=utf-8' },
+    });
+  }
+
+  // Direct / proxy / extension-bridge streaming pass-through without buffering
+  const qProxy = resolveQueryProxy();
+  if (qProxy) {
+    return await fetch(qProxy.url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(qProxy.key ? { 'X-PureLuker-Proxy-Key': qProxy.key } : {}) },
+      body: JSON.stringify({ url, method, headers, body: bodyStr, bodyBase64 }),
+      signal: init.signal,
+    });
+  }
+  const bridge = init.skipGlobalBridge ? savedExternalBridge : getExternalBridge();
+  if (bridge && typeof bridge.fetch === 'function' && !isOurWrapper(bridge.fetch)) {
+    return await bridge.fetch(url, {
+      method,
+      headers,
+      body: method === 'GET' || method === 'HEAD' ? undefined : (init.body as BodyInit | undefined),
+      signal: init.signal,
+    });
+  }
+  const { proxyUrl, proxyKey } = getConfiguredProxy(init);
+  if (proxyUrl) {
+    const endpoint = proxyUrl.endsWith('/v1/proxy') ? proxyUrl : `${proxyUrl.replace(/\/+$/, '')}/v1/proxy`;
+    return await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(proxyKey ? { 'X-PureLuker-Proxy-Key': proxyKey } : {}) },
+      body: JSON.stringify({ url, method, headers, body: bodyStr, bodyBase64 }),
+      signal: init.signal,
+    });
+  }
+
+  // Non-streaming Tauri/Harmony fallback to smartFetch
+  if (tauriInvoke || g.PureLukerHarmonyProxy?.forward) {
+    const sfRes = await smartFetch(url, init);
+    const noBody = sfRes.status === 204 || sfRes.status === 205 || sfRes.status === 304;
+    const outHeaders = new Headers(sfRes.headers || {});
+    outHeaders.delete('content-length');
+    outHeaders.delete('content-encoding');
+    return new Response(noBody ? null : (sfRes.bodyBytes as BodyInit), { status: sfRes.status || 200, headers: outHeaders });
+  }
+
+  return await fetch(url, {
+    method,
+    headers,
+    body: method === 'GET' || method === 'HEAD' ? undefined : (init.body as BodyInit | undefined),
+    signal: init.signal,
+  });
 }
 
 function normalizeFetchHeaders(h?: HeadersInit): Record<string, string> {
@@ -279,11 +436,14 @@ async function hostBridgeFetch(input: RequestInfo | URL, init?: RequestInit): Pr
     else if (init.body instanceof URLSearchParams) body = init.body.toString();
     else body = String(init.body);
   }
-  const res = await smartFetch(url, { method, headers, body, skipGlobalBridge: true });
+  const res = await smartFetch(url, { method, headers, body, signal: init?.signal ?? undefined, skipGlobalBridge: true });
   const noBody = res.status === 204 || res.status === 205 || res.status === 304;
+  const outHeaders = new Headers(res.headers || {});
+  outHeaders.delete('content-length');
+  outHeaders.delete('content-encoding');
   return new Response(noBody ? null : (res.bodyBytes as BodyInit), {
     status: res.status || 200,
-    headers: res.headers || {},
+    headers: outHeaders,
   });
 }
 (hostBridgeFetch as unknown as Record<symbol, unknown>)[HOST_BRIDGE_WRAPPER_TAG] = true;

@@ -1,6 +1,7 @@
 import { Buffer } from 'buffer';
 import { vfs } from '../vfs/index.js';
 import { createExpressBridge } from '../bridge/express-bridge.js';
+import { loadBrowserServerPlugins } from '../plugins/browser-plugin-loader.js';
 
 if (!(globalThis as any).global) (globalThis as any).global = globalThis;
 
@@ -79,6 +80,10 @@ export async function bootLukerBackend(opts: {
     mountPrivateEndpoints: true,
   });
   app.set('etag', false);
+  const pluginReports = await loadBrowserServerPlugins(app as any, cliArgs.serverPluginsPath);
+  app.get('/api/pureluker/plugins', (_req: any, res: any) => {
+    res.json({ plugins: pluginReports });
+  });
   apply404Middleware();
 
   await vfs.flush();

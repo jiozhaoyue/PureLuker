@@ -1,6 +1,7 @@
 import { Buffer } from 'buffer';
 import { vfs } from '../vfs/index.js';
 import { createExpressBridge } from '../bridge/express-bridge.js';
+import { loadBrowserServerPlugins } from '../plugins/browser-plugin-loader.js';
 
 if (!(globalThis as any).global) (globalThis as any).global = globalThis;
 
@@ -72,6 +73,25 @@ export async function bootSillyTavernBackend(opts: {
     const seedPath = vfs.existsSync('/app/default/content/settings.json') ? '/app/default/content/settings.json' : null;
     vfs.writeFileSync(defaultSettingsPath, seedPath ? vfs.readFileSync(seedPath) : '{}');
   }
+  const qrDir = '/app/data/default-user/QuickReplies';
+  if (!vfs.existsSync(qrDir)) vfs.mkdirSync(qrDir, { recursive: true });
+  const qrFiles = (vfs.readdirSync(qrDir) as string[]).filter((f) => f.endsWith('.json'));
+  if (qrFiles.length === 0) {
+    vfs.writeFileSync(
+      `${qrDir}/Default.json`,
+      JSON.stringify({
+        version: 2,
+        name: 'Default',
+        disableSend: false,
+        placeBeforeInput: false,
+        injectInput: false,
+        color: 'transparent',
+        onlyBorderColor: false,
+        qrList: [],
+        idIndex: 0,
+      }, null, 4),
+    );
+  }
 
   routeErrorsMod.forwardRouteRejections();
   const app = express();
@@ -109,6 +129,10 @@ export async function bootSillyTavernBackend(opts: {
 
   startupMod.redirectDeprecatedEndpoints(app);
   startupMod.setupPrivateEndpoints(app);
+  const pluginReports = await loadBrowserServerPlugins(app as any, '/app/plugins');
+  app.get('/api/pureluker/plugins', (_req: any, res: any) => {
+    res.json({ plugins: pluginReports });
+  });
   app.use(routeErrorsMod.routeErrorMiddleware);
 
   await settingsMod.init();

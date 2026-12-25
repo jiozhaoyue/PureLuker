@@ -431,7 +431,26 @@ self.addEventListener('fetch', (event) => {
   // native <script>, <link>, and dynamic import() never 404 on static hosts.
   if (url.pathname.includes('/scripts/extensions/third-party/')) {
     const marker = '/scripts/extensions/third-party/';
-    const relKey = 'scripts/extensions/third-party/' + url.pathname.slice(url.pathname.indexOf(marker) + marker.length);
+    const relExt = decodeURIComponent(url.pathname.slice(url.pathname.indexOf(marker) + marker.length));
+    const vfsKey = '/app/public/scripts/extensions/third-party/' + relExt;
+    const extMime = {
+      '.js': 'application/javascript; charset=utf-8',
+      '.mjs': 'application/javascript; charset=utf-8',
+      '.cjs': 'application/javascript; charset=utf-8',
+      '.css': 'text/css; charset=utf-8',
+      '.json': 'application/json; charset=utf-8',
+      '.html': 'text/html; charset=utf-8',
+      '.svg': 'image/svg+xml',
+      '.png': 'image/png',
+      '.jpg': 'image/jpeg',
+      '.jpeg': 'image/jpeg',
+      '.webp': 'image/webp',
+      '.woff2': 'font/woff2',
+      '.wasm': 'application/wasm',
+      '.txt': 'text/plain; charset=utf-8',
+    };
+    const dotIdx = relExt.lastIndexOf('.');
+    const ctGuess = (dotIdx >= 0 && extMime[relExt.slice(dotIdx).toLowerCase()]) || 'application/octet-stream';
     event.respondWith(
       new Promise((resolve) => {
         const reqOpen = indexedDB.open('${DB_NAME}');
@@ -445,18 +464,17 @@ self.addEventListener('fetch', (event) => {
               return;
             }
             const tx = db.transaction('vfs', 'readonly');
-            const getReq = tx.objectStore('vfs').get(relKey);
+            const getReq = tx.objectStore('vfs').get(vfsKey);
             getReq.onerror = () => { db.close(); resolve(fetch(req)); };
             getReq.onsuccess = () => {
               const rec = getReq.result;
               db.close();
-              if (rec === undefined) {
+              if (!rec || rec.kind !== 'file' || !rec.bytes) {
                 resolve(fetch(req));
                 return;
               }
-              const ct = (typeof rec === 'object' && rec && rec.contentType) || 'application/octet-stream';
-              const body = typeof rec === 'string' ? rec : (rec && rec.content !== undefined ? rec.content : '');
-              resolve(new Response(body, { status: 200, headers: { 'Content-Type': ct } }));
+              const body = rec.bytes instanceof Uint8Array ? rec.bytes : new Uint8Array(rec.bytes);
+              resolve(new Response(body, { status: 200, headers: { 'Content-Type': ctGuess } }));
             };
           } catch {
             resolve(fetch(req));

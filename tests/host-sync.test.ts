@@ -2,18 +2,23 @@ import { describe, it, expect } from 'vitest';
 import { createHostSyncApi, SNAPSHOT_SCHEMA } from '../src/shim/host-sync.js';
 
 function createMemVfsHandle(initial: Record<string, string> = {}) {
-  const map = new Map<string, Uint8Array>();
+  const map = new Map<string, string>();
   for (const [k, v] of Object.entries(initial)) {
-    map.set(k, new TextEncoder().encode(v));
+    map.set(k, Buffer.from(v, 'utf8').toString('base64'));
   }
   return {
     exportWritableFiles() {
-      const out: Record<string, Uint8Array> = {};
+      const out: Record<string, string> = {};
       for (const [k, v] of map.entries()) out[k] = v;
       return out;
     },
-    async importWritableFiles(files: Record<string, Uint8Array>) {
-      for (const [k, v] of Object.entries(files)) map.set(k, v);
+    async importWritableFiles(files: Record<string, string>) {
+      let n = 0;
+      for (const [k, v] of Object.entries(files)) {
+        map.set(k, v);
+        n += 1;
+      }
+      return n;
     },
     map,
   };
@@ -48,7 +53,7 @@ describe('VFS host-sync snapshot & remote sync', () => {
 
     const res = await dstSync.importSnapshot(snap);
     expect(res.imported).toBe(1);
-    const restored = new TextDecoder().decode(dstVfs.map.get('/app/data/default-user/settings.json'));
+    const restored = Buffer.from(dstVfs.map.get('/app/data/default-user/settings.json')!, 'base64').toString('utf8');
     expect(restored).toBe('{"theme":"Dark"}');
   });
 });

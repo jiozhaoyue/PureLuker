@@ -27,7 +27,8 @@ function getNativeOrSmartFetch(): typeof globalThis.fetch {
 }
 
 function wrapResponse(res: globalThis.Response): any {
-  const nodeBody = res.body ? Readable.fromWeb(res.body) : Readable.from([]);
+  let cachedBody: any = null;
+  let bodyConsumed = false;
   return {
     ok: res.ok,
     status: res.status,
@@ -36,13 +37,21 @@ function wrapResponse(res: globalThis.Response): any {
     url: res.url,
     redirected: res.redirected,
     type: res.type,
-    body: nodeBody,
-    bodyUsed: res.bodyUsed,
-    text: () => res.text(),
-    json: () => res.json(),
-    arrayBuffer: () => res.arrayBuffer(),
-    blob: () => res.blob(),
-    buffer: async () => Buffer.from(await res.arrayBuffer()),
+    get body() {
+      if (!cachedBody) {
+        bodyConsumed = true;
+        cachedBody = res.body ? Readable.fromWeb(res.body) : Readable.from([]);
+      }
+      return cachedBody;
+    },
+    get bodyUsed() {
+      return bodyConsumed || res.bodyUsed;
+    },
+    text: () => { bodyConsumed = true; return res.text(); },
+    json: () => { bodyConsumed = true; return res.json(); },
+    arrayBuffer: () => { bodyConsumed = true; return res.arrayBuffer(); },
+    blob: () => { bodyConsumed = true; return res.blob(); },
+    buffer: async () => { bodyConsumed = true; return Buffer.from(await res.arrayBuffer()); },
     clone: () => wrapResponse(res.clone()),
   };
 }

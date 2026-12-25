@@ -11,7 +11,7 @@
   "manifestFile": "shim/route-manifest.json",
   "mountPrefix": "/PureLuker",
   "shimFilename": "pureluker-shim.js",
-  "emitUniversalShim": false,
+  "emitUniversalShim": true,
   "includeDocs": true,
   "includeIcons": true
 }

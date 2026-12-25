@@ -2,7 +2,7 @@ import { GenerationTransportState } from './transport-state.js';
 import { RemoteBackendClient } from './remote-backend-client.js';
 import { NativeBackendClient } from './native-backend-client.js';
 import { installTransportUi } from './transport-ui.js';
-import { installGlobalSmartFetch } from './smart-fetch.js';
+import { installGlobalSmartFetch, smartFetchResponse } from './smart-fetch.js';
 import { installMultiWebViewGlue } from './multi-webview.js';
 import { installDynamicBranding } from './branding.js';
 import { createHostSyncApi, type VfsSyncHandle } from './host-sync.js';
@@ -149,24 +149,43 @@ if (HOST_MODE !== 'host') {
   const nativeClient = new NativeBackendClient(nativeFetch, transportState);
   const appVersion = typeof __PURELUKER_VERSION__ !== 'undefined' ? __PURELUKER_VERSION__ : '0.0.1';
 
-  // Wire upstream backend's outbound node-fetch to browser direct fetch / remote CORS proxy
+  // Wire upstream backend's outbound node-fetch to remote PT/PL v1 proxy or unified smartFetch
+  // (Tauri / HarmonyOS / VS Code loopback proxy / external CORS extension bridge / stateless proxy / direct).
   g.__PURELUKER_OUTBOUND_FETCH__ = async (url: string, init?: RequestInit): Promise<Response> => {
     void webPlatform.acquireWakeLock();
     try {
       const targetUrl = String(url);
+      const method = (init?.method || 'GET').toUpperCase();
+      const plainHeaders: Record<string, string> = {};
+      if (init?.headers) {
+        new Headers(init.headers).forEach((v, k) => { plainHeaders[k] = v; });
+      }
       if (transportState.mode === 'remote' && transportState.getConnectedRemote()) {
-        const remote = transportState.getConnectedRemote()!;
-        const proxyBase = String(remote.baseUrl).replace(/\/+$/, '');
-        const headers = new Headers(init?.headers || {});
-        if (remote.key && !headers.has('Authorization')) {
-          headers.set('Authorization', `Bearer ${remote.key}`);
+        let bodyStr: string | null = null;
+        if (method !== 'GET' && method !== 'HEAD' && init?.body != null) {
+          if (typeof init.body === 'string') bodyStr = init.body;
+          else if (init.body instanceof URLSearchParams) bodyStr = init.body.toString();
+          else if (init.body instanceof Uint8Array) bodyStr = new TextDecoder().decode(init.body);
+          else if (init.body instanceof ArrayBuffer) bodyStr = new TextDecoder().decode(new Uint8Array(init.body));
+          else bodyStr = String(init.body);
         }
-        return await nativeFetch(`${proxyBase}/proxy/${encodeURIComponent(targetUrl)}`, {
-          ...init,
-          headers,
+        return await remoteClient.sendProxy(targetUrl, {
+          method: method === 'GET' ? 'GET' : 'POST',
+          headers: plainHeaders,
+          body: bodyStr,
+          signal: init?.signal ?? undefined,
         });
       }
-      return await nativeFetch(targetUrl, init);
+      let body: string | Uint8Array | undefined;
+      if (method !== 'GET' && method !== 'HEAD' && init?.body != null) {
+        if (typeof init.body === 'string') body = init.body;
+        else if (init.body instanceof Uint8Array) body = init.body;
+        else if (init.body instanceof ArrayBuffer) body = new Uint8Array(init.body);
+        else if (typeof Blob !== 'undefined' && init.body instanceof Blob) body = new Uint8Array(await init.body.arrayBuffer());
+        else if (init.body instanceof URLSearchParams) body = init.body.toString();
+        else body = String(init.body);
+      }
+      return await smartFetchResponse(targetUrl, { method, headers: plainHeaders, body, signal: init?.signal ?? undefined });
     } finally {
       void webPlatform.releaseWakeLock();
     }

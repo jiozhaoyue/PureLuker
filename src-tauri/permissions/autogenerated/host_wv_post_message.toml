@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-host-wv-post-message"
+description = "Enables the host_wv_post_message command without any pre-configured scope."
+commands.allow = ["host_wv_post_message"]
+
+[[permission]]
+identifier = "deny-host-wv-post-message"
+description = "Denies the host_wv_post_message command without any pre-configured scope."
+commands.deny = ["host_wv_post_message"]

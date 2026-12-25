@@ -72,9 +72,9 @@ function normalizePosix(p) {
   return path.posix.normalize(p).replace(/^\/+/, '').replace(/^\.\//, '');
 }
 
-// Optional heavy lazy-loaded chunks & redundant legacy font fallbacks excluded from default Lite single-file HTML.
+// Optional heavy lazy-loaded chunks, redundant legacy fonts, and dev-only files excluded from default Lite single-file HTML.
 // Pass --full or --flavor=full to embed everything for strictly air-gapped offline archives.
-const OPTIONAL_HEAVY_RE = /^(?:tiktoken\.browser\.js|just-bash\.browser\.js|pure-shim\.js|scripts\/extensions\/tts\/lib\/kokoro\.web\.js|lib\/pdf\.worker\.min\.mjs|lib\/pdf\.min\.mjs|webfonts\/.*\.(?:woff|ttf))$/;
+const OPTIONAL_HEAVY_RE = /^(?:tiktoken\.browser\.js|just-bash\.browser\.js|pure-shim\.js|AGENTS\.md|global\.d\.ts|jsconfig\.json|lib-bundle-(?:core|optional|codemirror)\.js|scripts\/extensions\/tts\/lib\/kokoro\.web\.js|lib\/pdf\.worker\.min\.mjs|lib\/pdf\.min\.mjs|webfonts\/NotoSans(?:Mono)?\/.*|webfonts\/.*\.(?:woff|ttf))$/;
 
 const allAbsFiles = walkAllFiles(distWeb)
   .sort()
@@ -153,6 +153,17 @@ for (const absPath of allAbsFiles) {
   entries.push([relPath, getMime(relPath), offset, buf.length]);
   chunks.push(buf);
   offset += buf.length;
+}
+
+// In Lite mode, provide empty stubs for excluded NotoSans stylesheet.css links so <link> never 404s.
+if (!INCLUDE_OPTIONAL_HEAVY) {
+  for (const cssRel of ['webfonts/NotoSans/stylesheet.css', 'webfonts/NotoSansMono/stylesheet.css']) {
+    if (allRelSet.has(cssRel)) continue;
+    const stub = Buffer.from('/* Excluded in Lite single-file build; system fonts used. */\n', 'utf8');
+    entries.push([cssRel, 'text/css; charset=utf-8', offset, stub.length]);
+    chunks.push(stub);
+    offset += stub.length;
+  }
 }
 
 const metaBuf = Buffer.from(JSON.stringify(entries), 'utf8');

@@ -1,7 +1,18 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "identifier": "default",
-  "description": "Default capability for PureLuker thin WebView shell",
+  "description": "Default capability for PureLuker main WebView shell",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": [
+    "core:default",
+    "allow-pureluker-http-forward",
+    "allow-pureluker-sse-forward",
+    "allow-host-wv-open",
+    "allow-host-wv-show",
+    "allow-host-wv-hide",
+    "allow-host-wv-close",
+    "allow-host-wv-inject-script",
+    "allow-host-wv-post-message",
+    "allow-host-wv-emit-host"
+  ]
 }

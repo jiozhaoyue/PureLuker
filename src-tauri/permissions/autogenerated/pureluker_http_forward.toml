@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pureluker-http-forward"
+description = "Enables the pureluker_http_forward command without any pre-configured scope."
+commands.allow = ["pureluker_http_forward"]
+
+[[permission]]
+identifier = "deny-pureluker-http-forward"
+description = "Denies the pureluker_http_forward command without any pre-configured scope."
+commands.deny = ["pureluker_http_forward"]

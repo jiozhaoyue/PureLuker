@@ -3,6 +3,8 @@
 package main
 
 import (
+	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"log"
@@ -14,10 +16,12 @@ import (
 )
 
 type proxySpec struct {
-	URL     string            `json:"url"`
-	Method  string            `json:"method"`
-	Headers map[string]string `json:"headers"`
-	Body    string            `json:"body"`
+	URL        string            `json:"url"`
+	Method     string            `json:"method"`
+	Headers    map[string]string `json:"headers"`
+	Body       string            `json:"body"`
+	BodyBase64 string            `json:"bodyBase64"`
+	Request    *proxySpec        `json:"request"`
 }
 
 var hopByHop = map[string]bool{
@@ -63,7 +67,8 @@ func main() {
 			return
 		}
 		writeJSON(w, allowOrigin, http.StatusOK, map[string]any{
-			"ok": true, "service": "pureluker-cors-proxy", "runtime": "go", "version": "1",
+			"ok": true, "status": "ok", "protocol": "pure-luker-generation-proxy", "protocolVersion": 1,
+			"service": "pureluker-cors-proxy", "runtime": "go", "version": "1",
 		})
 	})
 
@@ -86,10 +91,14 @@ func main() {
 			}
 		}
 
-		var spec proxySpec
-		if err := json.NewDecoder(io.LimitReader(r.Body, 16<<20)).Decode(&spec); err != nil {
+		var rawSpec proxySpec
+		if err := json.NewDecoder(io.LimitReader(r.Body, 16<<20)).Decode(&rawSpec); err != nil {
 			writeJSON(w, allowOrigin, http.StatusBadRequest, map[string]string{"error": "Invalid JSON: " + err.Error()})
 			return
+		}
+		spec := rawSpec
+		if rawSpec.Request != nil {
+			spec = *rawSpec.Request
 		}
 		if !strings.HasPrefix(strings.ToLower(spec.URL), "http://") && !strings.HasPrefix(strings.ToLower(spec.URL), "https://") {
 			writeJSON(w, allowOrigin, http.StatusBadRequest, map[string]string{"error": "url must be http(s)"})
@@ -101,8 +110,17 @@ func main() {
 		}
 
 		var bodyReader io.Reader
-		if method != http.MethodGet && method != http.MethodHead && spec.Body != "" {
-			bodyReader = strings.NewReader(spec.Body)
+		if method != http.MethodGet && method != http.MethodHead {
+			if spec.BodyBase64 != "" {
+				decoded, decErr := base64.StdEncoding.DecodeString(spec.BodyBase64)
+				if decErr != nil {
+					writeJSON(w, allowOrigin, http.StatusBadRequest, map[string]string{"error": "Invalid bodyBase64: " + decErr.Error()})
+					return
+				}
+				bodyReader = bytes.NewReader(decoded)
+			} else if spec.Body != "" {
+				bodyReader = strings.NewReader(spec.Body)
+			}
 		}
 		upReq, err := http.NewRequestWithContext(r.Context(), method, spec.URL, bodyReader)
 		if err != nil {

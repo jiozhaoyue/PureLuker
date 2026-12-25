@@ -1,4 +1,5 @@
 """PureLuker Stateless CORS Proxy (Python FastAPI + httpx). License: AGPL-3.0-only."""
+import base64
 import os
 from typing import Dict, Optional
 
@@ -27,40 +28,54 @@ app.add_middleware(
 
 
 class ProxySpec(BaseModel):
-    url: str
+    url: Optional[str] = None
     method: str = "POST"
     headers: Dict[str, str] = {}
     body: Optional[str] = None
+    bodyBase64: Optional[str] = None
+    request: Optional["ProxySpec"] = None
 
 
 @app.get("/v1/health")
 async def health():
-    return {"ok": True, "service": "pureluker-cors-proxy", "runtime": "python", "version": "1"}
+    return {
+        "ok": True,
+        "status": "ok",
+        "protocol": "pure-luker-generation-proxy",
+        "protocolVersion": 1,
+        "service": "pureluker-cors-proxy",
+        "runtime": "python",
+        "version": "1",
+    }
 
 
 @app.post("/v1/proxy")
 async def proxy(
-    spec: ProxySpec,
+    raw_spec: ProxySpec,
     x_pureluker_proxy_key: Optional[str] = Header(default=None),
     authorization: Optional[str] = Header(default=None),
 ):
+    spec = raw_spec.request if raw_spec.request is not None else raw_spec
     if PROXY_KEY:
         bearer = authorization[7:] if authorization and authorization.startswith("Bearer ") else None
         if x_pureluker_proxy_key != PROXY_KEY and bearer != PROXY_KEY:
             raise HTTPException(status_code=401, detail="Unauthorized")
 
-    if not spec.url.lower().startswith(("http://", "https://")):
+    if not spec.url or not spec.url.lower().startswith(("http://", "https://")):
         raise HTTPException(status_code=400, detail="url must be http(s)")
 
     out_headers = {k: v for k, v in spec.headers.items() if k.lower() not in HOP_BY_HOP}
     method = spec.method.upper()
 
     client = httpx.AsyncClient(timeout=None)
+    content = None
+    if method not in ("GET", "HEAD"):
+        content = base64.b64decode(spec.bodyBase64) if spec.bodyBase64 else spec.body
     req = client.build_request(
         method,
         spec.url,
         headers=out_headers,
-        content=None if method in ("GET", "HEAD") else spec.body,
+        content=content,
     )
     resp = await client.send(req, stream=True)
 

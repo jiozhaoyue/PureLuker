@@ -11,7 +11,7 @@ const LIMITS = {
   maxShimBytes: 250 * 1024,
   maxBackendBytes: 6 * 1024 * 1024,
   maxSoundFileBytes: 200 * 1024,
-  maxSinglefileLiteBytes: 22 * 1024 * 1024,
+  maxSinglefileLiteBytes: 18 * 1024 * 1024,
   maxSinglefileFullBytes: 70 * 1024 * 1024,
 };
 

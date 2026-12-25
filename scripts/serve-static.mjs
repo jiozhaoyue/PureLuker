@@ -36,10 +36,17 @@ if (!fs.existsSync(path.join(webRoot, 'index.html'))) {
 }
 
 const server = http.createServer((req, res) => {
-  const reqPath = decodeURIComponent((req.url || '/').split('?')[0]);
+  let reqPath;
+  try {
+    reqPath = decodeURIComponent((req.url || '/').split('?')[0]);
+  } catch {
+    res.writeHead(400);
+    res.end('Bad Request');
+    return;
+  }
   const safePath = path.normalize(reqPath).replace(/^(\.\.[/\\])+/, '');
-  let filePath = path.join(webRoot, safePath);
-  if (!filePath.startsWith(webRoot)) {
+  let filePath = path.resolve(webRoot, '.' + (safePath.startsWith('/') ? safePath : '/' + safePath));
+  if (filePath !== webRoot && !filePath.startsWith(webRoot + path.sep)) {
     res.writeHead(403);
     res.end('Forbidden');
     return;
@@ -64,5 +71,5 @@ const server = http.createServer((req, res) => {
 server.listen(port, host, () => {
   console.log(`PureLuker dev server listening at http://${host}:${port}/`);
   console.log(`Docs available at            http://${host}:${port}/docs/`);
-  console.log('Tip: Open in a real browser if you use browser extensions such as browser extensions.');
+  console.log('Tip: Open in a real browser if you use Chrome/Edge extensions.');
 });

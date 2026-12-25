@@ -1,0 +1,10 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "identifier": "multi-webview-emit-only",
+  "description": "Minimal capability for secondary external WebViews (pl_wv_*): permits only host_wv_emit_host message forwarding back to the main window.",
+  "windows": ["pl_wv_*"],
+  "remote": {
+    "urls": ["https://**", "http://**"]
+  },
+  "permissions": ["allow-host-wv-emit-host"]
+}

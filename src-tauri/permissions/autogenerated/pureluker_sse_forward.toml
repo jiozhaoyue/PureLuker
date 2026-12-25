@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pureluker-sse-forward"
+description = "Enables the pureluker_sse_forward command without any pre-configured scope."
+commands.allow = ["pureluker_sse_forward"]
+
+[[permission]]
+identifier = "deny-pureluker-sse-forward"
+description = "Denies the pureluker_sse_forward command without any pre-configured scope."
+commands.deny = ["pureluker_sse_forward"]

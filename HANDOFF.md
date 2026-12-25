@@ -1,33 +1,67 @@
 # PureLuker 交接文档（HANDOFF）
 
-- **日期**：2026-12-25
-- **版本**：`0.0.1`（三轨 SemVer 发布规则见 [RELEASING.md](./RELEASING.md)，代码仓零 `dist/`、零 `.upstream/`）
+- **更新日期**：2026-12-25
+- **当前版本**：`0.1.0-rc.2`（代码仓零 `dist/`、零 `.upstream/`）
 - **在线入口**：
   - PureLuker（Web/PWA）：https://jiozhaoyue.github.io/PureLuker/
   - PureTavern（SillyTavern 自动化矩阵）：https://jiozhaoyue.github.io/PureLuker/st/
-  - Docs（Luker Editorial Manuscript 深色风）：https://jiozhaoyue.github.io/PureLuker/docs/
+  - Docs：https://jiozhaoyue.github.io/PureLuker/docs/
   - 通用寄生单文件：`https://jiozhaoyue.github.io/PureLuker/pure-shim.js`
-  - Docker：`ghcr.io/jiozhaoyue/pureluker:dev` / `:latest`
+  - Docker：`ghcr.io/jiozhaoyue/pureluker`
 
-## 一、已完成基线（双端 0 degraded）
+## 一、本轮已完成并验绿事项
 
-1. **完全独立与零私有协议**
-   - 仅保留 4 种标准运行形态：`frontend`（IndexedDB + 标准 OpenAI-compatible CORS 直连，全量透传温度/top_p/top_k/min_p/惩罚项/stop/seed/tools/response_format/reasoning_effort）、`remote`（PT/PL v1 远程代理）、`native`（直连运行中的 ST / Luker 后端）、`host`（同源寄生旁路，零拦截放行）。
-2. **双目标契约全对齐（0 条 `degraded`）**
-   - **Luker**（[shim/route-manifest.json](./shim/route-manifest.json)）：`504` 总路由 → **`216` 已真实前端化 / `6` 只读空探测 / `282` 明确需后端（HTTP `501`） / `0` degraded**。
-   - **SillyTavern**（[shim/route-manifest.sillytavern.json](./shim/route-manifest.sillytavern.json)）：`339` 总路由 → **`119` 已真实前端化 / `1` 只读空探测 / `219` 明确需后端（HTTP `501`） / `0` degraded**。
-3. **语义保真度与浏览器极限能力全还原**
-   - **角色卡 PNG `tEXt`（`chara`/`ccv3`）二进制编解码**：[src/shim/png-card.ts](./src/shim/png-card.ts) 纯 TypeScript 零依赖实现，已接入 `/api/characters/import` 与 `/api/characters/export`（支持 `format: 'png'`）。
-   - **聊天真实 JSONL 导出与群聊合并/拆分**：实现 `/api/chats/export`、`/api/chats/export/ticket`、`/api/chats/export/download/:ticket`、`/api/chats/group/merge|split|info|delete` 与 SillyTavern 别名（`/api/characters/rename`、`/api/chats/rename`、`/api/themes/delete`）。
-   - **内置 Agent 与插件底座**：`just-bash/browser` 懒加载虚拟 Bash 分块（自动跟随 `document.currentScript.src`）、`memory-graph` 本地余弦向量库、`skills` 打包/解包/导入、媒体清理（`/api/media/*`）、瞬时会话关闭、内置文档与诊断导出（`/api/debug/export`）、CJK+Latin 分词可逆编码器。
-   - **寄生切换与快照/同源同步 UI**：[src/shim/host-sync.ts](./src/shim/host-sync.ts) 已接入 [src/shim/transport-ui.ts](./src/shim/transport-ui.ts)，支持一键导出/导入快照 JSON、同源拉取/回灌与宿主/纯前端切换。
-4. **多端交付与自动化 CI**
-   - 双目标 `[luker, sillytavern]` CI 矩阵（`tsc --noEmit`、`scan-contracts`、构建、`vitest` 23/23、无头 Chromium 子路径 E2E）、Pages 自动部署（`/`、`/st/`、`/docs/`、`pure-shim.js`）、Tauri 2 桌面与 Android APK 发布流、clone 一键启动脚本与 Docker 双模。
+### 1. 外部授权台账（`cross-ops-repo`）
+- 已提交并推送 `/home/jiozhaoyue/docker/luker`（`read-only`）登记，远端 SHA：`2ad3688deb6c611abf8723ae648ff6279dfd0860`。
+- `ST-pack-transfer` 原已在 `st-ecosystem` 与 `allowed_paths` 内。
 
-## 二、物理边界（HTTP `501`，需切换 `native` / `host` 模式）
+### 2. `ST-pack-transfer` 接入 `PureLuker`（`pl`）宿主识别与图标
+- 已变基并推送，远端 SHA：`71cfac9f5b31d8a9b6f08669bf4afbf51af1a029`。
+- `src/core/host-capabilities.js`：新增 `pl: 'PureLuker'`、`HOST_MATRIX.pl`（对齐 Luker 后端能力）与 `HOST_CAPABILITIES.assetList.pl`。
+- `src/ui/host-bridge.js`：`HOST_REGISTRY` 最前注册 `pl`（`globalFlag: '__PURELUKER_SHIM__'`，优先于 `luker`/`st`），`hostLayoutCode('pl') -> 'l'`，补齐恢复端点、选择透传与账户窗口映射。
+- `src/data/ui-tokens.js`、`src/data/target-ui.js`、`src/ui/workbench-view.js`：新增 `pl` 品牌令牌、`PL` 徽标及由 `PureLuker/assets/icons/favicon.svg` 字节级编码的 `ICON_PL`。
+- 验收：`detect-host` / `target-ui` / `st-restore-plan` / `single-source-guard` **101/101 PASS**，`npm run build` PASS（2.44s）。
 
-- 多标签页服务端 WebSocket 监听（`/api/ai/ws-bridge`）
-- 服务端 `git` 扩展安装/更新/切分支与 Node.js 服务端插件（`/api/extensions/*`、`/api/plugins/*`）
-- 服务端多租户鉴权、磁盘同步与定时备份（`/api/users/*`、`/api/sync/*`、`/api/backups/*`）
-- 无 CORS 第三方网页抓取/搜索爬虫代理、Node.js V8 堆采样、非 OpenAI 服务端代理与本地媒体二进制（SD/TTS/STT/Horde/Kobold/NovelAI/Azure/Coqui/Rerank）
-- Tauri 桌面版与 Android APK 的 WebView 无法安装 Chrome 扩展（如需配合 AIStudioBridge，必须在纯前端 + 真实浏览器运行）
+### 3. `PureLuker` / `PureTavern` 核心缺陷修复与升级
+- **修复 `node-fetch` 锁流崩溃**：[src/runtime/shims/pkgs/node-fetch.ts](./src/runtime/shims/pkgs/node-fetch.ts) 改为懒加载 `body` getter，消除 `body stream already read`（ST `/api/horde/text-models` 500 → 200）。
+- **修复 `PureTavern` 首启 `QR could not be saved`（HTTP 400）**：[src/runtime/targets/sillytavern.ts](./src/runtime/targets/sillytavern.ts) 空 `QuickReplies/` 自动种入标准 `Default.json`。
+- **修复 `host-sync` 契约崩溃并补齐角色/预设同步**：[src/shim/host-sync.ts](./src/shim/host-sync.ts) 修复 `string`/`Uint8Array` base64 错配，补齐角色 PNG `export/import` 与 OpenAI `/api/presets/save` 双向同步；[tests/host-sync.test.ts](./tests/host-sync.test.ts) 移除假 Mock。
+- **修复 Service Worker 第三方扩展 404**：[scripts/build.mjs](./scripts/build.mjs) 对齐 VFS 真实 IndexedDB `keyPath: 'path'`、`/app/public/scripts/extensions/third-party/...` 前缀与 `rec.bytes`。
+- **统一四端代理协议与真 SSE 流式**：
+  - [src/shim/smart-fetch.ts](./src/shim/smart-fetch.ts) 新增 `smartFetchResponse()` 接入 Tauri `pureluker_sse_forward` 与 Harmony `requestInStream` 流式转发，透传 `AbortSignal` 并剥离解压后 `content-length`/`content-encoding`。
+  - [src/shim/entry.ts](./src/shim/entry.ts) 后端出站 `node-fetch` 改为统一走 `remoteClient.sendProxy` / 静态导入 `smartFetchResponse`。
+  - [proxy/node/server.mjs](./proxy/node/server.mjs)、[proxy/go/main.go](./proxy/go/main.go)、[proxy/python/app.py](./proxy/python/app.py) 统一兼容 `PT/PL v1` 健康检查、嵌套/扁平请求体与 `bodyBase64`。
+- **多端薄壳修复与 Tauri v2 最小权限**：
+  - [src-tauri/src/lib.rs](./src-tauri/src/lib.rs) 补齐 `body_base64` 解码（HTTP + SSE）；`Cargo.lock` 对齐 `0.1.0-rc.2`。
+  - [src-tauri/build.rs](./src-tauri/build.rs)、[src-tauri/capabilities/default.json](./src-tauri/capabilities/default.json)、[src-tauri/capabilities/multi-webview.json](./src-tauri/capabilities/multi-webview.json)：声明全部 9 个自定义命令权限，子窗口 `pl_wv_*` 仅授权 `allow-host-wv-emit-host`，不暴露 SSRF 转发权限。
+  - [apps/harmony/entry/src/main/ets/local/LocalBackendProxy.ets](./apps/harmony/entry/src/main/ets/local/LocalBackendProxy.ets) 补齐 `bodyBase64`；[MultiWebViewBridge.ets](./apps/harmony/entry/src/main/ets/local/MultiWebViewBridge.ets) 复用实例切换 URL 时调用 `loadUrl`。
+  - [apps/vscode-extension/src/extension.ts](./apps/vscode-extension/src/extension.ts) 与 [scripts/serve-static.mjs](./scripts/serve-static.mjs) 增加 `decodeURIComponent` 异常处理与严格路径前缀校验，缺失静态文件不再 fallback 成 `index.html`。
+- **纯 JS 服务端插件加载器**：新增 [src/runtime/plugins/browser-plugin-loader.ts](./src/runtime/plugins/browser-plugin-loader.ts) 并接入 [src/runtime/targets/luker.ts](./src/runtime/targets/luker.ts)、[src/runtime/targets/sillytavern.ts](./src/runtime/targets/sillytavern.ts)（暴露 `GET /api/pureluker/plugins`，对原生依赖/CJS 插件诚实标注 `unsupported_native`）。
+- **产物、体积预算与 CI**：
+  - [targets/luker.json](./targets/luker.json) 开启 `emitUniversalShim: true`（产出 `dist/web/pure-shim.js`）。
+  - [.github/workflows/sillytavern.yml](./.github/workflows/sillytavern.yml) 补上 `src/runtime/**` 触发路径。
+  - [scripts/build-singlefile.mjs](./scripts/build-singlefile.mjs) Lite 模式排除冗余 `NotoSans*` 字体与开发文件并为 `NotoSans*/stylesheet.css` 注入空桩；[scripts/check-glue-budget.mjs](./scripts/check-glue-budget.mjs) 恢复 `18 MB` 硬上限（实测 PureLuker **13.32 MB**、PureTavern **7.45 MB**）。
+  - [scripts/e2e-verify.mjs](./scripts/e2e-verify.mjs) 适配 `sillytavern` 目标断言。
+- **SQLite 级属性测试基座**：新增 `fast-check`（devDependency），[tests/vfs-property.test.ts](./tests/vfs-property.test.ts)、[tests/express-bridge-property.test.ts](./tests/express-bridge-property.test.ts)、[tests/browser-plugin-loader.test.ts](./tests/browser-plugin-loader.test.ts)。
+
+### 4. 已完成验收
+- `npm run typecheck`：PASS
+- `npm test`（`vitest`）：**8 文件 18/18 PASS**（含 `fast-check` VFS 4000 次随机操作模型对照、二进制往返、ExpressBridge 随机二进制/流式测试）
+- `scan-contracts`：`luker` 492/504 PASS；`sillytavern` 327/339 PASS
+- `build` + `build-singlefile --flavor=lite` + `check:glue`：**全部 PASS**（`pureluker-shim.js` 53.5 KB、`PureLuker` Lite 13.32 MB、`PureTavern` Lite 7.45 MB）
+- `cargo check --offline`（含 `AppManifest` 与 `multi-webview.json`）：**PASS**（5.83s）
+- `go vet ./...`、`py_compile`、`proxy/node` health smoke：**全部 PASS**
+- 插件加载器接入后双目标 4 模式 E2E：**PureLuker 4/4 PASS**（`sysExts=19`）、**PureTavern 4/4 PASS**（`sysExts=14`），均 `httpErr=0 / consoleErr=0 / exc=0 / reload=true`（含 `subpath-https`、`root-http`、`singlefile-http`、`singlefile-file`）。
+- Docker 真实数据（只读取样，零密钥）+ 6 个社区扩展（含 `JS-Slash-Runner`）导入导出往返与刷新持久化：**PASS**（551,901B PNG 角色卡字节级一致，6 个扩展 `discover` 与 `manifest.json` 200 在强刷后保留）
+
+## 二、未完成项（下轮接手即做）
+
+1. **纯 JS 服务端插件 + `JS-Slash-Runner` 运行态深测**：
+   - 在无头 Chromium 中向 `/app/plugins/hello-esm/` 注入纯 JS ESM 插件并重载验收 `GET /api/pureluker/plugins` 与 `GET /api/plugins/hello-esm/ping`。
+   - 对 `/home/jiozhaoyue/docker/luker/plugins` 下两个真实服务端插件（`ST-Delegation-of-authority`、`ST-Vertex-PayGo-Server`）核验 `/api/pureluker/plugins` 诚实分类输出。
+   - 在无头 Chromium 中加载并执行 `JS-Slash-Runner`（酒馆脚本助手）主入口 JS bundle，验证实际脚本执行态（当前仅验证了 `discover` 与 `manifest.json` 200）。
+2. **社区插件矩阵扩展测试**：继续对 Docker 中其余高频扩展（`ST-Prompt-Template`、`LittleWhiteBox`、`ST-BgLoader`、`shujuku-rebuild`、`SillyTavern-ChatVault`、`st-api-wrapper`）做完整运行态导入与报错审计。
+3. **Git 扩展真克隆验证**：基于 Luker 内置 `isomorphic-git` + `proxy/` 验证 `/api/extensions/install` 从 CORS 代理拉取并持久化扩展。
+4. **后端 Tokenizer 升级**：将 [src/runtime/shims/pkgs/tiktoken-adapter.ts](./src/runtime/shims/pkgs/tiktoken-adapter.ts) 的估算实现按需接入已拆分的懒加载块 `tiktoken.browser.js`。
+5. **真机 / CI 复验**：在 Tauri 2 桌面 / Android 实机环境验收 `multi-webview.json` 子窗口 `host_wv_emit_host` 回传与 `pureluker_sse_forward` 真流式。
+6. **VS Code 扩展编译验证**：本机 `apps/vscode-extension/node_modules` 未安装，需在安装依赖或 CI `vscode-vsix.yml` 中跑通 `npm run compile`。
