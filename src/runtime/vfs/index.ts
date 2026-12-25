@@ -96,7 +96,7 @@ export class PureLukerVfs {
   private fds = new Map<number, { path: string; pos: number; flags: string }>();
   private nextFd = 10;
 
-  private norm(p: string | URL | Buffer): string {
+  norm(p: string | URL | Buffer): string {
     let s = '';
     if ((p as any) instanceof URL) s = decodeURIComponent((p as URL).pathname);
     else if (Buffer.isBuffer(p) || p instanceof Uint8Array) s = Buffer.from(p).toString('utf8');
@@ -483,6 +483,19 @@ export class PureLukerVfs {
     return p;
   }
 
+  readlinkSync(rawPath: any): string {
+    const p = this.norm(rawPath);
+    if (!this.existsSync(p)) throw makeFsError('ENOENT', 'no such file or directory', p);
+    throw makeFsError('EINVAL', 'invalid argument', p);
+  }
+
+  symlinkSync(target: any, rawPath: any): void {
+    const p = this.norm(rawPath);
+    const parent = path.dirname(p);
+    if (!this.hasDir(parent)) this.mkdirSync(parent, { recursive: true });
+    this.writeFileSync(p, String(target));
+  }
+
   mkdtempSync(prefix: string): string {
     const dir = `${prefix}${Math.random().toString(36).slice(2, 10)}`;
     this.mkdirSync(dir, { recursive: true });
@@ -628,6 +641,60 @@ export const constants = {
   COPYFILE_EXCL: 1, COPYFILE_FICLONE: 2, COPYFILE_FICLONE_FORCE: 4,
 };
 
+export class ReadStream extends Readable {
+  path: string;
+  constructor(rawPath: any, opts?: { start?: number; end?: number }) {
+    super();
+    this.path = vfs.norm(rawPath);
+    queueMicrotask(() => {
+      try {
+        let buf = vfs.readFileSync(this.path) as Buffer;
+        if (opts?.start !== undefined || opts?.end !== undefined) {
+          buf = buf.subarray(opts.start ?? 0, opts.end !== undefined ? opts.end + 1 : undefined);
+        }
+        this.emit('open', 0);
+        if (buf.length > 0) this.push(buf);
+        this.push(null);
+      } catch (err) {
+        this.destroy(err as Error);
+      }
+    });
+  }
+  close(cb?: () => void): void {
+    this.destroy();
+    if (cb) queueMicrotask(cb);
+  }
+}
+
+export class WriteStream extends Writable {
+  path: string;
+  constructor(rawPath: any) {
+    const chunks: Uint8Array[] = [];
+    const p = vfs.norm(rawPath);
+    super({
+      write(chunk: any, enc: string, cb: (err?: Error | null) => void) {
+        chunks.push(typeof chunk === 'string' ? Buffer.from(chunk, (enc as BufferEncoding) || 'utf8') : Buffer.from(chunk));
+        cb();
+      },
+      final: (cb: (err?: Error | null) => void) => {
+        try {
+          const parent = path.dirname(p);
+          if (!vfs.existsSync(parent)) vfs.mkdirSync(parent, { recursive: true });
+          vfs.writeFileSync(p, Buffer.concat(chunks));
+          cb();
+        } catch (err) {
+          cb(err as Error);
+        }
+      },
+    });
+    this.path = p;
+  }
+  close(cb?: () => void): void {
+    this.destroy();
+    if (cb) queueMicrotask(cb);
+  }
+}
+
 export const existsSync = vfs.existsSync.bind(vfs);
 export const statSync = vfs.statSync.bind(vfs);
 export const lstatSync = vfs.lstatSync.bind(vfs);
@@ -647,14 +714,16 @@ export const chmodSync = vfs.chmodSync.bind(vfs);
 export const chownSync = vfs.chownSync.bind(vfs);
 export const utimesSync = vfs.utimesSync.bind(vfs);
 export const realpathSync = vfs.realpathSync.bind(vfs);
+export const readlinkSync = vfs.readlinkSync.bind(vfs);
+export const symlinkSync = vfs.symlinkSync.bind(vfs);
 export const mkdtempSync = vfs.mkdtempSync.bind(vfs);
 export const openSync = vfs.openSync.bind(vfs);
 export const readSync = vfs.readSync.bind(vfs);
 export const writeSync = vfs.writeSync.bind(vfs);
 export const fstatSync = vfs.fstatSync.bind(vfs);
 export const closeSync = vfs.closeSync.bind(vfs);
-export const createReadStream = vfs.createReadStream.bind(vfs);
-export const createWriteStream = vfs.createWriteStream.bind(vfs);
+export const createReadStream = (p: any, opts?: { start?: number; end?: number }) => new ReadStream(p, opts);
+export const createWriteStream = (p: any) => new WriteStream(p);
 export const watch = vfs.watch.bind(vfs);
 export const watchFile = () => {};
 export const unwatchFile = () => {};
@@ -676,6 +745,16 @@ export const cp = wrapCb(cpSync);
 export const access = wrapCb(accessSync);
 export const chmod = wrapCb(chmodSync);
 export const realpath = wrapCb(realpathSync);
+export const readlink = wrapCb(readlinkSync);
+export const symlink = (target: any, p: any, typeOrCb?: any, maybeCb?: any) => {
+  const cb = typeof typeOrCb === 'function' ? typeOrCb : maybeCb;
+  try {
+    vfs.symlinkSync(target, p);
+    queueMicrotask(() => cb?.(null));
+  } catch (err) {
+    queueMicrotask(() => cb?.(err));
+  }
+};
 export const mkdtemp = wrapCb(mkdtempSync);
 export const open = wrapCb(openSync);
 export const read = (fd: number, buf: Uint8Array, off: number, len: number, pos: number | null, cb: any) => {
@@ -705,6 +784,8 @@ export const promises = {
   chmod: async () => {},
   utimes: async (p: any, a: any, m: any) => vfs.utimesSync(p, a, m),
   realpath: async (p: any) => vfs.realpathSync(p),
+  readlink: async (p: any) => vfs.readlinkSync(p),
+  symlink: async (target: any, p: any) => vfs.symlinkSync(target, p),
   mkdtemp: async (prefix: string) => vfs.mkdtempSync(prefix),
   open: async (p: any, flags = 'r') => {
     const fd = vfs.openSync(p, flags);
@@ -733,12 +814,12 @@ export async function writeFileAtomic(p: string, data: any, opts?: any): Promise
 (writeFileAtomic as any).sync = writeFileAtomicSync;
 
 const fsDefault = {
-  constants, promises, existsSync, statSync, lstatSync, readFileSync, writeFileSync, appendFileSync,
+  constants, promises, ReadStream, WriteStream, existsSync, statSync, lstatSync, readFileSync, writeFileSync, appendFileSync,
   mkdirSync, readdirSync, unlinkSync, rmdirSync, rmSync, renameSync, copyFileSync, cpSync,
-  accessSync, chmodSync, chownSync, utimesSync, realpathSync, mkdtempSync,
+  accessSync, chmodSync, chownSync, utimesSync, realpathSync, readlinkSync, symlinkSync, mkdtempSync,
   openSync, readSync, writeSync, fstatSync, closeSync, createReadStream, createWriteStream,
   watch, watchFile, unwatchFile, exists, stat, lstat, readFile, writeFile, appendFile,
-  mkdir, readdir, unlink, rmdir, rm, rename, copyFile, cp, access, chmod, realpath, mkdtemp,
+  mkdir, readdir, unlink, rmdir, rm, rename, copyFile, cp, access, chmod, realpath, readlink, symlink, mkdtemp,
   open, read, write, fstat, close,
 };
 export default fsDefault;

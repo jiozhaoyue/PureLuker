@@ -82,8 +82,16 @@ const stLibEntry = path.join(upstreamPublic, 'lib.js');
 if (vendorBuildResults.every((r) => r === null) && fs.existsSync(stLibEntry)) {
   const stLibSrc = fs.readFileSync(stLibEntry, 'utf8');
   if (/from\s+['"]lodash['"]/.test(stLibSrc)) {
+    const patchedStLibSrc = /window\._\s*=|globalThis\._\s*=/.test(stLibSrc)
+      ? stLibSrc
+      : `${stLibSrc}\nif (typeof window !== 'undefined' && !('_' in window)) { window._ = lodash; }\n`;
     await esbuild.build({
-      entryPoints: [stLibEntry],
+      stdin: {
+        contents: patchedStLibSrc,
+        resolveDir: upstreamPublic,
+        sourcefile: 'lib.js',
+        loader: 'js',
+      },
       bundle: true,
       format: 'esm',
       platform: 'browser',
@@ -97,6 +105,22 @@ if (vendorBuildResults.every((r) => r === null) && fs.existsSync(stLibEntry)) {
       outfile: path.join(distWeb, 'lib.js'),
     });
     vendorBuildResults.push('lib.js');
+  }
+}
+
+// 2c. Expose legacy global window._ (lodash) for community extensions (e.g. JS-Slash-Runner, ST-Prompt-Template)
+const outLibJsPath = path.join(distWeb, 'lib.js');
+if (vendorBuildResults.includes('lib.core.bundle.js') && fs.existsSync(outLibJsPath)) {
+  const lukerLibSrc = fs.readFileSync(outLibJsPath, 'utf8');
+  if (!/window\._\s*=|globalThis\._\s*=/.test(lukerLibSrc) && /window\.droll\s*=\s*droll;/.test(lukerLibSrc)) {
+    fs.writeFileSync(
+      outLibJsPath,
+      lukerLibSrc.replace(
+        /window\.droll\s*=\s*droll;/,
+        "window.droll = droll;\n    if (!('_' in window)) {\n        // @ts-ignore\n        window._ = lodash;\n    }",
+      ),
+      'utf8',
+    );
   }
 }
 console.log('[build] Bundled upstream vendor modules:', vendorBuildResults.filter(Boolean).join(', '));

@@ -4,6 +4,12 @@ import { createExpressBridge } from '../bridge/express-bridge.js';
 import { loadBrowserServerPlugins } from '../plugins/browser-plugin-loader.js';
 
 if (!(globalThis as any).global) (globalThis as any).global = globalThis;
+if (typeof (globalThis as any).setImmediate !== 'function') {
+  (globalThis as any).setImmediate = (fn: (...args: any[]) => void, ...args: any[]) => setTimeout(fn, 0, ...args);
+}
+if (typeof (globalThis as any).clearImmediate !== 'function') {
+  (globalThis as any).clearImmediate = (id: any) => clearTimeout(id);
+}
 
 import { initConfig } from '../../../.upstream-sillytavern/src/config-init.js';
 import type { BootedBackend } from './luker.js';

@@ -24,7 +24,7 @@ export function createRuntimeEsbuildPlugin(upstreamDirAbs) {
   };
 
   const nodeStubExports = {
-    'fs/promises': `import { promises } from ${JSON.stringify(vfsFile)}; export default promises; export const { constants, stat, lstat, readFile, writeFile, appendFile, mkdir, readdir, unlink, rmdir, rm, rename, copyFile, cp, access, chmod, chown, utimes, realpath, mkdtemp, open } = promises;`,
+    'fs/promises': `import { promises } from ${JSON.stringify(vfsFile)}; export default promises; export const { constants, stat, lstat, readFile, writeFile, appendFile, mkdir, readdir, unlink, rmdir, rm, rename, copyFile, cp, access, chmod, chown, utimes, realpath, readlink, symlink, mkdtemp, open } = promises;`,
     'stream/promises': `import { pipeline, finished } from ${JSON.stringify(path.join(shimsDir, 'stream.ts'))}; export { pipeline, finished }; export default { pipeline, finished };`,
     'string_decoder': `import { StringDecoder } from ${JSON.stringify(path.join(shimsDir, 'node-stubs.ts'))}; export { StringDecoder }; export default { StringDecoder };`,
     'querystring': `import { querystring } from ${JSON.stringify(path.join(shimsDir, 'node-stubs.ts'))}; export const parse = querystring.parse; export const stringify = querystring.stringify; export const escape = querystring.escape; export const unescape = querystring.unescape; export default querystring;`,

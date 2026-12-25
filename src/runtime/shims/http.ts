@@ -184,11 +184,186 @@ export function createServer(_optsOrListener?: any, _listener?: any): Server {
   return new Server();
 }
 
-export function request(): any {
-  throw new Error('PureLuker browser runtime: direct node:http.request is disabled; use fetch / smartFetch.');
+export class ClientRequest extends Writable {
+  method: string;
+  path: string;
+  headers: Record<string, string> = {};
+  aborted = false;
+  private _url: string;
+  private _chunks: Uint8Array[] = [];
+  private _controller = new AbortController();
+  private _sent = false;
+
+  constructor(url: string, opts: Record<string, any> = {}, cb?: (res: IncomingMessage) => void) {
+    super();
+    this._url = url;
+    this.method = String(opts.method || 'GET').toUpperCase();
+    try {
+      const u = new URL(url);
+      this.path = `${u.pathname}${u.search}`;
+    } catch {
+      this.path = '/';
+    }
+    if (opts.headers && typeof opts.headers === 'object') {
+      for (const [k, v] of Object.entries(opts.headers)) {
+        if (v !== undefined && v !== null) {
+          this.headers[k.toLowerCase()] = Array.isArray(v) ? v.join(', ') : String(v);
+        }
+      }
+    }
+    if (cb) this.once('response', cb);
+  }
+
+  setHeader(name: string, value: string | number | string[]): this {
+    this.headers[name.toLowerCase()] = Array.isArray(value) ? value.join(', ') : String(value);
+    return this;
+  }
+  getHeader(name: string): string | undefined { return this.headers[name.toLowerCase()]; }
+  removeHeader(name: string): void { delete this.headers[name.toLowerCase()]; }
+  setTimeout(_ms: number, _cb?: () => void): this { return this; }
+  setNoDelay(): this { return this; }
+  flushHeaders(): void {}
+
+  override destroy(err?: Error): this {
+    if (!this.aborted) {
+      this.aborted = true;
+      this._controller.abort(err);
+      if (err) queueMicrotask(() => this.emit('error', err));
+    }
+    return this;
+  }
+
+  abort(): void { this.destroy(); }
+
+  override _write(chunk: any, encoding: string, cb: (err?: Error | null) => void): void {
+    if (chunk !== undefined && chunk !== null) {
+      const buf = typeof chunk === 'string'
+        ? Buffer.from(chunk, (encoding as BufferEncoding) || 'utf8')
+        : chunk instanceof Uint8Array
+          ? chunk
+          : Buffer.from(String(chunk), 'utf8');
+      this._chunks.push(buf);
+    }
+    cb();
+  }
+
+  override end(chunkOrCb?: any, encodingOrCb?: any, maybeCb?: any): this {
+    if (this._sent) return this;
+    this._sent = true;
+    super.end(chunkOrCb, encodingOrCb, maybeCb);
+    void this._dispatch();
+    return this;
+  }
+
+  private async _dispatch(): Promise<void> {
+    if (this.aborted) return;
+    const outbound = (globalThis as any).__PURELUKER_OUTBOUND_FETCH__ as
+      | ((url: string, init?: RequestInit) => Promise<Response>)
+      | undefined;
+    const fetchFn = outbound || globalThis.fetch?.bind(globalThis);
+    if (typeof fetchFn !== 'function') {
+      this.emit('error', new Error('PureLuker browser runtime: fetch is unavailable for node:http.request'));
+      return;
+    }
+
+    const reqHeaders: Record<string, string> = {};
+    const forbidden = new Set(['host', 'content-length', 'connection', 'accept-encoding']);
+    for (const [k, v] of Object.entries(this.headers)) {
+      if (!forbidden.has(k.toLowerCase())) reqHeaders[k] = v;
+    }
+
+    const hasBody = this.method !== 'GET' && this.method !== 'HEAD' && this._chunks.length > 0;
+    const bodyBuf = hasBody ? Buffer.concat(this._chunks) : undefined;
+
+    try {
+      const resp = await fetchFn(this._url, {
+        method: this.method,
+        headers: reqHeaders,
+        body: bodyBuf as any,
+        signal: this._controller.signal,
+        redirect: 'manual',
+      });
+      if (this.aborted) return;
+
+      const msg = new IncomingMessage();
+      (msg as any).statusCode = resp.status;
+      (msg as any).statusMessage = resp.statusText || STATUS_CODES[resp.status] || '';
+      const rawHeaders: string[] = [];
+      resp.headers.forEach((value, key) => {
+        const lower = key.toLowerCase();
+        // fetch transparently decompresses responses; strip encoding/length to avoid double gunzip in consumers
+        if (lower === 'content-encoding' || lower === 'content-length') return;
+        msg.headers[lower] = value;
+        rawHeaders.push(key, value);
+      });
+      msg.rawHeaders = rawHeaders;
+      this.emit('response', msg);
+
+      if (!resp.body) {
+        msg.complete = true;
+        msg.push(null);
+        return;
+      }
+
+      const reader = resp.body.getReader();
+      try {
+        while (!this.aborted) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value && value.byteLength > 0) msg.push(Buffer.from(value));
+        }
+        msg.complete = true;
+        msg.push(null);
+      } catch (readErr) {
+        if (!this.aborted) msg.destroy(readErr instanceof Error ? readErr : new Error(String(readErr)));
+      }
+    } catch (err) {
+      if (!this.aborted) this.emit('error', err instanceof Error ? err : new Error(String(err)));
+    }
+  }
 }
-export const get = request;
+
+function normalizeRequestArgs(urlOrOpts: any, optsOrCb?: any, maybeCb?: any): {
+  url: string;
+  opts: Record<string, any>;
+  cb?: (res: IncomingMessage) => void;
+} {
+  let opts: Record<string, any> = {};
+  let cb: ((res: IncomingMessage) => void) | undefined;
+  let url = '';
+
+  if (typeof urlOrOpts === 'string' || urlOrOpts instanceof URL) {
+    url = String(urlOrOpts);
+    if (typeof optsOrCb === 'function') {
+      cb = optsOrCb;
+    } else if (optsOrCb && typeof optsOrCb === 'object') {
+      opts = optsOrCb;
+      if (typeof maybeCb === 'function') cb = maybeCb;
+    }
+  } else if (urlOrOpts && typeof urlOrOpts === 'object') {
+    opts = urlOrOpts;
+    if (typeof optsOrCb === 'function') cb = optsOrCb;
+    const protocol = opts.protocol || 'http:';
+    const host = opts.hostname || opts.host || '127.0.0.1';
+    const portPart = opts.port && !String(host).includes(':') ? `:${opts.port}` : '';
+    const reqPath = opts.path || '/';
+    url = `${protocol}//${host}${portPart}${reqPath}`;
+  }
+  return { url, opts, cb };
+}
+
+export function request(urlOrOpts: any, optsOrCb?: any, maybeCb?: any): ClientRequest {
+  const { url, opts, cb } = normalizeRequestArgs(urlOrOpts, optsOrCb, maybeCb);
+  return new ClientRequest(url, opts, cb);
+}
+
+export function get(urlOrOpts: any, optsOrCb?: any, maybeCb?: any): ClientRequest {
+  const { url, opts, cb } = normalizeRequestArgs(urlOrOpts, optsOrCb, maybeCb);
+  const req = new ClientRequest(url, { ...opts, method: 'GET' }, cb);
+  req.end();
+  return req;
+}
 
 export default {
-  METHODS, STATUS_CODES, IncomingMessage, ServerResponse, Agent, globalAgent, Server, createServer, request, get,
+  METHODS, STATUS_CODES, IncomingMessage, ServerResponse, ClientRequest, Agent, globalAgent, Server, createServer, request, get,
 };

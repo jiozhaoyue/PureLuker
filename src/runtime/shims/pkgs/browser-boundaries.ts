@@ -84,12 +84,14 @@ export function unavailableStub(name: string) {
   });
 }
 
+import {
+  createTiktokenTokenizer,
+  createTiktokenTokenizerForEncoding,
+} from './tiktoken-adapter.js';
+
 export function get_encoding(name: string) {
-  return {
-    encode: (text: string) => Array.from(String(text || '')).map((_, i) => i),
-    decode: () => new Uint8Array(0),
-    free: () => {},
-    name,
-  };
+  return createTiktokenTokenizerForEncoding(name);
 }
-export const encoding_for_model = get_encoding;
+export function encoding_for_model(model: string) {
+  return createTiktokenTokenizer(model);
+}

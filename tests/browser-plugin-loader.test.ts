@@ -29,12 +29,23 @@ describe('Browser pure-JS server plugin loader', () => {
     vfs.mkdirSync(`${dir}/missing-entry`, { recursive: true });
     vfs.writeFileSync(`${dir}/missing-entry/package.json`, JSON.stringify({ name: 'missing-entry', main: 'nope.js' }));
 
+    vfs.mkdirSync(`${dir}/cjs-ext-plugin`, { recursive: true });
+    vfs.writeFileSync(`${dir}/cjs-ext-plugin/package.json`, JSON.stringify({ name: 'cjs-ext-plugin', type: 'module', main: 'runtime/index.cjs' }));
+    vfs.mkdirSync(`${dir}/cjs-ext-plugin/runtime`, { recursive: true });
+    vfs.writeFileSync(`${dir}/cjs-ext-plugin/runtime/index.cjs`, 'export default {};');
+
+    vfs.mkdirSync(`${dir}/cjs-type-plugin`, { recursive: true });
+    vfs.writeFileSync(`${dir}/cjs-type-plugin/package.json`, JSON.stringify({ name: 'cjs-type-plugin', type: 'commonjs', main: 'index.js' }));
+    vfs.writeFileSync(`${dir}/cjs-type-plugin/index.js`, 'module.exports = {};');
+
     const mockApp = { use() {} };
     const reports = await loadBrowserServerPlugins(mockApp, dir);
     const byId = Object.fromEntries(reports.map((r) => [r.id, r]));
 
     expect(byId['native-addon']?.status).toBe('unsupported_native');
     expect(byId['cjs-plugin']?.status).toBe('unsupported_native');
+    expect(byId['cjs-ext-plugin']?.status).toBe('unsupported_native');
+    expect(byId['cjs-type-plugin']?.status).toBe('unsupported_native');
     expect(byId['missing-entry']?.status).toBe('error');
   });
 

@@ -60,6 +60,7 @@ export async function loadBrowserServerPlugins(
     const pkgPath = path.join(pluginDir, 'package.json');
     let mainFile = 'index.js';
     let pluginId = name;
+    let pkgType = '';
     let deps: Record<string, string> = {};
 
     if (vfs.existsSync(pkgPath)) {
@@ -67,11 +68,22 @@ export async function loadBrowserServerPlugins(
         const pkg = JSON.parse(vfs.readFileSync(pkgPath, 'utf8'));
         if (typeof pkg.main === 'string' && pkg.main.trim()) mainFile = pkg.main.trim();
         if (typeof pkg.name === 'string' && pkg.name.trim()) pluginId = pkg.name.trim().replace(/^@[^/]+\//, '');
+        if (typeof pkg.type === 'string') pkgType = pkg.type.trim().toLowerCase();
         deps = { ...(pkg.dependencies || {}), ...(pkg.optionalDependencies || {}) };
       } catch (err) {
         reports.push({ id: pluginId, entry: mainFile, status: 'error', reason: `Invalid package.json: ${String(err)}` });
         continue;
       }
+    }
+
+    if (mainFile.toLowerCase().endsWith('.cjs') || (pkgType === 'commonjs' && !mainFile.toLowerCase().endsWith('.mjs'))) {
+      reports.push({
+        id: pluginId,
+        entry: mainFile,
+        status: 'unsupported_native',
+        reason: 'CommonJS server plugins require Node runtime; ESM pure-JS plugins only.',
+      });
+      continue;
     }
 
     const nativeDep = Object.keys(deps).find((d) => NATIVE_ONLY_DEPS.has(d));
