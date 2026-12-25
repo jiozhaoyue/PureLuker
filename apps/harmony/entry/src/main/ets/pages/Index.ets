@@ -40,6 +40,22 @@ struct Index {
           .javaScriptAccess(true)
           .domStorageAccess(true)
           .databaseAccess(true)
+          .javaScriptProxy({
+            object: {
+              postMessage: (payload: string) => {
+                this.multiWv.forwardToHost(item.id, payload);
+              },
+            },
+            name: 'PureLukerHarmonyWvHost',
+            methodList: ['postMessage'],
+            controller: item.controller,
+          })
+          .onPageBegin(() => {
+            const quotedId = JSON.stringify(item.id);
+            item.controller.runJavaScript(
+              `window.__HOST_WEBVIEW_ID__ = ${quotedId}; window.__HOST_WEBVIEW_POST__ = function(p){ try { window.PureLukerHarmonyWvHost && window.PureLukerHarmonyWvHost.postMessage(typeof p === 'string' ? p : JSON.stringify(p)); } catch (_) {} };`,
+            );
+          })
           .visibility(item.visible ? Visibility.Visible : Visibility.None)
           .width('100%')
           .height('100%')

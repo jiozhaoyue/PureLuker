@@ -9,6 +9,7 @@ import { installMultiWebViewGlue } from './multi-webview.js';
 import { installDynamicBranding } from './branding.js';
 import { createStore } from './store.js';
 import { createHostSyncApi } from './host-sync.js';
+import { createWebPlatformApi } from './web-platform.js';
 import {
   createHostController,
   resolveAssetBaseUrl,
@@ -48,6 +49,7 @@ const hostSync = createHostSyncApi({
   dbName: TARGET_DB_NAME,
 });
 const HOST_MODE = resolveHostMode(globalThis.location?.search || '', storageLike, 'pure');
+const webPlatform = createWebPlatformApi();
 const hostController = {
   ...createHostController({
     mode: HOST_MODE,
@@ -59,6 +61,7 @@ const hostController = {
     replaceUrl: (nextUrl) => globalThis.history?.replaceState?.(null, '', nextUrl),
   }),
   sync: hostSync,
+  platform: webPlatform,
 };
 g.__PURELUKER_HOST__ = hostController;
 installMultiWebViewGlue();
@@ -352,6 +355,8 @@ if (typeof document !== 'undefined') {
     installDynamicBranding();
     installGlobalSmartFetch();
     installTransportUi(transportState, remoteClient, nativeClient);
+    void webPlatform.requestPersistentStorage();
+    void webPlatform.registerOfflineServiceWorker();
   };
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', bootUi, { once: true });

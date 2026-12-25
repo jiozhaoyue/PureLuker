@@ -307,6 +307,7 @@ async function main() {
         await ws.send('Page.enable');
         await ws.send('Runtime.enable');
         await ws.send('Log.enable');
+        await ws.send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__PL_DISABLE_SW__ = true;' });
         await ws.send('Fetch.enable', { patterns: [{ urlPattern: `${ORIGIN}/*` }] });
 
         await ws.send('Page.navigate', { url: targetUrl });

@@ -50,9 +50,21 @@ public class LocalProxyPlugin: CAPPlugin, CAPBridgedPlugin {
                     ])
                 } else {
                     let (data, resp) = try await URLSession.shared.data(for: req)
-                    let status = (resp as? HTTPURLResponse)?.statusCode ?? 200
+                    let httpResp = resp as? HTTPURLResponse
+                    let status = httpResp?.statusCode ?? 200
+                    var respHeaders: [String: String] = [:]
+                    if let all = httpResp?.allHeaderFields {
+                        for (k, v) in all {
+                            respHeaders[String(describing: k).lowercased()] = String(describing: v)
+                        }
+                    }
                     let text = String(data: data, encoding: .utf8) ?? ""
-                    call.resolve(["status": status, "body": text])
+                    call.resolve([
+                        "status": status,
+                        "headers": respHeaders,
+                        "bodyBase64": data.base64EncodedString(),
+                        "body": text
+                    ])
                 }
             } catch {
                 if stream {

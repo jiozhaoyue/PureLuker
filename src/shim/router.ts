@@ -11,6 +11,12 @@ import {
   previewDefaultUserZip,
   type ConflictStrategy,
 } from './backup-archive.js';
+import {
+  inferExtensionMime,
+  installGitHubExtension,
+  listInstalledExtensions,
+  uninstallExtension,
+} from './extension-installer.js';
 import { resolveJustBashUrl } from './host-mode.js';
 import {
   PURELUKER_CAPABILITIES,
@@ -232,7 +238,7 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
     }
     return c.json({
       account: 'pureluker-local',
-      enable_extensions: false,
+      enable_extensions: true,
       enable_extensions_auto_update: false,
       enable_accounts: false,
       request_compression: { enabled: false },
@@ -310,7 +316,7 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
       context: [],
       sysprompt: [],
       reasoning: [],
-      enable_extensions: false,
+      enable_extensions: true,
       enable_extensions_auto_update: false,
       enable_accounts: false,
       request_compression: { enabled: false, minPayloadSize: 0 },
@@ -1748,12 +1754,12 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
   });
 
   app.post('/api/users/restore-backup', async (c) => {
-    const body = (await c.req.json().catch(() => ({}))) as { uploadId?: string; mode?: string };
+    const body = (await c.req.json().catch(() => ({}))) as { uploadId?: string; mode?: string; selection?: unknown };
     const sess = body.uploadId ? restoreUploads.get(body.uploadId) : undefined;
     if (!sess?.finalized) return c.json({ error: 'Upload not finalized' }, 400);
     const mode = String(body.mode || 'merge').toLowerCase() === 'overwrite' ? 'overwrite' : 'merge';
     const strategy: ConflictStrategy = mode === 'overwrite' ? 'replace-all' : 'merge';
-    const result = await importDefaultUserZip(store, sess.finalized, strategy);
+    const result = await importDefaultUserZip(store, sess.finalized, strategy, { selection: body.selection });
     restoreUploads.delete(body.uploadId!);
     return c.json({ ok: true, mode, ...result });
   });
@@ -1824,6 +1830,7 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
     return c.json({ hash: hit.hash, path: hit.path, date: hit.date, diff: hit.content });
   });
 
+  let cardAppSnapSeq = 0;
   app.put('/api/card-app/:charId/*', async (c) => {
     const charId = c.req.param('charId');
     const prefix = `/api/card-app/${charId}/`;
@@ -1833,7 +1840,8 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
     if (typeof body.content !== 'string') return c.json({ error: 'Missing content' }, 400);
     await store.set('vfs', `${cardAppPrefix(charId)}${relPath}`, body.content);
     const history = (await store.get<Array<Record<string, unknown>>>('kv', cardAppHistoryKey(charId))) ?? [];
-    history.unshift({ hash: `snap_${Date.now().toString(36)}`, path: relPath, content: body.content, date: new Date().toISOString() });
+    cardAppSnapSeq += 1;
+    history.unshift({ hash: `snap_${Date.now().toString(36)}_${cardAppSnapSeq}`, path: relPath, content: body.content, date: new Date().toISOString() });
     await store.set('kv', cardAppHistoryKey(charId), history.slice(0, 50));
     return c.json({ ok: true, path: relPath });
   });
@@ -1992,6 +2000,96 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
     app.post(p, handleSmartBridgeProxy);
   }
 
+  // Pure-frontend third-party extensions (IndexedDB VFS backed via jsDelivr / raw GitHub)
+  const discoverExtensions = async (c: Context) => {
+    const records = await listInstalledExtensions(store);
+    return c.json(
+      records.map((r) => ({
+        type: 'local',
+        name: `third-party/${r.folder}`,
+        display_name: r.manifest.display_name,
+        version: r.manifest.version || '0.0.0',
+        global: false,
+      })),
+    );
+  };
+  app.all('/api/extensions/discover', discoverExtensions);
+  app.all('/api/extensions/list', async (c) => c.json(await listInstalledExtensions(store)));
+
+  app.post('/api/extensions/install', async (c) => {
+    try {
+      const body = await parseBody<{ url?: string; repoUrl?: string; branch?: string; ref?: string }>(c);
+      const repoUrl = String(body.url || body.repoUrl || '').trim();
+      if (!repoUrl) return c.json({ error: 'Missing extension repository URL' }, 400);
+      const record = await installGitHubExtension(store, repoUrl, { ref: body.branch || body.ref });
+      return c.json({
+        ok: true,
+        extensionPath: `scripts/extensions/third-party/${record.folder}`,
+        folderName: record.folder,
+        display_name: record.manifest.display_name,
+        version: record.manifest.version || '0.0.0',
+        source: record.source,
+        files: record.files.length,
+      });
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
+    }
+  });
+
+  app.post('/api/extensions/update', async (c) => {
+    try {
+      const body = await parseBody<{ extensionName?: string; name?: string; url?: string; branch?: string }>(c);
+      const folder = String(body.extensionName || body.name || '').replace(/^third-party\//, '').trim();
+      const existing = folder ? (await listInstalledExtensions(store)).find((r) => r.folder === folder) : undefined;
+      const repoUrl = String(body.url || existing?.repoUrl || '').trim();
+      if (!repoUrl) return c.json({ error: 'Extension not found in browser registry' }, 404);
+      const record = await installGitHubExtension(store, repoUrl, { ref: body.branch || existing?.ref });
+      return c.json({
+        ok: true,
+        isUpToDate: false,
+        shortCommitHash: record.ref,
+        folderName: record.folder,
+        version: record.manifest.version || '0.0.0',
+      });
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
+    }
+  });
+
+  app.post('/api/extensions/delete', async (c) => {
+    const body = await parseBody<{ extensionName?: string; name?: string }>(c);
+    const ok = await uninstallExtension(store, String(body.extensionName || body.name || ''));
+    return c.json({ ok });
+  });
+
+  app.all('/api/extensions/version', async (c) => {
+    const body = c.req.method === 'GET' ? {} : await parseBody<{ extensionName?: string; name?: string }>(c);
+    const target = String(c.req.query('extensionName') || body.extensionName || body.name || '').replace(/^third-party\//, '').trim();
+    const record = (await listInstalledExtensions(store)).find((r) => r.folder === target);
+    if (!record) return c.json({ isRepo: false, currentBranchName: '', currentCommitHash: '', isUpToDate: true });
+    return c.json({
+      isRepo: true,
+      currentBranchName: record.ref,
+      currentCommitHash: record.manifest.version || record.ref,
+      remoteUrl: record.repoUrl,
+      isUpToDate: true,
+    });
+  });
+
+  app.get('/scripts/extensions/third-party/*', async (c) => {
+    const vfsKey = c.req.path.replace(/^\/+/, '');
+    const rec = await store.get<{ content?: string | Uint8Array; contentType?: string } | string>('vfs', vfsKey);
+    if (rec === undefined) return c.text('Not Found', 404);
+    const mime = (typeof rec === 'object' && rec?.contentType) || inferExtensionMime(vfsKey);
+    const payload = typeof rec === 'string' ? rec : rec?.content ?? '';
+    if (payload instanceof Uint8Array) {
+      const copy = new Uint8Array(payload.byteLength);
+      copy.set(payload);
+      return new Response(copy, { status: 200, headers: { 'Content-Type': mime } });
+    }
+    return new Response(String(payload), { status: 200, headers: { 'Content-Type': mime } });
+  });
+
   // Safe empty responses for read-only discovery endpoints
   for (const entry of READ_ONLY_EMPTY_ROUTES) {
     app.all(entry.prefix, (c) => c.json(entry.payload));
@@ -2029,5 +2127,10 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
 }
 
 export function canHandlePath(pathname: string): boolean {
-  return pathname === '/csrf-token' || pathname === '/version' || pathname.startsWith('/api/');
+  return (
+    pathname === '/csrf-token' ||
+    pathname === '/version' ||
+    pathname.startsWith('/api/') ||
+    pathname.startsWith('/scripts/extensions/third-party/')
+  );
 }

@@ -9,7 +9,7 @@ import { replaceBrandInLocaleObject } from '../src/shim/branding.js';
 describe('PureLuker capabilities & graceful degradation', () => {
   it('returns 501 with PURELUKER_BACKEND_REQUIRED for genuinely backend-only routes', async () => {
     const app = createVirtualApp();
-    for (const route of ['/api/extensions/install', '/api/ai/ws-bridge', '/api/plugins/reload']) {
+    for (const route of ['/api/extensions/move', '/api/ai/ws-bridge', '/api/plugins/reload']) {
       const res = await app.request(route, { method: 'POST' });
       expect(res.status).toBe(501);
       const body = (await res.json()) as Record<string, unknown>;

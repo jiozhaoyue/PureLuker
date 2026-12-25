@@ -17,7 +17,17 @@
         "command": "pureluker.open",
         "title": "PureLuker: Open Workspace"
       }
-    ]
+    ],
+    "configuration": {
+      "title": "PureLuker",
+      "properties": {
+        "pureluker.port": {
+          "type": "number",
+          "default": 43123,
+          "description": "Fixed localhost port so the Webview origin and IndexedDB data remain stable across VS Code restarts."
+        }
+      }
+    }
   },
   "scripts": {
     "compile": "tsc -p ./",

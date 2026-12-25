@@ -109,22 +109,18 @@ export const PURELUKER_CAPABILITIES: CapabilityItem[] = [
   {
     id: 'extensions-and-plugins',
     label: 'Server Extensions (git) & Node.js Server Plugins',
-    labelZh: '服务端扩展安装（git）与 Node.js 服务端插件',
+    labelZh: '服务端扩展安装（git 分支/移动）与 Node.js 服务端插件',
     status: 'backend_required',
     routePrefixes: [
-      '/api/extensions/install',
-      '/api/extensions/update',
-      '/api/extensions/delete',
       '/api/extensions/move',
-      '/api/extensions/version',
       '/api/extensions/branches',
       '/api/extensions/switch',
       '/api/plugins/',
     ],
     reason: 'Requires Node.js filesystem, dynamic server imports, and git CLI.',
     reasonZh: '依赖 Node.js 文件系统、服务端动态模块加载与 git 命令。',
-    workaround: 'Use Native Backend mode against a full Luker server.',
-    workaroundZh: '需要完整 Luker 服务端/桌面端。',
+    workaround: 'Frontend GitHub extensions install directly via jsDelivr/raw into IndexedDB VFS; server plugins require Native Backend mode.',
+    workaroundZh: '纯前端 GitHub 扩展已支持经 jsDelivr/raw 直装进浏览器 VFS；服务端插件需连接完整 Luker 后端。',
   },
   {
     id: 'sync-and-backups',
@@ -214,8 +210,6 @@ export const PURELUKER_CAPABILITIES: CapabilityItem[] = [
 ];
 
 export const READ_ONLY_EMPTY_ROUTES: Array<{ prefix: string; payload: unknown }> = [
-  { prefix: '/api/extensions/discover', payload: [] },
-  { prefix: '/api/extensions/list', payload: [] },
   { prefix: '/api/sync/v1/status', payload: { configured: false, enabled: false, available: false, backends: {}, errors: {}, pending: [], conflicts: [], notices: [] } },
   { prefix: '/api/sync/status', payload: { configured: false, enabled: false, available: false, backends: {}, errors: {}, pending: [], conflicts: [], notices: [] } },
   { prefix: '/api/skills/bundled-manifest', payload: { skills: [] } },

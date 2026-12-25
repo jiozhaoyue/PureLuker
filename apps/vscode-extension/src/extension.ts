@@ -98,13 +98,38 @@ async function ensureLocalServer(webRoot: string): Promise<{ port: number; token
     fs.createReadStream(target).pipe(res);
   });
 
+async function listenStablePort(server: http.Server, preferredPort: number): Promise<number> {
+  const maxAttempts = 20;
+  for (let i = 0; i < maxAttempts; i++) {
+    const candidate = preferredPort + i;
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const onError = (err: Error) => {
+          server.off('listening', onListening);
+          reject(err);
+        };
+        const onListening = () => {
+          server.off('error', onError);
+          resolve();
+        };
+        server.once('error', onError);
+        server.once('listening', onListening);
+        server.listen(candidate, '127.0.0.1');
+      });
+      return candidate;
+    } catch {
+      // port in use, try next deterministic port
+    }
+  }
   await new Promise<void>((resolve) => {
-    localServer!.listen(0, '127.0.0.1', () => {
-      const addr = localServer!.address();
-      if (addr && typeof addr === 'object') localPort = addr.port;
-      resolve();
-    });
+    server.listen(0, '127.0.0.1', () => resolve());
   });
+  const addr = server.address();
+  return addr && typeof addr === 'object' ? addr.port : 0;
+}
+
+  const preferredPort = Number(vscode.workspace.getConfiguration('pureluker').get('port', 43123)) || 43123;
+  localPort = await listenStablePort(localServer!, preferredPort);
   return { port: localPort, token: sessionToken };
 }
 

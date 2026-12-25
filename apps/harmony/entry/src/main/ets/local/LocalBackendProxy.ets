@@ -1,5 +1,6 @@
 import { http } from '@kit.NetworkKit';
 import { webview } from '@kit.ArkWeb';
+import { util } from '@kit.ArkTS';
 
 export interface HarmonyProxyRequest {
   requestId: string;
@@ -31,8 +32,9 @@ export class LocalBackendProxy {
     const method = (req.method || 'POST').toUpperCase() as http.RequestMethod;
     try {
       if (req.stream) {
+        const decoder = util.TextDecoder.create('utf-8', { ignoreBOM: true });
         client.on('dataReceive', (chunk: ArrayBuffer) => {
-          const text = String.fromCharCode(...new Uint8Array(chunk));
+          const text = decoder.decodeWithStream(new Uint8Array(chunk), { stream: true });
           const payload = JSON.stringify({ requestId: req.requestId, chunk: text, done: false });
           this.controller.runJavaScript(`window.__purelukerHarmonyStream && window.__purelukerHarmonyStream(${JSON.stringify(payload)})`);
         });
@@ -52,13 +54,27 @@ export class LocalBackendProxy {
         method,
         header: req.headers || {},
         extraData: method === 'GET' || method === 'HEAD' ? undefined : req.body,
-        expectDataType: http.HttpDataType.STRING,
+        expectDataType: http.HttpDataType.ARRAY_BUFFER,
         connectTimeout: 30000,
         readTimeout: 120000,
       });
+      const outHeaders: Record<string, string> = {};
+      if (resp.header && typeof resp.header === 'object') {
+        const entries = Object.entries(resp.header as Record<string, Object>);
+        for (const [k, v] of entries) {
+          outHeaders[k.toLowerCase()] = String(v);
+        }
+      }
+      const bytes = resp.result instanceof ArrayBuffer
+        ? new Uint8Array(resp.result)
+        : new util.TextEncoder().encodeInto(typeof resp.result === 'string' ? resp.result : JSON.stringify(resp.result));
+      const base64 = new util.Base64Helper().encodeToStringSync(bytes);
+      const bodyText = util.TextDecoder.create('utf-8', { ignoreBOM: true }).decodeToString(bytes);
       return JSON.stringify({
         status: resp.responseCode,
-        body: typeof resp.result === 'string' ? resp.result : JSON.stringify(resp.result),
+        headers: outHeaders,
+        bodyBase64: base64,
+        body: bodyText,
       });
     } catch (err) {
       return JSON.stringify({ status: 502, error: String(err) });

@@ -39,8 +39,25 @@ function stripHostPrefix(rawPath: string): string {
 
 function bytesToBase64(bytes: Uint8Array): string {
   let bin = '';
-  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
   return btoa(bin);
+}
+
+async function sha256Hex(bytes: Uint8Array): Promise<string | null> {
+  try {
+    if (typeof crypto === 'undefined' || !crypto.subtle?.digest) return null;
+    const copy = new Uint8Array(bytes.byteLength);
+    copy.set(bytes);
+    const digest = await crypto.subtle.digest('SHA-256', copy);
+    return Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  } catch {
+    return null;
+  }
 }
 
 function base64ToBytes(b64: string): Uint8Array {
@@ -85,6 +102,7 @@ function resolveIncomingTarget(relPath: string): { store: StoreName; key: string
 
   if (relPath === 'settings.json') return { store: 'kv', key: 'settings', kind: 'json' };
   if (relPath === 'secrets.json') return { store: 'secrets', key: 'secrets', kind: 'json' };
+  if (relPath === 'manifest.json') return null;
 
   const slash = relPath.indexOf('/');
   if (slash === -1) {
@@ -226,6 +244,26 @@ export async function exportDefaultUserZip(
     }
   }
 
+  const fileHashes: Record<string, string> = {};
+  for (const [entryPath, entryBytes] of Object.entries(files)) {
+    const hash = await sha256Hex(entryBytes);
+    if (hash) fileHashes[entryPath] = hash;
+  }
+  files[`${PREFIX}/manifest.json`] = strToU8(
+    JSON.stringify(
+      {
+        schema: 'pureluker-backup-manifest',
+        version: 1,
+        createdAt: new Date().toISOString(),
+        algorithm: 'SHA-256',
+        fileCount: Object.keys(files).length,
+        files: fileHashes,
+      },
+      null,
+      2,
+    ),
+  );
+
   return zipSync(files, { level: 6 });
 }
 
@@ -278,17 +316,51 @@ export async function previewDefaultUserZip(
   };
 }
 
+function normalizeSelectionStores(selection: unknown): Set<StoreName> | null {
+  if (!selection) return null;
+  const mapCat = (raw: string): StoreName[] => {
+    const c = raw.toLowerCase();
+    if (c === 'settings') return ['kv'];
+    if (c === 'secrets') return ['secrets'];
+    if (c === 'characters' || c === 'avatars') return ['characters', 'avatars'];
+    if (c === 'chats') return ['chats'];
+    if (c === 'worlds' || c === 'worldinfo') return ['worldinfo'];
+    if (c === 'presets') return ['presets'];
+    if (c === 'themes') return ['themes'];
+    if (c === 'quickreplies' || c === 'quick_replies') return ['quick_replies'];
+    if (c === 'groups') return ['groups'];
+    if (c === 'backgrounds') return ['backgrounds'];
+    if (c === 'extensions' || c === 'vfs') return ['vfs'];
+    return [];
+  };
+  const out = new Set<StoreName>();
+  if (Array.isArray(selection)) {
+    for (const item of selection) {
+      if (typeof item === 'string') for (const s of mapCat(item)) out.add(s);
+    }
+    return out.size > 0 ? out : null;
+  }
+  if (typeof selection === 'object') {
+    for (const [k, v] of Object.entries(selection as Record<string, unknown>)) {
+      if (v) for (const s of mapCat(k)) out.add(s);
+    }
+    return out.size > 0 ? out : null;
+  }
+  return null;
+}
+
 /**
  * Imports a standard SillyTavern / Luker `data/default-user/` ZIP into IndexedDB.
- * Automatically creates a local pre-import recovery ZIP in the `backups` store.
+ * Automatically creates a local pre-import recovery ZIP in the `backups` store (raw Uint8Array, zero base64 bloat).
  */
 export async function importDefaultUserZip(
   storage: StorageAdapter,
   zipBytes: Uint8Array,
   strategy: ConflictStrategy = 'merge',
-  options: { createRecoveryPoint?: boolean } = {},
+  options: { createRecoveryPoint?: boolean; selection?: unknown } = {},
 ): Promise<ImportResult> {
   const entries = parseZipEntries(zipBytes);
+  const selectedStores = normalizeSelectionStores(options.selection);
 
   let recoveryId: string | null = null;
   if (options.createRecoveryPoint !== false) {
@@ -297,19 +369,23 @@ export async function importDefaultUserZip(
     await storage.set('backups', recoveryId, {
       createdAt: new Date().toISOString(),
       format: 'data/default-user.zip',
-      zipBase64: bytesToBase64(recoveryZip),
+      zipBytes: recoveryZip,
     });
   }
 
   const touched = new Set<StoreName>();
   for (const item of entries) {
     const t = resolveIncomingTarget(item.relPath);
-    if (t) touched.add(t.store);
+    if (!t) continue;
+    if (selectedStores && !selectedStores.has(t.store)) continue;
+    touched.add(t.store);
   }
 
   if (strategy === 'replace-all') {
     for (const s of STORE_NAMES) {
-      if (!EXCLUDED_FROM_BACKUP.has(s)) await storage.clear(s);
+      if (EXCLUDED_FROM_BACKUP.has(s)) continue;
+      if (selectedStores && !selectedStores.has(s)) continue;
+      await storage.clear(s);
     }
   } else if (strategy === 'replace-module') {
     for (const s of touched) {
@@ -323,6 +399,7 @@ export async function importDefaultUserZip(
   for (const item of entries) {
     const target = resolveIncomingTarget(item.relPath);
     if (!target) continue;
+    if (selectedStores && !selectedStores.has(target.store)) continue;
 
     if (strategy === 'skip') {
       const existing = await storage.get(target.store, target.key);

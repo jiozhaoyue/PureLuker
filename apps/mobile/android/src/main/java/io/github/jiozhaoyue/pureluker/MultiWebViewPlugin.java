@@ -62,7 +62,24 @@ public class MultiWebViewPlugin extends Plugin {
                             settings.setUserAgentString(ua);
                         }
                     }
-                    wv.setWebViewClient(new WebViewClient());
+                    final String quotedId = JSONObject.quote(id);
+                    final String injectBridge = "window.__HOST_WEBVIEW_ID__ = " + quotedId + ";"
+                            + "window.__HOST_WEBVIEW_POST__ = function(p) {"
+                            + "  try { window.PureLukerWvHost && window.PureLukerWvHost.postMessage(typeof p === 'string' ? p : JSON.stringify(p)); } catch (_) {}"
+                            + "};";
+                    wv.setWebViewClient(new WebViewClient() {
+                        @Override
+                        public void onPageStarted(WebView view, String pageUrl, android.graphics.Bitmap favicon) {
+                            super.onPageStarted(view, pageUrl, favicon);
+                            view.evaluateJavascript(injectBridge, null);
+                        }
+
+                        @Override
+                        public void onPageFinished(WebView view, String pageUrl) {
+                            super.onPageFinished(view, pageUrl);
+                            view.evaluateJavascript(injectBridge, null);
+                        }
+                    });
                     wv.addJavascriptInterface(new HostBridge(id), "PureLukerWvHost");
 
                     ViewGroup root = (ViewGroup) getActivity().findViewById(android.R.id.content);

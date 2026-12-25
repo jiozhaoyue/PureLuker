@@ -6,7 +6,9 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
+import android.util.Base64;
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
@@ -14,6 +16,8 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -45,7 +49,7 @@ public class LocalProxyPlugin extends Plugin {
                 conn = (HttpURLConnection) new URL(targetUrl).openConnection();
                 conn.setRequestMethod(method);
                 conn.setConnectTimeout(30000);
-                conn.setReadTimeout(0);
+                conn.setReadTimeout(stream ? 0 : 120000);
                 conn.setDoInput(true);
 
                 Iterator<String> keys = headers.keys();
@@ -87,19 +91,26 @@ public class LocalProxyPlugin extends Plugin {
                     doneEvt.put("done", true);
                     notifyListeners("streamChunk", doneEvt);
                 } else {
-                    StringBuilder sb = new StringBuilder();
+                    ByteArrayOutputStream baos = new ByteArrayOutputStream();
                     if (is != null) {
-                        try (BufferedReader reader = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
-                            char[] buf = new char[4096];
-                            int n;
-                            while ((n = reader.read(buf)) != -1) {
-                                sb.append(buf, 0, n);
-                            }
+                        byte[] buf = new byte[8192];
+                        int n;
+                        while ((n = is.read(buf)) != -1) {
+                            baos.write(buf, 0, n);
+                        }
+                    }
+                    byte[] rawBytes = baos.toByteArray();
+                    JSObject respHeaders = new JSObject();
+                    for (Map.Entry<String, List<String>> entry : conn.getHeaderFields().entrySet()) {
+                        if (entry.getKey() != null && entry.getValue() != null && !entry.getValue().isEmpty()) {
+                            respHeaders.put(entry.getKey().toLowerCase(), entry.getValue().get(0));
                         }
                     }
                     JSObject ret = new JSObject();
                     ret.put("status", status);
-                    ret.put("body", sb.toString());
+                    ret.put("headers", respHeaders);
+                    ret.put("bodyBase64", Base64.encodeToString(rawBytes, Base64.NO_WRAP));
+                    ret.put("body", new String(rawBytes, StandardCharsets.UTF_8));
                     call.resolve(ret);
                 }
             } catch (Exception e) {

@@ -20,6 +20,23 @@ pub struct ThinProxyResponse {
     pub status: u16,
     pub headers: HashMap<String, String>,
     pub body: String,
+    pub body_base64: String,
+}
+
+fn encode_base64(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity((input.len() + 2) / 3 * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((triple >> 18) & 0x3f) as usize] as char);
+        out.push(TABLE[((triple >> 12) & 0x3f) as usize] as char);
+        out.push(if chunk.len() > 1 { TABLE[((triple >> 6) & 0x3f) as usize] as char } else { '=' });
+        out.push(if chunk.len() > 2 { TABLE[(triple & 0x3f) as usize] as char } else { '=' });
+    }
+    out
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -87,8 +104,10 @@ async fn pureluker_http_forward(req: ThinProxyRequest) -> Result<ThinProxyRespon
             headers.insert(k.to_string(), val.to_string());
         }
     }
-    let body = resp.text().await.map_err(|e| format!("read error: {e}"))?;
-    Ok(ThinProxyResponse { status, headers, body })
+    let raw_bytes = resp.bytes().await.map_err(|e| format!("read error: {e}"))?;
+    let body = String::from_utf8_lossy(&raw_bytes).to_string();
+    let body_base64 = encode_base64(&raw_bytes);
+    Ok(ThinProxyResponse { status, headers, body, body_base64 })
 }
 
 /// Thin-shell SSE stream forwarder: emits `pureluker://stream` chunks back to the WebView.
@@ -181,7 +200,7 @@ async fn host_wv_open(
         }
 
         let init_bridge = format!(
-            "window.__HOST_WEBVIEW_ID__ = {}; window.__HOST_WEBVIEW_POST__ = function(payload) {{ try {{ window.__TAURI__?.core?.invoke('host_wv_emit_host', {{ id: {}, payload: typeof payload === 'string' ? payload : JSON.stringify(payload) }}); }} catch (_) {{}} }};",
+            "window.__HOST_WEBVIEW_ID__ = {}; window.__HOST_WEBVIEW_POST__ = function(payload) {{ try {{ var inv = window.__TAURI_INTERNALS__?.invoke || window.__TAURI__?.core?.invoke; if (inv) inv('host_wv_emit_host', {{ id: {}, payload: typeof payload === 'string' ? payload : JSON.stringify(payload) }}); }} catch (_) {{}} }};",
             serde_json::to_string(&req.id).unwrap_or_else(|_| r#""""#.to_string()),
             serde_json::to_string(&req.id).unwrap_or_else(|_| r#""""#.to_string()),
         );
@@ -200,7 +219,7 @@ async fn host_wv_open(
         if timeout_ms > 0 {
             let app_clone = app.clone();
             let label_clone = label.clone();
-            tauri::async_runtime::spawn(async move {
+            std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_millis(timeout_ms));
                 let still_same = app_clone
                     .state::<MultiWvState>()

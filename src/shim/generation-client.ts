@@ -84,14 +84,35 @@ export class GenerationClient {
   ): Promise<Response> {
     const { signal, secrets = {} } = options;
 
-    const baseUrl = (payload.custom_url || 'https://api.openai.com/v1').replace(/\/+$/, '');
+    const source = String(payload.chat_completion_source || payload.provider || '').toLowerCase();
+    const isGoogleSource = source === 'makersuite' || source === 'google' || source === 'gemini';
+    const isVertexSource = source === 'vertexai' || source === 'vertex';
+    const defaultBaseUrl = isGoogleSource
+      ? 'https://generativelanguage.googleapis.com/v1beta/openai'
+      : 'https://api.openai.com/v1';
+    const baseUrl = (payload.custom_url || defaultBaseUrl).replace(/\/+$/, '');
     const apiKey =
       payload.api_key ||
+      (isGoogleSource ? secrets.api_key_makersuite : '') ||
+      (isVertexSource ? secrets.api_key_vertexai : '') ||
       secrets.api_key_custom ||
       secrets.api_key_openai ||
       secrets.api_key_openrouter ||
       secrets.api_key_makersuite ||
       '';
+
+    if (isVertexSource && !payload.custom_url) {
+      return new Response(
+        JSON.stringify({
+          error: {
+            message:
+              'PureLuker: Vertex AI requires an OpenAI-compatible endpoint URL (e.g. a Vertex PayGo bridge or regional endpoint with CORS/bridge). Configure custom_url or switch to a supported bridge.',
+            code: 'VERTEX_ENDPOINT_REQUIRED',
+          },
+        }),
+        { status: 503, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
 
     const bodyObj: Record<string, unknown> = {
       model: payload.model || 'gpt-4o-mini',

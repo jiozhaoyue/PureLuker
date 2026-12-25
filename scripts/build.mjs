@@ -295,7 +295,7 @@ if (fs.existsSync(loginPath)) {
   fs.writeFileSync(loginPath, applyHtmlBranding(fs.readFileSync(loginPath, 'utf8'), false), 'utf8');
 }
 
-// 7. Patch dist/web/manifest.json dynamically for PureLuker PWA
+// 7. Patch dist/web/manifest.json dynamically for PureLuker PWA (with File Handling & Share Target)
 const webManifestPath = path.join(distWeb, 'manifest.json');
 if (fs.existsSync(webManifestPath)) {
   const manifest = JSON.parse(fs.readFileSync(webManifestPath, 'utf8'));
@@ -306,8 +306,96 @@ if (fs.existsSync(webManifestPath)) {
   manifest.scope = './';
   manifest.background_color = '#1A1A1E';
   manifest.theme_color = '#1A1A1E';
+  manifest.display = 'standalone';
+  manifest.file_handlers = [
+    {
+      action: './',
+      accept: {
+        'application/zip': ['.zip'],
+        'image/png': ['.png'],
+        'application/json': ['.json'],
+      },
+    },
+  ];
+  manifest.share_target = {
+    action: './',
+    method: 'POST',
+    enctype: 'multipart/form-data',
+    params: {
+      title: 'title',
+      text: 'text',
+      files: [{ name: 'file', accept: ['.zip', '.png', '.json'] }],
+    },
+  };
   fs.writeFileSync(webManifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
 }
+
+// 7b. Emit offline-capable Service Worker (network-first for HTML/shim, cache-first for static assets)
+const swVersion = `${target.id}-${Date.now().toString(36)}`;
+const swContent = `/* Auto-generated PureLuker Offline Service Worker (${swVersion}) */
+const CACHE_NAME = 'pureluker-shell-${swVersion}';
+const CORE_PRECACHE = ['./', './index.html', './manifest.json', './${SHIM_FILENAME}'];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(CORE_PRECACHE)).catch(() => {}),
+  );
+  self.skipWaiting();
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(keys.filter((k) => k.startsWith('pureluker-shell-') && k !== CACHE_NAME).map((k) => caches.delete(k))),
+    ),
+  );
+  self.clients.claim();
+});
+
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname.includes('/api/') || url.pathname.includes('/scripts/extensions/third-party/')) return;
+
+  const isHtmlOrShim =
+    req.mode === 'navigate' ||
+    url.pathname.endsWith('.html') ||
+    url.pathname.endsWith('pureluker-shim.js') ||
+    url.pathname.endsWith('pure-shim.js');
+
+  if (isHtmlOrShim) {
+    event.respondWith(
+      fetch(req)
+        .then((res) => {
+          if (res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((c) => c.put(req, copy)).catch(() => {});
+          }
+          return res;
+        })
+        .catch(() => caches.match(req).then((hit) => hit || caches.match('./index.html'))),
+    );
+    return;
+  }
+
+  event.respondWith(
+    caches.match(req).then((cached) => {
+      if (cached) return cached;
+      return fetch(req).then((res) => {
+        if (res.ok && res.type === 'basic') {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((c) => c.put(req, copy)).catch(() => {});
+        }
+        return res;
+      });
+    }),
+  );
+});
+`;
+fs.writeFileSync(path.join(distWeb, 'sw.js'), swContent, 'utf8');
+console.log(`[build:${target.id}] Emitted offline Service Worker: sw.js (${swVersion})`);
 
 // 8. Copy original Luker B&W vector silhouette icons (optional per target)
 if (target.includeIcons !== false) {

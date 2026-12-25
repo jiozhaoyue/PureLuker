@@ -42,9 +42,15 @@ interface NativeMultiWvBackend {
 function detectNativeBackend(): NativeMultiWvBackend | null {
   const g = globalThis as any;
 
-  // 1. Tauri 2 Desktop Shell
-  if (typeof g.__TAURI__?.core?.invoke === 'function') {
-    const invoke = g.__TAURI__.core.invoke.bind(g.__TAURI__.core);
+  // 1. Tauri 2 Desktop Shell (supports both __TAURI__ global and __TAURI_INTERNALS__)
+  const tauriInvoke =
+    typeof g.__TAURI__?.core?.invoke === 'function'
+      ? g.__TAURI__.core.invoke.bind(g.__TAURI__.core)
+      : typeof g.__TAURI_INTERNALS__?.invoke === 'function'
+        ? g.__TAURI_INTERNALS__.invoke.bind(g.__TAURI_INTERNALS__)
+        : null;
+  if (tauriInvoke) {
+    const invoke = tauriInvoke;
     return {
       kind: 'tauri',
       open: (id, url, opts) =>

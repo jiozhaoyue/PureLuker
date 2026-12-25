@@ -8,6 +8,7 @@
     "frontendDist": "../dist/web"
   },
   "app": {
+    "withGlobalTauri": true,
     "windows": [
       {
         "title": "PureLuker",

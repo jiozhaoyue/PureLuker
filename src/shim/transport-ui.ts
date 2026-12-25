@@ -6,6 +6,7 @@ import type {
 } from './transport-state.js';
 import type { RemoteBackendClient } from './remote-backend-client.js';
 import type { NativeBackendClient } from './native-backend-client.js';
+import type { HostSyncApi } from './host-sync.js';
 
 const UI_ROOT_ID = 'pureluker_generation_transport';
 const STYLE_ID = 'pureluker_generation_transport_style';
@@ -302,12 +303,7 @@ export function installTransportUi(
 
     type HostGlobal = {
       toggle?: () => void;
-      sync?: {
-        exportSnapshot: () => Promise<unknown>;
-        importSnapshot: (snap: unknown) => Promise<{ stores: number; records: number }>;
-        pullFromHost: () => Promise<{ hostType: string; imported: Record<string, number> }>;
-        pushToHost: () => Promise<{ hostType: string; pushed: Record<string, number> }>;
-      };
+      sync?: HostSyncApi;
     };
     const getHostApi = () => (globalThis as unknown as { __PURELUKER_HOST__?: HostGlobal }).__PURELUKER_HOST__;
     const setSyncStatus = (text: string, status: '' | 'connected' | 'error' = '') => {
@@ -337,7 +333,7 @@ export function installTransportUi(
       if (!file || !api) return;
       void file.text()
         .then((raw) => api.importSnapshot(JSON.parse(raw)))
-        .then((res) => setSyncStatus(`已导入 ${res.records} 条记录（${res.stores} 表），刷新后生效`, 'connected'))
+        .then((res) => setSyncStatus(`已导入 ${res.imported} 条记录，刷新后生效`, 'connected'))
         .catch((err: unknown) => setSyncStatus(`导入失败: ${err instanceof Error ? err.message : String(err)}`, 'error'))
         .finally(() => { syncImportFile.value = ''; });
     });
@@ -347,7 +343,13 @@ export function installTransportUi(
       if (!api) return setSyncStatus('同步模块未就绪', 'error');
       setSyncStatus('正在从同源宿主拉取…');
       void api.pullFromHost()
-        .then((res) => setSyncStatus(`已从 ${res.hostType} 拉取: ${JSON.stringify(res.imported)}`, 'connected'))
+        .then((res) => {
+          const summary = `设置${res.counts.settings}/角色${res.counts.characters}/世界书${res.counts.worldinfo}/预设${res.counts.presets}`;
+          setSyncStatus(
+            res.ok ? `已从 ${res.hostKind} 拉取: ${summary}` : `部分拉取 (${res.hostKind}): ${summary}，错误: ${res.errors.join('; ')}`,
+            res.ok ? 'connected' : 'error',
+          );
+        })
         .catch((err: unknown) => setSyncStatus(`同源拉取失败: ${err instanceof Error ? err.message : String(err)}`, 'error'));
     });
 
@@ -356,7 +358,13 @@ export function installTransportUi(
       if (!api) return setSyncStatus('同步模块未就绪', 'error');
       setSyncStatus('正在回灌至同源宿主…');
       void api.pushToHost()
-        .then((res) => setSyncStatus(`已回灌至 ${res.hostType}: ${JSON.stringify(res.pushed)}`, 'connected'))
+        .then((res) => {
+          const summary = `设置${res.counts.settings}/角色${res.counts.characters}/世界书${res.counts.worldinfo}/预设${res.counts.presets}`;
+          setSyncStatus(
+            res.ok ? `已回灌至 ${res.hostKind}: ${summary}` : `部分回灌 (${res.hostKind}): ${summary}，错误: ${res.errors.join('; ')}`,
+            res.ok ? 'connected' : 'error',
+          );
+        })
         .catch((err: unknown) => setSyncStatus(`同源回灌失败: ${err instanceof Error ? err.message : String(err)}`, 'error'));
     });
 
