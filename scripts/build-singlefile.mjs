@@ -63,8 +63,22 @@ function normalizePosix(p) {
   return path.posix.normalize(p).replace(/^\/+/, '').replace(/^\.\//, '');
 }
 
-// Dynamically collect ALL files in dist/web (zero exclusions, zero manual tables)
-const allAbsFiles = walkAllFiles(distWeb).sort();
+// Optional heavy lazy-loaded chunks & redundant legacy font fallbacks excluded from default Lite single-file HTML.
+// Pass --full to embed everything for strictly air-gapped offline archives.
+const INCLUDE_OPTIONAL_HEAVY = process.argv.includes('--full');
+const OPTIONAL_HEAVY_RE = /^(?:tiktoken\.browser\.js|just-bash\.browser\.js|pure-shim\.js|scripts\/extensions\/tts\/lib\/kokoro\.web\.js|lib\/pdf\.worker\.min\.mjs|lib\/pdf\.min\.mjs|webfonts\/.*\.(?:woff|ttf))$/;
+
+const allAbsFiles = walkAllFiles(distWeb)
+  .sort()
+  .filter((absPath) => {
+    if (INCLUDE_OPTIONAL_HEAVY) return true;
+    const relPath = path.relative(distWeb, absPath).split(path.sep).join('/');
+    return !OPTIONAL_HEAVY_RE.test(relPath);
+  });
+const excludedCount = walkAllFiles(distWeb).length - allAbsFiles.length;
+if (excludedCount > 0) {
+  console.log(`[build-singlefile:${target.id}] Lite mode: excluded ${excludedCount} optional lazy heavy chunks (pass --full to embed all).`);
+}
 const allRelSet = new Set(
   allAbsFiles.map((f) => path.relative(distWeb, f).split(path.sep).join('/')),
 );

@@ -39,3 +39,8 @@
 - **数据导入导出与跨端同步（整仓职责边界）**：已实现 [host-sync.ts](../../src/shim/host-sync.ts) 并挂载于 `window.__PURELUKER_HOST__.sync`（`host`/`pure` 双态均可调用原生未劫持 `fetch`）：PureLuker 自身提供 `exportSnapshot()` / `importSnapshot()` 全量快照导入导出（供离线备份与恢复点）以及 `pullFromHost()` / `pushToHost()` 同源宿主双向同步（自动探测 Luker / SillyTavern 并带 CSRF）；**四端格式互转、分卷、脱敏与 S3/WebDAV 云备份等重型转换能力不重复自研，直接复用既有 `ST-pack-transfer`**。
 - **发布布局**：维持单仓 GitHub Pages 布局，主路径 `/` 部署 `PureLuker`，`/st/` 部署自动化版 `PureTavern`（SillyTavern），根目录暴露通用寄生单文件 `pure-shim.js`。
 - **锁文件策略**：`luker` 沿用 `upstream.lock.json` 兼容既有工作流，`sillytavern` 使用独立锁 `targets/sillytavern.lock.json`。
+- **开源替代与硬门禁（2026-12-25）**：
+  - PNG 角色卡编解码采用 `png-chunks-extract` / `png-chunks-encode` / `png-chunk-text`，RFC 6902 JSON Patch 采用 `fast-json-patch`，禁手写 CRC32 或 JSON Pointer 解析器。
+  - OPFS 恢复点与大二进制媒体（≥ 256 KB）完整闭环读写列删（`src/shim/opfs-storage.ts` + `/api/users/recovery-points*`），头像与背景默认存原始二进制 `Uint8Array` / OPFS 指针，兼容读取存量 base64 记录。
+  - 构建阶段以 `sounds/silence.mp3`（2.6 KB）替代上游 `sounds/silent-keepalive.m4a`（14.5 MB）；默认单文件 HTML（Lite）排除可选重型懒加载块（保留 `--full` 标志）。
+  - 由 `scripts/check-glue-budget.mjs` 强制拦截体积超限、零调用死导出、手写造轮子特征及单文件可选重型块静默内嵌。

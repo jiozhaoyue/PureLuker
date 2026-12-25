@@ -25,3 +25,14 @@ mini-trellis does not create or drive tasks.
 
 Managed by mini-trellis. Edits outside this block are preserved.
 <!-- TRELLIS:END -->
+
+## PureLuker 硬约束（胶水边界与门禁）
+
+- **职责边界**：PureLuker 只做三件事——① 拉取上游 + 动态品牌替换 + 静态部署；② 最小 `fetch`/`XHR`/`WebSocket` 传输拦截与宿主切换；③ 调成熟开源库与既有仓（如 `ST-pack-transfer`）的薄胶水。
+- **禁手写通用轮子**：PNG chunk 编解码（用 `png-chunks-extract` / `png-chunks-encode` / `png-chunk-text`）、RFC 6902 JSON Patch（用 `fast-json-patch`）、ZIP/压缩（用 `fflate`）、分词器（用按需懒加载 `js-tiktoken`）、虚拟 Shell（用懒加载 `just-bash/browser`）一律禁手搓。
+- **半成品禁提交**：新增的写入/注册/存储函数必须在同一提交内具备真实的读取、消费与验收闭环，严禁留零调用死代码。
+- **体积硬上限（由 `scripts/check-glue-budget.mjs` 强制拦截）**：
+  - `dist/web/pureluker-shim.js` ≤ 250 KB
+  - `dist/web/sounds/*` 单文件 ≤ 200 KB（禁打包上游 14.5 MB `silent-keepalive.m4a`）
+  - 默认单文件 HTML（Lite）禁内嵌 `tiktoken.browser.js`、`just-bash.browser.js`、`kokoro.web.js`、`pdf.worker.min.mjs`、`pdf.min.mjs`，且单文件体积 ≤ 18 MB
+- **反假绿**：所有拆出的浏览器懒加载块必须在无头 Chromium E2E 中真实调用验收，禁只靠 Node 单测绕过。

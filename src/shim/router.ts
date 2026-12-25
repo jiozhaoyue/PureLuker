@@ -6,11 +6,21 @@ import { embedCharacterInPng, extractCharacterFromPng, isPngBytes } from './png-
 import { decodeExact, encodeExact } from './tokenizer.js';
 import { smartFetch } from './smart-fetch.js';
 import {
+  deleteRecoveryPoint,
   exportDefaultUserZip,
   importDefaultUserZip,
+  listRecoveryPoints,
   previewDefaultUserZip,
+  readRecoveryZip,
   type ConflictStrategy,
 } from './backup-archive.js';
+import {
+  copyMediaEntry,
+  deleteMediaEntry,
+  loadMediaBytes,
+  storeMediaBytes,
+  storeMediaInput,
+} from './opfs-storage.js';
 import {
   inferExtensionMime,
   installGitHubExtension,
@@ -440,15 +450,7 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
     };
     await store.set('characters', baseName, merged);
     if (pngBytes) {
-      let b64 = '';
-      if (typeof Buffer !== 'undefined') {
-        b64 = Buffer.from(pngBytes).toString('base64');
-      } else {
-        let bin = '';
-        for (let i = 0; i < pngBytes.length; i++) bin += String.fromCharCode(pngBytes[i]);
-        b64 = btoa(bin);
-      }
-      await store.set('avatars', baseName, { dataUrl: `data:image/png;base64,${b64}`, updatedAt: Date.now() });
+      await storeMediaBytes(store, 'avatars', baseName, pngBytes, 'image/png');
     }
     return c.json({ ok: true, file_name: baseName, avatar: baseName, name });
   });
@@ -468,16 +470,8 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
     const item = body.avatar_url ? await store.get<Record<string, unknown>>('characters', body.avatar_url) : undefined;
     if (!item) return c.json({ error: 'Not found' }, 404);
     if (String(body.format || '').toLowerCase() === 'png') {
-      let basePng: Uint8Array | null = null;
-      const storedAvatar = await store.get<{ dataUrl?: string }>('avatars', body.avatar_url!);
-      const dataUrl = storedAvatar?.dataUrl;
-      if (typeof dataUrl === 'string' && dataUrl.startsWith('data:image/png;base64,')) {
-        const b64 = dataUrl.slice('data:image/png;base64,'.length);
-        basePng =
-          typeof Buffer !== 'undefined'
-            ? new Uint8Array(Buffer.from(b64, 'base64'))
-            : Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
-      }
+      const avatarMedia = await loadMediaBytes(store, 'avatars', body.avatar_url!);
+      const basePng = avatarMedia && isPngBytes(avatarMedia.bytes) ? avatarMedia.bytes : null;
       const pngOut = embedCharacterInPng(item, basePng);
       return new Response(pngOut as unknown as BodyInit, {
         status: 200,
@@ -1016,30 +1010,27 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
   app.post('/api/backgrounds/upload', async (c) => {
     const body = await parseBody<{ image?: string; data?: string; name?: string }>(c);
     const name = body.image || body.name || `bg_${Date.now()}.png`;
-    await store.set('backgrounds', name, body.data ?? '');
+    await storeMediaInput(store, 'backgrounds', name, body.data ?? '');
     return c.json({ ok: true, image: name });
   });
   app.post('/api/backgrounds/delete', async (c) => {
     const body = await parseBody<{ bg?: string; name?: string }>(c);
     const key = body.bg || body.name;
-    if (key) await store.delete('backgrounds', key);
+    if (key) await deleteMediaEntry(store, 'backgrounds', key);
     return c.json({ ok: true });
   });
   app.post('/api/backgrounds/rename', async (c) => {
     const body = await parseBody<{ old_bg?: string; new_bg?: string }>(c);
     if (!body.old_bg || !body.new_bg) return c.json({ error: 'Missing names' }, 400);
-    const val = await store.get('backgrounds', body.old_bg);
-    if (val !== undefined) {
-      await store.set('backgrounds', body.new_bg, val);
-      await store.delete('backgrounds', body.old_bg);
+    if (await copyMediaEntry(store, 'backgrounds', body.old_bg, body.new_bg)) {
+      await deleteMediaEntry(store, 'backgrounds', body.old_bg);
     }
     return c.json({ ok: true });
   });
   app.post('/api/backgrounds/copy', async (c) => {
     const body = await parseBody<{ bg?: string; target?: string }>(c);
     if (!body.bg || !body.target) return c.json({ error: 'Missing names' }, 400);
-    const val = await store.get('backgrounds', body.bg);
-    if (val !== undefined) await store.set('backgrounds', body.target, val);
+    await copyMediaEntry(store, 'backgrounds', body.bg, body.target);
     return c.json({ ok: true });
   });
 
@@ -1263,12 +1254,12 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
   app.all('/api/vector/models', (c) => c.json({ models: [], local: true, backend: 'indexeddb-cosine' }));
   app.post('/api/vector/test', (c) => c.json({ ok: true, local: true, backend: 'indexeddb-cosine' }));
 
-  // Avatars, Assets, Sprites, Moving UI, Trash & Data Maid (IndexedDB-backed)
+  // Avatars, Assets, Sprites, Moving UI, Trash & Data Maid (OPFS + IndexedDB binary backed)
   app.all('/api/avatars/get', async (c) => c.json(await store.keys('avatars')));
   app.post('/api/avatars/upload', async (c) => {
     const body = await parseBody<{ name?: string; avatar?: string; data?: string }>(c);
     const key = String(body.name || body.avatar || `avatar_${Date.now()}.png`);
-    await store.set('avatars', key, body.data ?? '');
+    await storeMediaInput(store, 'avatars', key, body.data ?? '');
     return c.json({ ok: true, path: key });
   });
   app.post('/api/avatars/copy', async (c) => {
@@ -1276,14 +1267,13 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
     const src = body.from || body.name;
     const dst = body.to || body.target;
     if (!src || !dst) return c.json({ error: 'Missing avatar names' }, 400);
-    const val = await store.get('avatars', src);
-    if (val !== undefined) await store.set('avatars', dst, val);
+    await copyMediaEntry(store, 'avatars', src, dst);
     return c.json({ ok: true });
   });
   app.post('/api/avatars/delete', async (c) => {
     const body = await parseBody<{ avatar?: string; name?: string }>(c);
     const key = body.avatar || body.name;
-    if (key) await store.delete('avatars', key);
+    if (key) await deleteMediaEntry(store, 'avatars', key);
     return c.json({ ok: true });
   });
 
@@ -1657,6 +1647,43 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
     } catch (err) {
       return c.json({ error: String(err) }, 400);
     }
+  });
+
+  app.get('/api/users/recovery-points', async (c) => {
+    const points = await listRecoveryPoints(store);
+    return c.json({ ok: true, points });
+  });
+
+  app.get('/api/users/recovery-points/:id/download', async (c) => {
+    const id = c.req.param('id');
+    const zipBytes = await readRecoveryZip(store, id);
+    if (!zipBytes) return c.json({ error: 'Recovery point not found' }, 404);
+    const body = new Uint8Array(zipBytes.byteLength);
+    body.set(zipBytes);
+    return new Response(body, {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/zip',
+        'Content-Disposition': `attachment; filename="${encodeURIComponent(id)}.zip"`,
+      },
+    });
+  });
+
+  app.post('/api/users/recovery-points/:id/restore', async (c) => {
+    const id = c.req.param('id');
+    const zipBytes = await readRecoveryZip(store, id);
+    if (!zipBytes) return c.json({ error: 'Recovery point not found' }, 404);
+    const body = (await c.req.json().catch(() => ({}))) as { strategy?: ConflictStrategy };
+    const result = await importDefaultUserZip(store, zipBytes, body.strategy || 'replace-all', {
+      createRecoveryPoint: false,
+    });
+    return c.json({ ok: true, restoredFrom: id, ...result });
+  });
+
+  app.delete('/api/users/recovery-points/:id', async (c) => {
+    const ok = await deleteRecoveryPoint(store, c.req.param('id'));
+    if (!ok) return c.json({ error: 'Recovery point not found' }, 404);
+    return c.json({ ok: true });
   });
 
 

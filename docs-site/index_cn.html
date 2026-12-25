@@ -276,10 +276,10 @@ Model   : gemini-2.5-pro / gemini-2.5-flash</pre>
           </tr>
 
           <tr>
-            <td><strong>Tokenizer 精确分词计数（前端 js-tiktoken）</strong><br/><span class="muted">/api/tokenizers/</span></td>
+            <td><strong>Tokenizer 精确分词计数（按需懒加载 js-tiktoken）</strong><br/><span class="muted">/api/tokenizers/</span></td>
             <td><span class="badge b-ok">可用</span></td>
-            <td>纯静态壳默认使用轻量字符估算并返回 approximate: true（上游 @agnai/web-tokenizers / js-tiktoken 为纯 JS/WASM，可按需懒加载）。</td>
-            <td>切换到「原生后端直连 (ST/Luker)」模式可立即获精确分词。</td>
+            <td>首次调用按需懒加载独立分块 tiktoken.browser.js（不膨胀主 shim），返回 approximate: false 精确分词结果。</td>
+            <td>确保 tiktoken.browser.js 与 shim 同目录部署（或设置 globalThis.__PURELUKER_TIKTOKEN_URL__），或切换至原生后端模式。</td>
           </tr>
 
           <tr>

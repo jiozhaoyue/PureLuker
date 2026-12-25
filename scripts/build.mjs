@@ -160,6 +160,20 @@ for (const filePath of walkFiles(distWeb)) {
 }
 console.log(`[build] Rewrote root-relative static paths in ${rewrittenCount} files for subpath portability.`);
 
+// 3b. Replace oversized upstream silent-keepalive.m4a (14.5 MB, 10min stereo AAC)
+// with upstream's tiny looping silence.mp3 (2.6 KB) — zero new binary assets, zero ffmpeg dep.
+const keepAliveJsPath = path.join(distWeb, 'scripts', 'luker-keep-alive.js');
+const oversizedAudioPath = path.join(distWeb, 'sounds', 'silent-keepalive.m4a');
+const tinySilencePath = path.join(distWeb, 'sounds', 'silence.mp3');
+if (fs.existsSync(keepAliveJsPath) && fs.existsSync(oversizedAudioPath) && fs.existsSync(tinySilencePath)) {
+  const kaRaw = fs.readFileSync(keepAliveJsPath, 'utf8');
+  if (kaRaw.includes('silent-keepalive.m4a')) {
+    fs.writeFileSync(keepAliveJsPath, kaRaw.replace(/silent-keepalive\.m4a/g, 'silence.mp3'), 'utf8');
+    fs.rmSync(oversizedAudioPath, { force: true });
+    console.log('[build] Replaced 14.5 MB silent-keepalive.m4a with upstream 2.6 KB silence.mp3');
+  }
+}
+
 // 4. Full i18n dynamic branding replacement across ALL upstream locales/*.json
 const tmpBranding = path.join(os.tmpdir(), `pureluker-branding-${process.pid}.mjs`);
 try {

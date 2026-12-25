@@ -342,6 +342,28 @@ async function main() {
             }
         }
 
+        // Real browser verification of lazy-loaded tiktoken.browser.js chunk & audio redirect
+        const runtimeChecks = await ws.send('Runtime.evaluate', {
+            expression: `(async () => {
+                const tokRes = await fetch('/api/tokenizers/openai/count', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ text: 'Hello PureLuker!' }),
+                });
+                const tokJson = await tokRes.json().catch(() => null);
+                const silRes = await fetch('/sounds/silence.mp3', { method: 'HEAD' });
+                return {
+                    tokStatus: tokRes.status,
+                    tokJson,
+                    silenceStatus: silRes.status,
+                };
+            })()`,
+            awaitPromise: true,
+            returnByValue: true,
+        });
+        const checks = runtimeChecks.result?.value;
+        console.log('[e2e] Runtime Checks:', JSON.stringify(checks, null, 2));
+
         console.log('[e2e] Subpath URL:', targetUrl);
         console.log('[e2e] DOM State:', JSON.stringify(state, null, 2));
         console.log(`[e2e] HTTP >= 400 count: ${httpErrors.length}`);
@@ -356,6 +378,12 @@ async function main() {
         if (state?.basePath !== `${MOUNT_PREFIX}/`) failures.push(`Expected basePath=${MOUNT_PREFIX}, got ${state?.basePath}`);
         if (state?.preloaderVisible) failures.push('#preloader is still visible (boot hung)');
         if (!state?.hasChat || !state?.hasSendTextarea || !state?.hasTopBar) failures.push('Main Luker UI elements missing');
+        if (checks?.tokStatus !== 200 || checks?.tokJson?.approximate !== false || !(checks?.tokJson?.count > 0)) {
+            failures.push(`Browser lazy tiktoken check failed: ${JSON.stringify(checks)}`);
+        }
+        if (checks?.silenceStatus !== 200) {
+            failures.push(`Slimmed silence.mp3 missing (status=${checks?.silenceStatus})`);
+        }
         if (httpErrors.length > 0) failures.push(`${httpErrors.length} HTTP >= 400 errors detected`);
         if (exceptions.length > 0) failures.push(`${exceptions.length} uncaught JS exceptions detected`);
         if (consoleErrors.length > 0) failures.push(`${consoleErrors.length} console errors detected`);

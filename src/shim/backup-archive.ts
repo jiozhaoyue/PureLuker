@@ -1,7 +1,26 @@
 import { strFromU8, strToU8, unzip, zip } from 'fflate';
-import { writeOpfsBytes } from './opfs-storage.js';
+import {
+  OPFS_BACKUP_DIR,
+  deleteOpfsBytes,
+  listOpfsFiles,
+  loadMediaBytes,
+  readOpfsBytes,
+  resolveMediaBytes,
+  storeMediaBytes,
+  writeOpfsBytes,
+} from './opfs-storage.js';
 import { embedCharacterInPng, extractCharacterFromPng, isPngBytes } from './png-card.js';
 import { STORE_NAMES, type StorageAdapter, type StoreName } from './store.js';
+
+export interface RecoveryPointRecord {
+  id: string;
+  createdAt: string;
+  format: string;
+  storage: 'opfs' | 'idb';
+  opfsFile?: string;
+  sizeBytes: number;
+  zipBytes?: Uint8Array;
+}
 
 function zipAsync(files: Record<string, Uint8Array>, level: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 = 6): Promise<Uint8Array> {
   return new Promise((resolve, reject) => {
@@ -56,15 +75,6 @@ function stripHostPrefix(rawPath: string): string {
   return safe;
 }
 
-function bytesToBase64(bytes: Uint8Array): string {
-  let bin = '';
-  const chunk = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunk) {
-    bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
-  }
-  return btoa(bin);
-}
-
 async function sha256Hex(bytes: Uint8Array): Promise<string | null> {
   try {
     if (typeof crypto === 'undefined' || !crypto.subtle?.digest) return null;
@@ -79,22 +89,10 @@ async function sha256Hex(bytes: Uint8Array): Promise<string | null> {
   }
 }
 
-function base64ToBytes(b64: string): Uint8Array {
-  const clean = b64.includes(',') ? b64.split(',')[1] : b64;
-  const bin = atob(clean);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
-}
-
-function valueToBytes(val: unknown): Uint8Array {
-  if (val instanceof Uint8Array) return val;
-  if (typeof val === 'string') {
-    if (val.startsWith('data:') && val.includes(';base64,')) {
-      try { return base64ToBytes(val); } catch {}
-    }
-    return strToU8(val);
-  }
+async function valueToBytes(val: unknown): Promise<Uint8Array> {
+  const media = await resolveMediaBytes(val);
+  if (media) return media.bytes;
+  if (typeof val === 'string') return strToU8(val);
   return strToU8(JSON.stringify(val, null, 2));
 }
 
@@ -181,36 +179,28 @@ export async function exportDefaultUserZip(
     for (const { key, value } of entries) {
       if (store === 'kv') {
         if (key === 'settings') {
-          files[`${PREFIX}/settings.json`] = valueToBytes(value);
+          files[`${PREFIX}/settings.json`] = await valueToBytes(value);
         } else if (!key.startsWith('export_ticket::')) {
-          files[assertSafeArchivePath(`${PREFIX}/_kv/${key}.json`)] = valueToBytes(value);
+          files[assertSafeArchivePath(`${PREFIX}/_kv/${key}.json`)] = await valueToBytes(value);
         }
         continue;
       }
       if (store === 'secrets') {
         if (key === 'secrets') {
-          files[`${PREFIX}/secrets.json`] = valueToBytes(value);
+          files[`${PREFIX}/secrets.json`] = await valueToBytes(value);
         } else {
-          files[assertSafeArchivePath(`${PREFIX}/secrets/${key}.json`)] = valueToBytes(value);
+          files[assertSafeArchivePath(`${PREFIX}/secrets/${key}.json`)] = await valueToBytes(value);
         }
         continue;
       }
       if (store === 'characters') {
         const charName = key.endsWith('.png') ? key : `${key}.png`;
-        const existingAvatar = await storage.get<unknown>('avatars', charName);
-        let basePng: Uint8Array | null = null;
-        if (existingAvatar instanceof Uint8Array && isPngBytes(existingAvatar)) {
-          basePng = existingAvatar;
-        } else if (typeof existingAvatar === 'string' && existingAvatar.includes('base64,')) {
-          try {
-            const decoded = base64ToBytes(existingAvatar);
-            if (isPngBytes(decoded)) basePng = decoded;
-          } catch {}
-        }
+        const avatarMedia = await loadMediaBytes(storage, 'avatars', charName);
+        const basePng = avatarMedia && isPngBytes(avatarMedia.bytes) ? avatarMedia.bytes : null;
         const pngBytes =
           value && typeof value === 'object'
             ? embedCharacterInPng(value as Record<string, unknown>, basePng)
-            : valueToBytes(value);
+            : await valueToBytes(value);
         files[assertSafeArchivePath(`${PREFIX}/characters/${charName}`)] = pngBytes;
         continue;
       }
@@ -223,43 +213,43 @@ export async function exportDefaultUserZip(
       }
       if (store === 'worldinfo') {
         const name = key.endsWith('.json') ? key : `${key}.json`;
-        files[assertSafeArchivePath(`${PREFIX}/worlds/${name}`)] = valueToBytes(value);
+        files[assertSafeArchivePath(`${PREFIX}/worlds/${name}`)] = await valueToBytes(value);
         continue;
       }
       if (store === 'presets') {
         const name = key.endsWith('.json') ? key : `${key}.json`;
-        files[assertSafeArchivePath(`${PREFIX}/presets/${name}`)] = valueToBytes(value);
+        files[assertSafeArchivePath(`${PREFIX}/presets/${name}`)] = await valueToBytes(value);
         continue;
       }
       if (store === 'themes') {
         const name = key.endsWith('.json') ? key : `${key}.json`;
-        files[assertSafeArchivePath(`${PREFIX}/themes/${name}`)] = valueToBytes(value);
+        files[assertSafeArchivePath(`${PREFIX}/themes/${name}`)] = await valueToBytes(value);
         continue;
       }
       if (store === 'quick_replies') {
         const name = key.endsWith('.json') ? key : `${key}.json`;
-        files[assertSafeArchivePath(`${PREFIX}/QuickReplies/${name}`)] = valueToBytes(value);
+        files[assertSafeArchivePath(`${PREFIX}/QuickReplies/${name}`)] = await valueToBytes(value);
         continue;
       }
       if (store === 'groups') {
         const name = key.endsWith('.json') ? key : `${key}.json`;
-        files[assertSafeArchivePath(`${PREFIX}/groups/${name}`)] = valueToBytes(value);
+        files[assertSafeArchivePath(`${PREFIX}/groups/${name}`)] = await valueToBytes(value);
         continue;
       }
       if (store === 'backgrounds') {
-        files[assertSafeArchivePath(`${PREFIX}/backgrounds/${key}`)] = valueToBytes(value);
+        files[assertSafeArchivePath(`${PREFIX}/backgrounds/${key}`)] = await valueToBytes(value);
         continue;
       }
       if (store === 'avatars') {
-        files[assertSafeArchivePath(`${PREFIX}/User Avatars/${key}`)] = valueToBytes(value);
+        files[assertSafeArchivePath(`${PREFIX}/User Avatars/${key}`)] = await valueToBytes(value);
         continue;
       }
       if (store === 'vfs') {
         const cleanKey = key.startsWith('default-user/') ? key.slice('default-user/'.length) : key;
-        files[assertSafeArchivePath(`${PREFIX}/${cleanKey}`)] = valueToBytes(value);
+        files[assertSafeArchivePath(`${PREFIX}/${cleanKey}`)] = await valueToBytes(value);
         continue;
       }
-      files[assertSafeArchivePath(`${PREFIX}/${store}/${key}`)] = valueToBytes(value);
+      files[assertSafeArchivePath(`${PREFIX}/${store}/${key}`)] = await valueToBytes(value);
     }
   }
 
@@ -447,7 +437,7 @@ export async function importDefaultUserZip(
           avatar: target.key,
         };
         await storage.set('characters', target.key, extracted);
-        await storage.set('avatars', target.key, `data:image/png;base64,${bytesToBase64(item.bytes)}`);
+        await storeMediaBytes(storage, 'avatars', target.key, item.bytes, 'image/png');
       } else {
         await storage.set('characters', target.key, JSON.parse(strFromU8(item.bytes)));
       }
@@ -461,7 +451,7 @@ export async function importDefaultUserZip(
         await storage.set(target.store, target.key, text);
       }
     } else if (target.kind === 'binary') {
-      await storage.set(target.store, target.key, `data:application/octet-stream;base64,${bytesToBase64(item.bytes)}`);
+      await storeMediaBytes(storage, target.store, target.key, item.bytes);
     } else {
       await storage.set(target.store, target.key, strFromU8(item.bytes));
     }
@@ -475,4 +465,39 @@ export async function importDefaultUserZip(
     skipped,
     storesTouched: Array.from(touched),
   };
+}
+
+export async function listRecoveryPoints(storage: StorageAdapter): Promise<Array<Omit<RecoveryPointRecord, 'zipBytes'>>> {
+  const entries = await storage.list<Omit<RecoveryPointRecord, 'id'>>('backups');
+  const opfsFiles = new Set(await listOpfsFiles(OPFS_BACKUP_DIR));
+  return entries
+    .map(({ key, value }) => ({
+      id: key,
+      createdAt: value?.createdAt || '',
+      format: value?.format || 'data/default-user.zip',
+      storage: value?.storage === 'opfs' && value?.opfsFile && opfsFiles.has(value.opfsFile) ? 'opfs' : (value?.storage || 'idb'),
+      opfsFile: value?.opfsFile,
+      sizeBytes: Number(value?.sizeBytes || 0),
+    }))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+export async function readRecoveryZip(storage: StorageAdapter, recoveryId: string): Promise<Uint8Array | null> {
+  const record = await storage.get<Omit<RecoveryPointRecord, 'id'>>('backups', recoveryId);
+  if (!record) return null;
+  if (record.storage === 'opfs' && record.opfsFile) {
+    const bytes = await readOpfsBytes(record.opfsFile, OPFS_BACKUP_DIR);
+    if (bytes) return bytes;
+  }
+  return record.zipBytes instanceof Uint8Array ? record.zipBytes : null;
+}
+
+export async function deleteRecoveryPoint(storage: StorageAdapter, recoveryId: string): Promise<boolean> {
+  const record = await storage.get<Omit<RecoveryPointRecord, 'id'>>('backups', recoveryId);
+  if (!record) return false;
+  if (record.storage === 'opfs' && record.opfsFile) {
+    await deleteOpfsBytes(record.opfsFile, OPFS_BACKUP_DIR);
+  }
+  await storage.delete('backups', recoveryId);
+  return true;
 }

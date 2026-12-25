@@ -15,6 +15,7 @@ import {
   resolveAssetBaseUrl,
   resolveHostMode,
   resolveJustBashUrl,
+  resolveTiktokenUrl,
 } from './host-mode.js';
 
 declare const __PURELUKER_TARGET_ID__: string | undefined;
@@ -29,6 +30,10 @@ const JUST_BASH_URL = resolveJustBashUrl(
   typeof g.__PURELUKER_JUST_BASH_URL__ === 'string' ? g.__PURELUKER_JUST_BASH_URL__ : null,
   ASSET_BASE_URL,
 );
+const TIKTOKEN_URL = resolveTiktokenUrl(
+  typeof g.__PURELUKER_TIKTOKEN_URL__ === 'string' ? g.__PURELUKER_TIKTOKEN_URL__ : null,
+  ASSET_BASE_URL,
+);
 const TARGET_ID = (typeof __PURELUKER_TARGET_ID__ !== 'undefined' && __PURELUKER_TARGET_ID__) || 'luker';
 const TARGET_DB_NAME =
   (typeof g.__PURELUKER_DB_NAME__ === 'string' && g.__PURELUKER_DB_NAME__) ||
@@ -39,6 +44,7 @@ g.__PURELUKER_TARGET_ID__ = TARGET_ID;
 g.__PURELUKER_DB_NAME__ = TARGET_DB_NAME;
 g.__PURELUKER_ASSET_BASE__ = ASSET_BASE_URL;
 g.__PURELUKER_JUST_BASH_URL__ = JUST_BASH_URL;
+g.__PURELUKER_TIKTOKEN_URL__ = TIKTOKEN_URL;
 
 const storageLike = typeof localStorage !== 'undefined' ? localStorage : null;
 const rawNativeFetch = globalThis.fetch.bind(globalThis);
@@ -56,6 +62,7 @@ const hostController = {
     mode: HOST_MODE,
     assetBase: ASSET_BASE_URL,
     justBashUrl: JUST_BASH_URL,
+    tiktokenUrl: TIKTOKEN_URL,
     storage: storageLike,
     reload: () => globalThis.location?.reload(),
     getHref: () => globalThis.location?.href || '',

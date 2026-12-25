@@ -1,3 +1,5 @@
+import { resolveTiktokenUrl } from './host-mode.js';
+
 export type TiktokenEncoding = 'cl100k_base' | 'o200k_base' | 'p50k_base' | 'r50k_base';
 
 interface TiktokenLike {
@@ -14,10 +16,22 @@ let modulePromise: Promise<TiktokenModule> | null = null;
 
 function resolveChunkUrl(): string {
   const g = globalThis as Record<string, unknown>;
-  const base = typeof g.__PURELUKER_BASE_PATH__ === 'string' && g.__PURELUKER_BASE_PATH__
-    ? g.__PURELUKER_BASE_PATH__
-    : './';
-  return `${base.endsWith('/') ? base : `${base}/`}tiktoken.browser.js`;
+  // Single-file edition stores embedded optional chunks in __PL_SINGLEFILE_VFS__ when present
+  const sfVfs = g.__PL_SINGLEFILE_VFS__ as Map<string, { mime: string; bytes: Uint8Array; blobUrl: string | null }> | undefined;
+  if (sfVfs && typeof sfVfs.get === 'function') {
+    const rec = sfVfs.get('tiktoken.browser.js');
+    if (rec) {
+      if (!rec.blobUrl) {
+        rec.blobUrl = URL.createObjectURL(new Blob([new Uint8Array(rec.bytes)], { type: rec.mime || 'application/javascript' }));
+      }
+      return rec.blobUrl;
+    }
+  }
+  return resolveTiktokenUrl(
+    typeof g.__PURELUKER_TIKTOKEN_URL__ === 'string' ? g.__PURELUKER_TIKTOKEN_URL__ : null,
+    typeof g.__PURELUKER_ASSET_BASE__ === 'string' ? g.__PURELUKER_ASSET_BASE__ : null,
+    typeof g.__PURELUKER_BASE_PATH__ === 'string' ? g.__PURELUKER_BASE_PATH__ : './',
+  );
 }
 
 async function loadTiktokenModule(): Promise<TiktokenModule> {
@@ -28,7 +42,10 @@ async function loadTiktokenModule(): Promise<TiktokenModule> {
         return await runtimeImport(resolveChunkUrl());
       }
       return (await import('js-tiktoken')) as unknown as TiktokenModule;
-    })();
+    })().catch((err) => {
+      modulePromise = null;
+      throw err;
+    });
   }
   return modulePromise;
 }

@@ -64,27 +64,46 @@ export function resolveAssetBaseUrl(scriptSrc: string | null | undefined, locati
   return './';
 }
 
-export function resolveJustBashUrl(
+export function resolveLazyChunkUrl(
+  fileName: string,
   explicitUrl: string | null | undefined,
   assetBase: string | null | undefined,
   fallbackBase = './',
 ): string {
   if (explicitUrl && explicitUrl.trim()) return explicitUrl.trim();
   const base = (assetBase && assetBase.trim()) || (fallbackBase && fallbackBase.trim()) || './';
+  const normalizedBase = base.endsWith('/') ? base : `${base}/`;
   try {
-    if (/^https?:\/\//i.test(base)) {
-      return new URL('just-bash.browser.js', base.endsWith('/') ? base : `${base}/`).href;
+    if (/^https?:\/\//i.test(normalizedBase)) {
+      return new URL(fileName, normalizedBase).href;
     }
   } catch {
     // fall through to relative join
   }
-  return `${base.endsWith('/') ? base : `${base}/`}just-bash.browser.js`;
+  return `${normalizedBase}${fileName}`;
+}
+
+export function resolveJustBashUrl(
+  explicitUrl: string | null | undefined,
+  assetBase: string | null | undefined,
+  fallbackBase = './',
+): string {
+  return resolveLazyChunkUrl('just-bash.browser.js', explicitUrl, assetBase, fallbackBase);
+}
+
+export function resolveTiktokenUrl(
+  explicitUrl: string | null | undefined,
+  assetBase: string | null | undefined,
+  fallbackBase = './',
+): string {
+  return resolveLazyChunkUrl('tiktoken.browser.js', explicitUrl, assetBase, fallbackBase);
 }
 
 export interface HostController {
   readonly mode: HostMode;
   readonly assetBase: string;
   readonly justBashUrl: string;
+  readonly tiktokenUrl: string;
   switchTo(next: HostMode): void;
   toggle(): void;
 }
@@ -93,6 +112,7 @@ export function createHostController(options: {
   mode: HostMode;
   assetBase: string;
   justBashUrl: string;
+  tiktokenUrl?: string;
   storage?: StorageLike | null;
   reload?: () => void;
   getHref?: () => string;
@@ -123,6 +143,7 @@ export function createHostController(options: {
     mode: options.mode,
     assetBase: options.assetBase,
     justBashUrl: options.justBashUrl,
+    tiktokenUrl: options.tiktokenUrl ?? resolveTiktokenUrl(null, options.assetBase),
     switchTo: persistAndReload,
     toggle: () => persistAndReload(options.mode === 'host' ? 'pure' : 'host'),
   };

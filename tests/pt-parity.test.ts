@@ -232,4 +232,88 @@ describe('PureLuker Host-Native data/default-user/ ZIP & Multi-Profile Parity', 
       delete (globalThis as any).__HOST_BRIDGE__;
     }
   });
+
+  it('closes OPFS recovery point read/list/restore/delete lifecycle and stores media without base64', async () => {
+    const opfsRoot = new Map<string, Map<string, Uint8Array>>();
+    const makeDir = (name: string) => ({
+      getDirectoryHandle: async (sub: string, opts?: { create?: boolean }) => {
+        if (!opfsRoot.has(sub)) {
+          if (!opts?.create) throw new Error('NotFound');
+          opfsRoot.set(sub, new Map());
+        }
+        const bucket = opfsRoot.get(sub)!;
+        return {
+          getFileHandle: async (file: string, fopts?: { create?: boolean }) => {
+            if (!bucket.has(file) && !fopts?.create) throw new Error('NotFound');
+            return {
+              createWritable: async () => {
+                let buf = new Uint8Array(0);
+                return {
+                  write: async (data: Uint8Array) => { buf = new Uint8Array(data); },
+                  close: async () => { bucket.set(file, buf); },
+                };
+              },
+              getFile: async () => ({
+                arrayBuffer: async () => {
+                  const raw = bucket.get(file)!;
+                  return raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength);
+                },
+              }),
+            };
+          },
+          removeEntry: async (file: string) => { bucket.delete(file); },
+          keys: async function* () { yield* bucket.keys(); },
+        };
+      },
+    });
+    const origNav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: { storage: { getDirectory: async () => makeDir('root') } },
+    });
+
+    try {
+      const store = createStore();
+      await store.set('kv', 'settings', { theme: 'Original' });
+      const app = createVirtualApp({ store });
+
+      // Upload avatar via data URL -> stored as raw binary (not base64 string)
+      const tinyPngB64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+      const upRes = await app.request('/api/avatars/upload', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'hero.png', data: `data:image/png;base64,${tinyPngB64}` }),
+      });
+      expect(upRes.status).toBe(200);
+      const rawAvatarRec = await store.get<{ storage: string; bytes: Uint8Array }>('avatars', 'hero.png');
+      expect(rawAvatarRec?.storage).toBe('idb');
+      expect(rawAvatarRec?.bytes).toBeInstanceOf(Uint8Array);
+
+      // Export backup, mutate state, import to trigger OPFS recovery point
+      const backupZip = await exportDefaultUserZip(store);
+      await store.set('kv', 'settings', { theme: 'Mutated' });
+      const impRes = await app.request('/api/users/restore?strategy=merge', { method: 'POST', body: new Uint8Array(backupZip) });
+      const impJson = (await impRes.json()) as { recoveryId: string };
+      expect(impJson.recoveryId).toMatch(/^recovery_/);
+
+      // List recovery points -> stored in OPFS
+      const listRes = await app.request('/api/users/recovery-points');
+      const listJson = (await listRes.json()) as { points: Array<{ id: string; storage: string }> };
+      expect(listJson.points.some((p) => p.id === impJson.recoveryId && p.storage === 'opfs')).toBe(true);
+
+      // Restore from OPFS recovery point -> brings back 'Mutated'
+      const restoreRes = await app.request(`/api/users/recovery-points/${impJson.recoveryId}/restore`, { method: 'POST' });
+      expect(restoreRes.status).toBe(200);
+      expect((await store.get<{ theme: string }>('kv', 'settings'))?.theme).toBe('Mutated');
+
+      // Delete recovery point -> cleans up OPFS and IDB
+      const delRes = await app.request(`/api/users/recovery-points/${impJson.recoveryId}`, { method: 'DELETE' });
+      expect(delRes.status).toBe(200);
+      const listAfter = (await (await app.request('/api/users/recovery-points')).json()) as { points: Array<{ id: string }> };
+      expect(listAfter.points.some((p) => p.id === impJson.recoveryId)).toBe(false);
+    } finally {
+      if (origNav) Object.defineProperty(globalThis, 'navigator', origNav);
+      else delete (globalThis as any).navigator;
+    }
+  });
 });
