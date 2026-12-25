@@ -3,7 +3,7 @@
   "version": "0.1.0-rc.1",
   "private": true,
   "type": "module",
-  "description": "Pure frontend, backend-free static Web/PWA runtime for funnycups/Luker built with TypeScript, Hono, idb, and esbuild.",
+  "description": "Pure frontend, backend-free static Web/PWA, Single-File HTML, and thin multi-platform shell for funnycups/Luker. | 纯前端、免后端的 funnycups/Luker 静态 Web/PWA、全量单体 HTML 与全平台薄壳。",
   "scripts": {
     "fetch-upstream": "node scripts/fetch-upstream.mjs",
     "scan-contracts": "node scripts/scan-contracts.mjs",
@@ -12,11 +12,14 @@
     "test": "vitest run",
     "test:e2e": "node scripts/e2e-verify.mjs",
     "verify": "npm run typecheck && npm run scan-contracts && npm run build && npm test && npm run test:e2e",
-    "tauri": "npx --yes @tauri-apps/cli@2"
+    "tauri": "npx --yes @tauri-apps/cli@2",
+    "build:singlefile": "node scripts/build-singlefile.mjs"
   },
   "dependencies": {
+    "fflate": "^0.8.4",
     "hono": "^4.6.0",
-    "idb": "^8.0.0"
+    "idb": "^8.0.0",
+    "js-tiktoken": "^1.0.21"
   },
   "devDependencies": {
     "@types/node": "^20.17.0",

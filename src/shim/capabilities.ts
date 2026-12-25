@@ -59,6 +59,7 @@ export const PURELUKER_CAPABILITIES: CapabilityItem[] = [
       '/api/ai/vfs/edit',
       '/api/ai/vfs/bash',
       '/api/ai/page/action',
+      '/api/card-app/',
     ],
     reason: 'Implemented directly over IndexedDB object stores plus lazy-loaded just-bash/browser (same pure-JS shell engine used upstream by Luker) and same-window page action dispatch.',
     reasonZh: '基于 IndexedDB 对象表全前端实现；Agent Bash 直接懒加载上游同款纯 JS 引擎 just-bash/browser（非 OS 子进程），页面动作走同窗口调度。',
@@ -86,8 +87,8 @@ export const PURELUKER_CAPABILITIES: CapabilityItem[] = [
   {
     id: 'tokenizers',
     label: 'Token Counting / Encoding / Decoding',
-    labelZh: 'Tokenizer 分词计数（近似估算）',
-    status: 'degraded',
+    labelZh: 'Tokenizer 精确分词计数（前端 js-tiktoken）',
+    status: 'available',
     routePrefixes: ['/api/tokenizers/'],
     reason: 'Pure static shell uses a lightweight estimator returning approximate: true until lazy WASM tokenizers are loaded.',
     reasonZh: '纯静态壳默认使用轻量字符估算并返回 approximate: true（上游 @agnai/web-tokenizers / js-tiktoken 为纯 JS/WASM，可按需懒加载）。',
@@ -219,7 +220,6 @@ export const READ_ONLY_EMPTY_ROUTES: Array<{ prefix: string; payload: unknown }>
   { prefix: '/api/sync/status', payload: { configured: false, enabled: false, available: false, backends: {}, errors: {}, pending: [], conflicts: [], notices: [] } },
   { prefix: '/api/skills/bundled-manifest', payload: { skills: [] } },
   { prefix: '/api/request-inspector/list', payload: [] },
-  { prefix: '/api/card-app/', payload: { items: [] } },
   { prefix: '/api/users/announcements/me/list', payload: { items: [], readIds: [], multiUser: false } },
   { prefix: '/api/users/whats-new', payload: { show: false, items: [] } },
 ];

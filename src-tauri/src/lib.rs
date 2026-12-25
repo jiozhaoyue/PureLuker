@@ -1,6 +1,298 @@
+use futures_util::StreamExt;
+use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::str::FromStr;
+use std::sync::Mutex;
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+
+#[derive(Debug, Deserialize)]
+pub struct ThinProxyRequest {
+    pub request_id: String,
+    pub url: String,
+    pub method: Option<String>,
+    pub headers: Option<HashMap<String, String>>,
+    pub body: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ThinProxyResponse {
+    pub status: u16,
+    pub headers: HashMap<String, String>,
+    pub body: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ThinStreamEvent {
+    pub request_id: String,
+    pub chunk: Option<String>,
+    pub done: bool,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct MultiWvOpenRequest {
+    pub id: String,
+    pub url: String,
+    pub visible: Option<bool>,
+    pub user_agent_mode: Option<String>,
+    pub idle_timeout_ms: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct MultiWvMessageEvent {
+    pub id: String,
+    pub payload: String,
+}
+
+#[derive(Default)]
+struct MultiWvState {
+    generations: Mutex<HashMap<String, u64>>,
+}
+
+fn wv_label(id: &str) -> Result<String, String> {
+    if id.is_empty() || id.len() > 64 || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+        return Err("invalid webview id".into());
+    }
+    Ok(format!("pl_wv_{id}"))
+}
+
+fn build_headers(map: &Option<HashMap<String, String>>) -> HeaderMap {
+    let mut out = HeaderMap::new();
+    if let Some(m) = map {
+        for (k, v) in m {
+            if let (Ok(name), Ok(val)) = (HeaderName::from_str(k), HeaderValue::from_str(v)) {
+                out.insert(name, val);
+            }
+        }
+    }
+    out
+}
+
+/// Thin-shell HTTP forwarder: zero provider/business logic in Rust.
+#[tauri::command]
+async fn pureluker_http_forward(req: ThinProxyRequest) -> Result<ThinProxyResponse, String> {
+    let client = reqwest::Client::new();
+    let method = reqwest::Method::from_str(req.method.as_deref().unwrap_or("POST"))
+        .map_err(|e| format!("invalid method: {e}"))?;
+    let mut builder = client.request(method, &req.url).headers(build_headers(&req.headers));
+    if let Some(body) = req.body {
+        builder = builder.body(body);
+    }
+    let resp = builder.send().await.map_err(|e| format!("upstream error: {e}"))?;
+    let status = resp.status().as_u16();
+    let mut headers = HashMap::new();
+    for (k, v) in resp.headers() {
+        if let Ok(val) = v.to_str() {
+            headers.insert(k.to_string(), val.to_string());
+        }
+    }
+    let body = resp.text().await.map_err(|e| format!("read error: {e}"))?;
+    Ok(ThinProxyResponse { status, headers, body })
+}
+
+/// Thin-shell SSE stream forwarder: emits `pureluker://stream` chunks back to the WebView.
+#[tauri::command]
+async fn pureluker_sse_forward(app: AppHandle, req: ThinProxyRequest) -> Result<u16, String> {
+    let client = reqwest::Client::new();
+    let method = reqwest::Method::from_str(req.method.as_deref().unwrap_or("POST"))
+        .map_err(|e| format!("invalid method: {e}"))?;
+    let mut builder = client.request(method, &req.url).headers(build_headers(&req.headers));
+    if let Some(body) = req.body {
+        builder = builder.body(body);
+    }
+    let resp = builder.send().await.map_err(|e| format!("upstream error: {e}"))?;
+    let status = resp.status().as_u16();
+    let req_id = req.request_id.clone();
+
+    tauri::async_runtime::spawn(async move {
+        let mut stream = resp.bytes_stream();
+        while let Some(item) = stream.next().await {
+            match item {
+                Ok(bytes) => {
+                    let _ = app.emit(
+                        "pureluker://stream",
+                        ThinStreamEvent {
+                            request_id: req_id.clone(),
+                            chunk: Some(String::from_utf8_lossy(&bytes).to_string()),
+                            done: false,
+                            error: None,
+                        },
+                    );
+                }
+                Err(err) => {
+                    let _ = app.emit(
+                        "pureluker://stream",
+                        ThinStreamEvent {
+                            request_id: req_id.clone(),
+                            chunk: None,
+                            done: true,
+                            error: Some(err.to_string()),
+                        },
+                    );
+                    return;
+                }
+            }
+        }
+        let _ = app.emit(
+            "pureluker://stream",
+            ThinStreamEvent {
+                request_id: req_id,
+                chunk: None,
+                done: true,
+                error: None,
+            },
+        );
+    });
+
+    Ok(status)
+}
+
+/// Generic Multi-WebView primitive: open or reuse secondary WebviewWindow (zero business logic).
+#[tauri::command]
+async fn pureluker_wv_open(
+    app: AppHandle,
+    state: tauri::State<'_, MultiWvState>,
+    req: MultiWvOpenRequest,
+) -> Result<(), String> {
+    let label = wv_label(&req.id)?;
+    let parsed_url = req.url.parse::<tauri::Url>().map_err(|e| format!("invalid url: {e}"))?;
+    if parsed_url.scheme() != "http" && parsed_url.scheme() != "https" {
+        return Err("only http/https urls are permitted".into());
+    }
+    let visible = req.visible.unwrap_or(false);
+
+    if let Some(existing) = app.get_webview_window(&label) {
+        if visible {
+            let _ = existing.show();
+        } else {
+            let _ = existing.hide();
+        }
+    } else {
+        let mut builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(parsed_url))
+            .title(&req.id)
+            .visible(visible)
+            .inner_size(1100.0, 760.0);
+
+        if matches!(req.user_agent_mode.as_deref(), Some("desktop") | Some("chrome")) {
+            builder = builder.user_agent(
+                "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36",
+            );
+        }
+
+        let init_bridge = format!(
+            "window.__PURELUKER_WV_CHILD_ID__ = {}; window.__PURELUKER_WV_POST_TO_HOST__ = function(payload) {{ try {{ window.__TAURI__?.core?.invoke('pureluker_wv_emit_host', {{ id: {}, payload: typeof payload === 'string' ? payload : JSON.stringify(payload) }}); }} catch (_) {{}} }};",
+            serde_json::to_string(&req.id).unwrap_or_else(|_| r#""""#.to_string()),
+            serde_json::to_string(&req.id).unwrap_or_else(|_| r#""""#.to_string()),
+        );
+        builder = builder.initialization_script(&init_bridge);
+        builder.build().map_err(|e| format!("failed to create webview window: {e}"))?;
+    }
+
+    let gen_id = {
+        let mut guard = state.generations.lock().map_err(|_| "state lock poisoned".to_string())?;
+        let next = guard.get(&label).copied().unwrap_or(0) + 1;
+        guard.insert(label.clone(), next);
+        next
+    };
+
+    if let Some(timeout_ms) = req.idle_timeout_ms {
+        if timeout_ms > 0 {
+            let app_clone = app.clone();
+            let label_clone = label.clone();
+            tauri::async_runtime::spawn(async move {
+                std::thread::sleep(std::time::Duration::from_millis(timeout_ms));
+                let still_same = app_clone
+                    .state::<MultiWvState>()
+                    .generations
+                    .lock()
+                    .ok()
+                    .and_then(|g| g.get(&label_clone).copied())
+                    == Some(gen_id);
+                if still_same {
+                    if let Some(w) = app_clone.get_webview_window(&label_clone) {
+                        let _ = w.close();
+                    }
+                }
+            });
+        }
+    }
+
+    Ok(())
+}
+
+#[tauri::command]
+async fn pureluker_wv_show(app: AppHandle, id: String) -> Result<(), String> {
+    let label = wv_label(&id)?;
+    let win = app.get_webview_window(&label).ok_or_else(|| "webview not found".to_string())?;
+    win.show().map_err(|e| e.to_string())?;
+    let _ = win.set_focus();
+    Ok(())
+}
+
+#[tauri::command]
+async fn pureluker_wv_hide(app: AppHandle, id: String) -> Result<(), String> {
+    let label = wv_label(&id)?;
+    let win = app.get_webview_window(&label).ok_or_else(|| "webview not found".to_string())?;
+    win.hide().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn pureluker_wv_close(
+    app: AppHandle,
+    state: tauri::State<'_, MultiWvState>,
+    id: String,
+) -> Result<(), String> {
+    let label = wv_label(&id)?;
+    if let Ok(mut guard) = state.generations.lock() {
+        guard.remove(&label);
+    }
+    if let Some(win) = app.get_webview_window(&label) {
+        win.close().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn pureluker_wv_inject_script(app: AppHandle, id: String, code: String) -> Result<(), String> {
+    let label = wv_label(&id)?;
+    let win = app.get_webview_window(&label).ok_or_else(|| "webview not found".to_string())?;
+    win.eval(&code).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn pureluker_wv_post_message(app: AppHandle, id: String, payload: String) -> Result<(), String> {
+    let label = wv_label(&id)?;
+    let win = app.get_webview_window(&label).ok_or_else(|| "webview not found".to_string())?;
+    let encoded = serde_json::to_string(&payload).map_err(|e| e.to_string())?;
+    let script = format!(
+        "window.dispatchEvent(new CustomEvent('pureluker-wv-host-message', {{ detail: {encoded} }}));"
+    );
+    win.eval(&script).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn pureluker_wv_emit_host(app: AppHandle, id: String, payload: String) -> Result<(), String> {
+    let _ = wv_label(&id)?;
+    app.emit("pureluker://wv-message", MultiWvMessageEvent { id, payload })
+        .map_err(|e| e.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .manage(MultiWvState::default())
+        .invoke_handler(tauri::generate_handler![
+            pureluker_http_forward,
+            pureluker_sse_forward,
+            pureluker_wv_open,
+            pureluker_wv_show,
+            pureluker_wv_hide,
+            pureluker_wv_close,
+            pureluker_wv_inject_script,
+            pureluker_wv_post_message,
+            pureluker_wv_emit_host
+        ])
         .run(tauri::generate_context!())
         .expect("error while running PureLuker");
 }

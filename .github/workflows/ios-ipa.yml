@@ -1,0 +1,44 @@
+name: Build iOS Unsigned IPA (Capacitor Thin Shell)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  build-ios:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Build PureLuker dist/web
+        run: |
+          npm ci
+          npm run build
+
+      - name: Sync Capacitor iOS & Build Unsigned IPA
+        working-directory: apps/mobile
+        run: |
+          npm install
+          npx cap add ios || true
+          npx cap sync ios
+          xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build SYMROOT="$PWD/build"
+          mkdir -p Payload
+          cp -r build/Release-iphoneos/App.app Payload/
+          zip -r ../../PureLuker-ios-unsigned.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PureLuker-ios-unsigned-ipa
+          path: PureLuker-ios-unsigned.ipa

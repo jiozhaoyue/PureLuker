@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PureLuker 文档</title>
+  <link rel="icon" type="image/svg+xml" href="../favicon-dark.svg" />
+  <style>
+    :root {
+      --bg: #1A1A1E;
+      --bg-soft: #222226;
+      --bg-mute: #2A2A2E;
+      --border: #323238;
+      --text: #E9E9ED;
+      --text-2: #B3B3BE;
+      --muted: #868692;
+      --brand: #2DD4BF;
+      --brand-soft: rgba(45, 212, 191, 0.10);
+      --accent: #FBBF24;
+      --accent-soft: rgba(251, 191, 36, 0.08);
+      --ok: #4ADE80;
+      --bad: #F87171;
+      --font-serif: "Crimson Pro", "Noto Serif SC", Georgia, serif;
+      --font-sans: "DM Sans", -apple-system, BlinkMacSystemFont, "Noto Sans SC", "PingFang SC", sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-sans);
+      line-height: 1.7;
+      background-image:
+        radial-gradient(ellipse at 18% 12%, var(--brand-soft) 0%, transparent 45%),
+        radial-gradient(ellipse at 85% 8%, var(--accent-soft) 0%, transparent 38%);
+    }
+    header {
+      position: sticky; top: 0; z-index: 20;
+      background: rgba(26, 26, 30, 0.88);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav {
+      max-width: 1180px; margin: 0 auto; padding: 12px 24px;
+      display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; font-weight: 700; font-size: 16px; }
+    .brand img { width: 24px; height: 24px; }
+    .nav-links { display: flex; gap: 18px; flex-wrap: wrap; font-size: 14px; }
+    .nav-links a { color: var(--text-2); text-decoration: none; }
+    .nav-links a:hover { color: var(--brand); }
+    .layout {
+      max-width: 1180px; margin: 0 auto; padding: 28px 24px 72px;
+      display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 32px;
+    }
+    aside { position: sticky; top: 72px; align-self: start; border-right: 1px solid var(--border); padding-right: 16px; font-size: 13px; }
+    aside h3 { margin: 18px 0 8px; font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+    aside a { display: block; padding: 4px 0; color: var(--text-2); text-decoration: none; }
+    aside a:hover { color: var(--brand); }
+    .hero { padding: 8px 0 28px; border-bottom: 1px solid var(--border); }
+    .hero-name {
+      margin: 0; font-family: var(--font-serif); font-size: 48px; font-weight: 700; letter-spacing: -0.03em;
+      background: linear-gradient(145deg, #2DD4BF 0%, #5EEAD4 42%, #FBBF24 100%);
+      -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+    }
+    .hero-tagline { margin: 8px 0 18px; font-size: 18px; color: var(--text-2); max-width: 680px; }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-top: 18px; }
+    .stat { background: var(--bg-soft); border: 1px solid var(--border); border-left: 3px solid var(--brand); border-radius: 4px; padding: 12px 14px; }
+    .stat.warn { border-left-color: var(--accent); }
+    .stat.bad { border-left-color: var(--bad); }
+    .stat .num { font-family: var(--font-mono); font-size: 24px; font-weight: 700; color: var(--text); }
+    .stat .lbl { font-size: 12px; color: var(--muted); }
+    section { margin-top: 38px; scroll-margin-top: 72px; }
+    h2 { margin: 0 0 12px; font-family: var(--font-serif); font-size: 26px; font-weight: 700; color: var(--text); border-bottom: 1px solid var(--border); padding-bottom: 6px; }
+    p, li { color: var(--text-2); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+    .card { background: var(--bg-soft); border: 1px solid var(--border); border-left: 3px solid var(--brand); border-radius: 4px; padding: 16px 18px; }
+    .card:hover { border-left-color: var(--accent); }
+    .card h4 { margin: 0 0 6px; font-size: 15px; color: var(--text); }
+    .callout {
+      background: var(--bg-soft); border: 1px solid var(--border); border-left: 3px solid var(--accent);
+      border-radius: 4px; padding: 14px 16px; margin: 14px 0; font-size: 14px; color: var(--text-2);
+    }
+    table { width: 100%; border-collapse: collapse; margin: 14px 0; background: var(--bg-soft); border: 1px solid var(--border); border-radius: 4px; overflow: hidden; font-size: 13.5px; }
+    th, td { padding: 10px 12px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+    th { background: var(--bg-mute); color: var(--text); font-weight: 600; }
+    tr:last-child td { border-bottom: none; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+    .b-ok { background: rgba(74, 222, 128, 0.14); color: var(--ok); }
+    .b-warn { background: rgba(251, 191, 36, 0.14); color: var(--accent); }
+    .b-bad { background: rgba(248, 113, 113, 0.14); color: var(--bad); }
+    .muted { color: var(--muted); font-size: 12px; }
+    code, pre { font-family: var(--font-mono); background: #121216; border: 1px solid var(--border); border-radius: 4px; }
+    code { padding: 1px 5px; font-size: 12.5px; color: #C7E8E4; }
+    pre { padding: 12px 14px; overflow-x: auto; font-size: 12.5px; color: #E2E8F0; line-height: 1.6; }
+    .route-group { background: var(--bg-soft); border: 1px solid var(--border); border-radius: 4px; padding: 12px 14px; margin-bottom: 10px; }
+    .route-group-head { display: flex; justify-content: space-between; margin-bottom: 6px; }
+    .route-list { display: flex; flex-wrap: wrap; gap: 6px; }
+    a { color: var(--brand); }
+    footer { border-top: 1px solid var(--border); padding: 22px; text-align: center; color: var(--muted); font-size: 13px; }
+    @media (max-width: 820px) {
+      .layout { grid-template-columns: 1fr; }
+      aside { position: static; border-right: none; border-bottom: 1px solid var(--border); padding-bottom: 12px; }
+    }
+  </style>
+</head>
+<body><div style="text-align:right;font-size:12px;padding:6px 24px;border-bottom:1px solid #323238;background:#16161a;"><a href="./index.html" style="color:#2DD4BF;text-decoration:none;">English</a> | <strong style="color:#E9E9ED;">简体中文</strong></div>
+  <header>
+    <div class="nav">
+      <a class="brand" href="../">
+        <img src="../favicon-dark.svg" alt="PureLuker" />
+        <span>PureLuker Docs · 0.0.1</span>
+      </a>
+      <nav class="nav-links">
+        <a href="#modes">三种模式</a>
+        <a href="#openai-interop">标准 HTTP 接入</a>
+        <a href="#mobile-keepalive">移动端与保活边界</a>
+        <a href="#unavailable-features">能力与未还原清单</a>
+        <a href="#deployment">部署与 CI</a>
+        <a href="../">返回应用</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside>
+      <h3>架构</h3>
+      <a href="#overview">纯胶水定位</a>
+      <a href="#modes">三种运行模式</a>
+      <a href="#openai-interop">标准 OpenAI 接入</a>
+      <a href="#fetch-interceptor">外部拦截器时序</a>
+      <a href="#mobile-keepalive">移动端与保活边界</a>
+      <h3>兼容性</h3>
+      <a href="#unavailable-features">能力矩阵</a>
+      <a href="#backend-routes">未还原 / 需后端路由</a>
+      <h3>交付</h3>
+      <a href="#deployment">部署与 Release</a>
+    </aside>
+
+    <main>
+      <div class="hero" id="overview">
+        <h1 class="hero-name">PureLuker</h1>
+        <p class="hero-tagline">基于 <code>funnycups/Luker</code> 上游前端构建的纯胶水、零后端静态 Web/PWA 与 Tauri 2 轻壳。完全保留 Luker 原生标准接口，不发明私有桥接协议；代码仓不存上游源码、不存 <code>dist/</code>，全部产物由 CI 编译发布。</p>
+        <div class="callout">
+          <strong>重要提醒（AIStudioBridge / ASB）</strong>：如需配合 <strong>AIStudioBridge（ASB）</strong> 或其他 Chrome/Edge 扩展使用，<strong>必须通过纯前端 + 真实浏览器运行</strong>（本地静态服 / Docker 静态版 / GitHub Pages / Cloudflare Pages 等）。<strong>桌面版（Tauri / Electron）与 Android APK 的 WebView 无法加载浏览器扩展，ASB 对桌面版和 APK 无效。</strong>
+        </div>
+        <div class="stats">
+          <div class="stat"><div class="num">504</div><div class="lbl">上游扫描路由总数</div></div>
+          <div class="stat"><div class="num">229</div><div class="lbl">已真实前端化路由</div></div>
+          <div class="stat warn"><div class="num">5</div><div class="lbl">只读安全空探测</div></div>
+          <div class="stat bad"><div class="num">270</div><div class="lbl">明确需后端 (501)</div></div>
+          <div class="stat warn"><div class="num">0</div><div class="lbl">待前端化 / 降级</div></div>
+        </div>
+      </div>
+
+      <section id="modes">
+        <h2>三种标准运行模式</h2>
+        <div class="grid">
+          <div class="card">
+            <h4>1. 纯前端直连（默认）</h4>
+            <p>全部数据保存在浏览器 <code>IndexedDB</code>，使用 Luker 原生 Custom OpenAI-compatible 表单直连任意支持 CORS 的标准 API（含官方 Gemini 接口）。</p>
+          </div>
+          <div class="card">
+            <h4>2. 远程代理（PT/PL v1）</h4>
+            <p>兼容 <code>pure-tavern-generation-proxy</code> 与 <code>pure-luker-generation-proxy</code> v1 协议（<code>GET /v1/health</code> + <code>POST /v1/proxy</code>），用于绕过 CORS 并透传 SSE。</p>
+          </div>
+          <div class="card">
+            <h4>3. 原生后端直连（ST / Luker）</h4>
+            <p>填入运行中的 SillyTavern / Luker / 兼容后端 URL 与可选 Bearer Token，将 <code>/api/*</code> 直接转发至目标后端（需目标允许 CORS）。</p>
+          </div>
+        </div>
+      </section>
+
+      <section id="openai-interop">
+        <h2>标准 OpenAI 兼容 / 官方 Gemini API 接入</h2>
+        <p>任何遵循标准 <code>/v1/chat/completions</code> 与 <code>/v1/models</code> 的服务（官方 API、本地代理、网关）均可直接接入，无需为 PureLuker 做任何专属适配：</p>
+        <pre>Base URL: https://generativelanguage.googleapis.com/v1beta/openai
+API Key : Google AI Studio / Google Cloud 申请的官方 Gemini API Key
+Model   : gemini-2.5-pro / gemini-2.5-flash</pre>
+      </section>
+
+      <section id="fetch-interceptor">
+        <h2>可选：外部浏览器扩展 / 脚本如何零改动对接</h2>
+        <p>浏览器沙箱禁止网页监听本地 HTTP 端口（<code>127.0.0.1</code>）。若需要在纯浏览器内对接自定义传输层，<strong>不需要修改 PureLuker，也无需任何私有全局变量</strong>——只需像接标准 <code>2api</code> 一样走 HTTP <code>fetch</code> 契约：</p>
+        <ol>
+          <li>在 PureLuker 原生 API 连接面板选择 <code>Chat Completion → Custom (OpenAI-compatible)</code>，传输模式保持默认的「纯前端直连」。</li>
+          <li><strong>Custom Endpoint URL</strong> 填写与外部脚本约定的 HTTPS 占位地址（例如 <code>https://bridge.local/v1</code>，避免 HTTPS 页面混合内容告警）；<strong>API Key</strong> 填任意占位值或脚本校验口令。</li>
+          <li>外部脚本通过 <strong><code>document_start</code></strong>（MV3 扩展需 <code>world: "MAIN"</code> + <code>run_at: "document_start"</code>，油猴需 <code>@run-at document-start</code>）抢在 <code>pureluker-shim.js</code> 之前包裹 <code>globalThis.fetch</code>。</li>
+          <li>当检测到命中约定地址的 <code>POST /v1/chat/completions</code>（及可选 <code>GET /v1/models</code>）时，在本地拦截并返回标准 <code>Response</code>（JSON 或 <code>text/event-stream</code> SSE 流）；其余请求原样透传。</li>
+        </ol>
+        <pre>Luker 原生 UI
+  └─ POST /api/backends/chat-completions/generate
+       └─ PureLuker generation-client.ts
+            └─ nativeFetch("https://bridge.local/v1/chat/completions", ...)
+                 └─ 外部脚本 document_start 拦截并返回标准 Response / SSE</pre>
+        <div class="callout">
+          <strong>边界说明</strong>：<code>PureLuker</code> 主仓不含任何浏览器扩展、油猴脚本、站点专属 RPC 实现或保活代码，与一切外部伴生项目完全独立。同一套标准 OpenAI <code>fetch</code> 拦截逻辑可同时复用至任意纯前端 OpenAI 兼容客户端。
+        </div>
+      </section>
+
+      <section id="mobile-keepalive">
+        <h2>桌面 / 移动端与后台保活物理边界</h2>
+        <table>
+          <thead>
+            <tr>
+              <th>平台</th>
+              <th>PureLuker PWA</th>
+              <th>扩展 / 脚本能力</th>
+              <th>后台保活现实边界</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>桌面端 Edge / Chrome</strong></td>
+              <td>支持安装为独立应用窗口</td>
+              <td>完整支持 MV3 扩展与用户脚本</td>
+              <td>将相关域名加入浏览器「从不置于睡眠状态」排除列表后可长期后台驻留，无需频繁切标签页。</td>
+            </tr>
+            <tr>
+              <td><strong>Android Edge Canary / Firefox</strong></td>
+              <td>支持添加到主屏幕</td>
+              <td>部分支持扩展或脚本</td>
+              <td>关闭系统电池优化 + 锁定后台可降低回收概率，但锁屏/长时间切 App 后 Chromium 仍可能冻结后台 JS，无法保证 100% 不断流。</td>
+            </tr>
+            <tr>
+              <td><strong>Android 原生 Chrome / iOS</strong></td>
+              <td>支持 PWA</td>
+              <td>不支持标准扩展（iOS 强制 WebKit）</td>
+              <td>切后台数秒至数十秒即挂起网页 JS。真正可靠不断流需依赖<strong>后端异步驱动生成</strong>（如原生 Luker 后端）或<strong>原生 App 前台服务</strong>。</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="unavailable-features">
+        <h2>能力矩阵与明确不可用清单</h2>
+        <p>本表由 <code>scripts/generate-docs.mjs</code> 直接读取 <code>src/shim/capabilities.ts</code> 与 <code>shim/route-manifest.json</code> 自动生成。写操作遇后端依赖路由一律返回 HTTP <code>501</code> 与 <code>code: "PURELUKER_BACKEND_REQUIRED"</code>，绝不静默伪造成功。</p>
+        <table>
+          <thead>
+            <tr>
+              <th>功能域 / 代表前缀</th>
+              <th>纯前端状态</th>
+              <th>当前实现 / 原因</th>
+              <th>替代方案</th>
+            </tr>
+          </thead>
+          <tbody>
+          <tr>
+            <td><strong>角色卡 / 聊天 / 群聊 / 世界书 / 预设 / 主题 / 快速回复 / 设置 / 密钥 / 头像 / 资源 / 布局</strong><br/><span class="muted">/api/bootstrap, /api/settings, /api/characters, /api/chats …</span></td>
+            <td><span class="badge b-ok">可用</span></td>
+            <td>通过 Hono 虚拟路由与 IndexedDB 全本地持久化（含 patch、分支、合并、拆分、搜索、批量操作、巡检清理与回收站）。</td>
+            <td>无需额外配置，纯浏览器开箱即用。</td>
+          </tr>
+
+          <tr>
+            <td><strong>内置插件与自带 Agent 底座（记忆图、Card App、Workbench VFS 与浏览器虚拟 Bash）</strong><br/><span class="muted">/api/state, /api/chats/state, /api/characters/state, /api/presets/state …</span></td>
+            <td><span class="badge b-ok">可用</span></td>
+            <td>基于 IndexedDB 对象表全前端实现；Agent Bash 直接懒加载上游同款纯 JS 引擎 just-bash/browser（非 OS 子进程），页面动作走同窗口调度。</td>
+            <td>无需额外配置，纯浏览器开箱即用。</td>
+          </tr>
+
+          <tr>
+            <td><strong>向量存储与余弦检索</strong><br/><span class="muted">/api/vector/</span></td>
+            <td><span class="badge b-ok">可用</span></td>
+            <td>向量写入、列表、删除、清空、状态探测与余弦相似度检索在浏览器 IndexedDB 内完成。</td>
+            <td>无需额外配置，纯浏览器开箱即用。</td>
+          </tr>
+
+          <tr>
+            <td><strong>对话生成与 SSE 流式传输（完整透传标准 OpenAI 参数）</strong><br/><span class="muted">/api/backends/chat-completions/generate, /api/provider-request/send, /api/generation/</span></td>
+            <td><span class="badge b-warn">需 API / 代理 / 后端</span></td>
+            <td>完全遵循 Luker/ST 原生标准接口，完整透传常用预设参数（温度/top_p/top_k/min_p/惩罚项/stop/seed/tools/response_format/reasoning_effort）。支持直连 CORS API、远程代理（PT/PL v1）或原生 ST/Luker 后端直连。</td>
+            <td>填写任意标准 OpenAI 兼容 URL 与 API Key、连接 PT/PL v1 代理，或直连 ST/Luker 后端。提示：如需配合 AIStudioBridge（ASB）等浏览器扩展使用，必须在纯前端 + 真实浏览器中运行，桌面版与 APK 无效。</td>
+          </tr>
+
+          <tr>
+            <td><strong>Tokenizer 精确分词计数（前端 js-tiktoken）</strong><br/><span class="muted">/api/tokenizers/</span></td>
+            <td><span class="badge b-ok">可用</span></td>
+            <td>纯静态壳默认使用轻量字符估算并返回 approximate: true（上游 @agnai/web-tokenizers / js-tiktoken 为纯 JS/WASM，可按需懒加载）。</td>
+            <td>切换到「原生后端直连 (ST/Luker)」模式可立即获精确分词。</td>
+          </tr>
+
+          <tr>
+            <td><strong>多标签页服务端 WebSocket 桥（/api/ai/ws-bridge）</strong><br/><span class="muted">/api/ai/ws-bridge</span></td>
+            <td><span class="badge b-bad">需后端 (501)</span></td>
+            <td>浏览器沙箱无法监听 WebSocket 服务端端口供跨设备 RPC 接入。</td>
+            <td>跨设备协同需切换到「原生后端直连」连接完整 Luker 后端。</td>
+          </tr>
+
+          <tr>
+            <td><strong>服务端扩展安装（git）与 Node.js 服务端插件</strong><br/><span class="muted">/api/extensions/install, /api/extensions/update, /api/extensions/delete, /api/extensions/move …</span></td>
+            <td><span class="badge b-bad">需后端 (501)</span></td>
+            <td>依赖 Node.js 文件系统、服务端动态模块加载与 git 命令。</td>
+            <td>需要完整 Luker 服务端/桌面端。</td>
+          </tr>
+
+          <tr>
+            <td><strong>服务端磁盘同步 / 多用户鉴权 / 后台自动备份</strong><br/><span class="muted">/api/sync/, /api/backups/, /api/users/</span></td>
+            <td><span class="badge b-bad">需后端 (501)</span></td>
+            <td>依赖服务端磁盘持久化、多租户账号鉴权或后台调度任务。</td>
+            <td>纯前端请定期导出备份，或连接完整 Luker 服务端。</td>
+          </tr>
+
+          <tr>
+            <td><strong>无 CORS 搜索爬虫代理与本地媒体二进制（SD / TTS / STT / 翻译 / Horde / 服务端文件）</strong><br/><span class="muted">/api/sd/, /api/images/, /api/image-metadata/, /api/tts/ …</span></td>
+            <td><span class="badge b-bad">需后端 (501)</span></td>
+            <td>受浏览器同源策略/CORS 限制（第三方无 CORS 生图/语音/抓网页/重排代理）或依赖本地二进制（ffmpeg/python）/Node.js 服务端进程能力。</td>
+            <td>使用原生后端直连模式，或支持 CORS 的外部 API（如自定义 CORS 搜索网关）。</td>
+          </tr>
+
+          <tr>
+            <td><strong>非 OpenAI 协议服务端中转（Text-Completion / Kobold / Horde / 各家多模态模型代理）</strong><br/><span class="muted">/api/backends/text-completions/, /api/backends/kobold/, /api/backends/koboldhorde/, /api/backends/chat-completions/multimodal-models/</span></td>
+            <td><span class="badge b-bad">需后端 (501)</span></td>
+            <td>旧版 Text-Completion / Kobold / Horde 与无 CORS 厂商多模态列表接口依赖服务端代理转发。</td>
+            <td>直接使用标准 OpenAI 兼容 Chat Completions 接口，或切换至「原生后端直连 (ST/Luker)」模式。</td>
+          </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="backend-routes">
+        <h2>未还原 / 需后端的上游 Luker 路由分组（自动扫描）</h2>
+        <p>当前共 <strong>270</strong> 条上游路由尚未在纯前端还原（含 <strong>270</strong> 条明确 <code>501</code> 需后端与 <strong>0</strong> 条待评估/降级）。切换「原生后端直连」即可完整使用全部上游能力：</p>
+        <div class="route-group"><div class="route-group-head"><strong>/api/sd</strong><span class="muted">68 条</span></div><div class="route-list"><code>/api/sd/aimlapi/generate-image</code> <code>/api/sd/aimlapi/models</code> <code>/api/sd/bfl/generate</code> <code>/api/sd/character-sources/complete-staged-promotion</code> <code>/api/sd/character-sources/fetch-image</code> <code>/api/sd/character-sources/promote-local-image</code> <code>/api/sd/character-sources/promote-staged</code> <code>/api/sd/character-sources/rollback-staged-promotion</code> <span class="muted">… (+60)</span></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/users</strong><span class="muted">58 条</span></div><div class="route-list"><code>/api/users/announcements/list</code> <code>/api/users/announcements/me/mark-read</code> <code>/api/users/backups/config/get</code> <code>/api/users/backups/config/save</code> <code>/api/users/backups/prune</code> <code>/api/users/change-avatar</code> <code>/api/users/change-name</code> <code>/api/users/change-password</code> <span class="muted">… (+50)</span></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/backends</strong><span class="muted">19 条</span></div><div class="route-list"><code>/api/backends/chat-completions/multimodal-models/aimlapi</code> <code>/api/backends/chat-completions/multimodal-models/chutes</code> <code>/api/backends/chat-completions/multimodal-models/electronhub</code> <code>/api/backends/chat-completions/multimodal-models/mistral</code> <code>/api/backends/chat-completions/multimodal-models/moonshot</code> <code>/api/backends/chat-completions/multimodal-models/nanogpt</code> <code>/api/backends/chat-completions/multimodal-models/pollinations</code> <code>/api/backends/chat-completions/multimodal-models/workers_ai</code> <span class="muted">… (+11)</span></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/sync</strong><span class="muted">12 条</span></div><div class="route-list"><code>/api/sync/v1/availability</code> <code>/api/sync/v1/backends</code> <code>/api/sync/v1/categories</code> <code>/api/sync/v1/conflicts/diff</code> <code>/api/sync/v1/conflicts/resolve</code> <code>/api/sync/v1/conflicts/value</code> <code>/api/sync/v1/device</code> <code>/api/sync/v1/listener/select</code> <span class="muted">… (+4)</span></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/horde</strong><span class="muted">11 条</span></div><div class="route-list"><code>/api/horde/cancel-task</code> <code>/api/horde/caption-image</code> <code>/api/horde/generate-image</code> <code>/api/horde/generate-text</code> <code>/api/horde/sd-models</code> <code>/api/horde/sd-samplers</code> <code>/api/horde/status</code> <code>/api/horde/task-status</code> <span class="muted">… (+3)</span></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/plugins</strong><span class="muted">9 条</span></div><div class="route-list"><code>/api/plugins/edge-tts/generate</code> <code>/api/plugins/edge-tts/list</code> <code>/api/plugins/edge-tts/probe</code> <code>/api/plugins/fandom/probe</code> <code>/api/plugins/fandom/probe-mediawiki</code> <code>/api/plugins/fandom/scrape</code> <code>/api/plugins/fandom/scrape-mediawiki</code> <code>/api/plugins/office/parse</code> <span class="muted">… (+1)</span></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/speech</strong><span class="muted">9 条</span></div><div class="route-list"><code>/api/speech/elevenlabs/history</code> <code>/api/speech/elevenlabs/history-audio</code> <code>/api/speech/elevenlabs/synthesize</code> <code>/api/speech/elevenlabs/voice-settings</code> <code>/api/speech/elevenlabs/voices</code> <code>/api/speech/elevenlabs/voices/add</code> <code>/api/speech/pollinations/generate</code> <code>/api/speech/pollinations/voices</code> <span class="muted">… (+1)</span></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/openai</strong><span class="muted">8 条</span></div><div class="route-list"><code>/api/openai/caption-image</code> <code>/api/openai/chutes/generate-voice</code> <code>/api/openai/custom/generate-voice</code> <code>/api/openai/electronhub/generate-voice</code> <code>/api/openai/electronhub/models</code> <code>/api/openai/generate-image</code> <code>/api/openai/generate-video</code> <code>/api/openai/generate-voice</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/translate</strong><span class="muted">8 条</span></div><div class="route-list"><code>/api/translate/bing</code> <code>/api/translate/deepl</code> <code>/api/translate/deeplx</code> <code>/api/translate/google</code> <code>/api/translate/libre</code> <code>/api/translate/lingva</code> <code>/api/translate/onering</code> <code>/api/translate/yandex</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/extensions</strong><span class="muted">7 条</span></div><div class="route-list"><code>/api/extensions/branches</code> <code>/api/extensions/delete</code> <code>/api/extensions/install</code> <code>/api/extensions/move</code> <code>/api/extensions/switch</code> <code>/api/extensions/update</code> <code>/api/extensions/version</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/google</strong><span class="muted">7 条</span></div><div class="route-list"><code>/api/google/caption-image</code> <code>/api/google/generate-image</code> <code>/api/google/generate-native-tts</code> <code>/api/google/generate-video</code> <code>/api/google/generate-voice</code> <code>/api/google/list-native-voices</code> <code>/api/google/list-voices</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/image-metadata</strong><span class="muted">7 条</span></div><div class="route-list"><code>/api/image-metadata/all</code> <code>/api/image-metadata/folders/assign</code> <code>/api/image-metadata/folders/create</code> <code>/api/image-metadata/folders/delete</code> <code>/api/image-metadata/folders/set-thumbnails</code> <code>/api/image-metadata/folders/unassign</code> <code>/api/image-metadata/folders/update</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/images</strong><span class="muted">6 条</span></div><div class="route-list"><code>/api/images/copy</code> <code>/api/images/delete</code> <code>/api/images/delete-batch</code> <code>/api/images/folders</code> <code>/api/images/list</code> <code>/api/images/upload</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/files</strong><span class="muted">5 条</span></div><div class="route-list"><code>/api/files/delete</code> <code>/api/files/delete-batch</code> <code>/api/files/sanitize-filename</code> <code>/api/files/upload</code> <code>/api/files/verify</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/novelai</strong><span class="muted">5 条</span></div><div class="route-list"><code>/api/novelai/generate</code> <code>/api/novelai/generate-image</code> <code>/api/novelai/generate-voice</code> <code>/api/novelai/import-vibe</code> <code>/api/novelai/status</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/openrouter</strong><span class="muted">5 条</span></div><div class="route-list"><code>/api/openrouter/credits</code> <code>/api/openrouter/image/generate</code> <code>/api/openrouter/models/image</code> <code>/api/openrouter/models/multimodal</code> <code>/api/openrouter/models/providers</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/search</strong><span class="muted">5 条</span></div><div class="route-list"><code>/api/search/images</code> <code>/api/search/page-images</code> <code>/api/search/query</code> <code>/api/search/transcript</code> <code>/api/search/visit</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/backups</strong><span class="muted">4 条</span></div><div class="route-list"><code>/api/backups/chat/delete</code> <code>/api/backups/chat/download</code> <code>/api/backups/chat/get</code> <code>/api/backups/chat/prune</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/debug</strong><span class="muted">3 条</span></div><div class="route-list"><code>/api/debug/capture/artifact/</code> <code>/api/debug/capture/memory</code> <code>/api/debug/capture/node-heap</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/extra</strong><span class="muted">3 条</span></div><div class="route-list"><code>/api/extra/caption</code> <code>/api/extra/classify</code> <code>/api/extra/classify/labels</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/azure</strong><span class="muted">2 条</span></div><div class="route-list"><code>/api/azure/generate</code> <code>/api/azure/list</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/nanogpt</strong><span class="muted">2 条</span></div><div class="route-list"><code>/api/nanogpt/credits</code> <code>/api/nanogpt/models/providers</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/tokenizers</strong><span class="muted">2 条</span></div><div class="route-list"><code>/api/tokenizers/remote/kobold/count</code> <code>/api/tokenizers/remote/textgenerationwebui/encode</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/ai</strong><span class="muted">1 条</span></div><div class="route-list"><code>/api/ai/ws-bridge</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/anthropic</strong><span class="muted">1 条</span></div><div class="route-list"><code>/api/anthropic/caption-image</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/content</strong><span class="muted">1 条</span></div><div class="route-list"><code>/api/content/importUUID</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/minimax</strong><span class="muted">1 条</span></div><div class="route-list"><code>/api/minimax/generate-voice</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/volcengine</strong><span class="muted">1 条</span></div><div class="route-list"><code>/api/volcengine/generate-voice</code></div></div>
+      </section>
+
+      <section id="verification">
+        <h2>二进制校验、Hash 清单与数据备份</h2>
+        <ul>
+          <li><strong>SHA-256 校验</strong>：每次 Release 附带 <code>SHA256SUMS.txt</code>，Linux 运行 <code>sha256sum -c SHA256SUMS.txt --ignore-missing</code>，macOS 运行 <code>shasum -a 256 -c SHA256SUMS.txt --ignore-missing</code>，Windows PowerShell 运行 <code>Get-FileHash .PureLuker-*.exe -Algorithm SHA256</code> 核对。</li>
+          <li><strong>SLSA 构建来源证明</strong>：CI 通过 <code>actions/attest-build-provenance@v2</code> 为全部 Release 产物签发无密钥溯源证明，执行 <code>gh attestation verify &lt;产物&gt; --repo jiozhaoyue/PureLuker</code> 即可验证确由官方 GitHub Actions 从源码构建。</li>
+          <li><strong>Docker Digest 钉死</strong>：生产环境建议使用 <code>ghcr.io/jiozhaoyue/pureluker@sha256:&lt;digest&gt;</code>，或依据 <code>upstream.lock.json</code> 本地源码复现构建。</li>
+          <li><strong>IndexedDB 备份与迁移</strong>：纯前端数据全部保存在浏览器 <code>IndexedDB</code>（含 PNG <code>tEXt</code> 角色卡 <code>chara</code>/<code>ccv3</code>），清理站点数据会清空记录；请定期在内置 <code>host-sync</code> 面板导出 JSON 快照。</li>
+        </ul>
+      </section>
+
+      <section id="deployment">
+        <h2>三轨版本、一键启动与 CI 发布矩阵</h2>
+        <ul>
+          <li><strong>正式版（Stable）</strong>：推送 <code>vX.Y.Z</code> Tag，CI 产出 Web zip + Docker 多架构（<code>:X.Y.Z</code> / <code>:latest</code>）+ Tauri 2 全桌面（Win/Mac/Linux）+ Android APK。</li>
+          <li><strong>预览版（Prerelease）</strong>：推送 <code>vX.Y.Z-{alpha,beta,rc}.N</code> Tag，标记 GitHub Prerelease 与对应 Docker 渠道标签（不覆盖 <code>:latest</code>）。</li>
+          <li><strong>开发版（Dev / 源码直启，不发 Release）</strong>：推送 <code>main</code> 仅跑 CI 验证、更新 GitHub Pages 与 Docker <code>:dev</code>，不创建 Release、不提交 <code>dist/</code>。</li>
+          <li><strong>Clone 一键启动（对标上游 Luker）</strong>：Linux/macOS 运行 <code>./start.sh</code>（更新并启动：<code>./UpdateAndStart.sh</code>）；Windows 运行 <code>Start.bat</code> / <code>UpdateAndStart.bat</code>；支持 <code>PURELUKER_UPSTREAM_REF=release</code> 追踪最新上游。</li>
+          <li><strong>Docker 两种模式</strong>：预构建镜像 <code>docker compose up -d</code>（<code>PURELUKER_TAG=latest|rc|beta|dev</code>）；源码实时构建 <code>docker compose -f docker-compose.dev.yml up --build -d</code>。</li>
+          <li><strong>静态平台</strong>：Cloudflare Pages / Vercel / Netlify 构建命令 <code>npm ci &amp;&amp; npm run fetch-upstream &amp;&amp; npm run build</code>，输出目录 <code>dist/web</code>。</li>
+          <li><strong>ASB 使用边界</strong>：Tauri 桌面版与 Android APK 为轻壳 WebView，无法安装 Chrome 扩展；使用 ASB 请务必在真实浏览器中打开纯前端部署版。</li>
+        </ul>
+      </section>
+    </main>
+  </div>
+
+  <footer>
+    PureLuker · 上游前端与文档主题风格参考 <a href="https://github.com/funnycups/Luker" target="_blank" rel="noopener">funnycups/Luker</a> (AGPL-3.0) · 图标保留上游黑白矢量剪影原色
+  </footer>
+</body>
+</html>

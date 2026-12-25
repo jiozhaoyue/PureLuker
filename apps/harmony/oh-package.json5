@@ -1,0 +1,9 @@
+{
+  "modelVersion": "5.0.0",
+  "name": "pureluker-harmony",
+  "version": "0.1.0",
+  "description": "PureLuker HarmonyOS NEXT thin ArkWeb shell / PureLuker 鸿蒙薄壳",
+  "license": "AGPL-3.0-only",
+  "dependencies": {},
+  "devDependencies": {}
+}

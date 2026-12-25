@@ -1,0 +1,31 @@
+{
+  "name": "pureluker-vscode",
+  "displayName": "PureLuker",
+  "description": "PureLuker thin-shell Webview for VS Code with token-authenticated localhost SSE proxy / PureLuker VS Code 薄壳 Webview 与本地令牌 SSE 代理",
+  "version": "0.1.0",
+  "publisher": "jiozhaoyue",
+  "license": "AGPL-3.0-only",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": ["Other"],
+  "activationEvents": ["onCommand:pureluker.open"],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "pureluker.open",
+        "title": "PureLuker: Open Workspace"
+      }
+    ]
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "package": "vsce package --no-dependencies"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/vscode": "^1.90.0",
+    "typescript": "^5.7.0"
+  }
+}

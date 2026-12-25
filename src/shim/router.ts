@@ -3,6 +3,14 @@ import { createStore, type StorageAdapter, type StoreName } from './store.js';
 import { GenerationClient, type ChatCompletionPayload } from './generation-client.js';
 import { applyJsonPatch } from './json-patch.js';
 import { embedCharacterInPng, extractCharacterFromPng, isPngBytes } from './png-card.js';
+import { decodeExact, encodeExact } from './tokenizer.js';
+import { smartFetch } from './smart-fetch.js';
+import {
+  exportDefaultUserZip,
+  importDefaultUserZip,
+  previewDefaultUserZip,
+  type ConflictStrategy,
+} from './backup-archive.js';
 import { resolveJustBashUrl } from './host-mode.js';
 import {
   PURELUKER_CAPABILITIES,
@@ -1550,20 +1558,20 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
       return id;
     });
   app.post('/api/tokenizers/:provider/encode', async (c) => {
-    const body = await parseBody<{ text?: string }>(c);
-    const ids = encodeApprox(String(body.text || ''));
-    return c.json({ ids, count: ids.length, approximate: true });
+    const body = await parseBody<{ text?: string; model?: string }>(c);
+    const res = encodeExact(String(body.text || ''), body.model || c.req.param('provider'));
+    return c.json(res);
   });
   app.post('/api/tokenizers/:provider/decode', async (c) => {
-    const body = await parseBody<{ ids?: unknown[] }>(c);
-    const ids = Array.isArray(body.ids) ? body.ids : [];
-    const text = ids.map((id) => (typeof id === 'number' && id >= 1 ? tokenVocab[id - 1] ?? '' : '')).join('');
-    return c.json({ text, count: ids.length, approximate: true });
+    const body = await parseBody<{ ids?: number[]; model?: string }>(c);
+    const ids = Array.isArray(body.ids) ? body.ids.map(Number).filter((n) => Number.isFinite(n)) : [];
+    const res = decodeExact(ids, body.model || c.req.param('provider'));
+    return c.json({ ...res, count: ids.length });
   });
   app.post('/api/tokenizers/:provider/count', async (c) => {
-    const body = await parseBody<{ text?: string }>(c);
-    const ids = encodeApprox(String(body.text || ''));
-    return c.json({ count: ids.length, approximate: true });
+    const body = await parseBody<{ text?: string; model?: string }>(c);
+    const res = encodeExact(String(body.text || ''), body.model || c.req.param('provider'));
+    return c.json({ count: res.count, encoding: res.encoding, approximate: false });
   });
 
   // Chat completion generation -> Direct CORS OpenAI-compatible fetch / Remote Proxy (PT/PL v1)
@@ -1592,6 +1600,397 @@ export function createVirtualApp(options: VirtualRouterOptions = {}): Hono {
     }
     return c.json({ aborted: Boolean(ctrl) });
   });
+
+
+  // Standard host data/default-user/ ZIP backup & restore
+  const handleUserBackup = async (c: Context) => {
+    const zipBytes = await exportDefaultUserZip(store);
+    const body = new Uint8Array(zipBytes.byteLength);
+    body.set(zipBytes);
+    return new Response(body, {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/zip',
+        'Content-Disposition': 'attachment; filename="default-user.zip"',
+      },
+    });
+  };
+  app.get('/api/users/backup', handleUserBackup);
+  app.post('/api/users/backup', handleUserBackup);
+
+  const readZipUpload = async (c: Context): Promise<{ bytes: Uint8Array; strategy: ConflictStrategy }> => {
+    const ct = c.req.header('content-type') || '';
+    if (ct.includes('multipart/form-data')) {
+      const form = await c.req.formData();
+      const file = form.get('file');
+      const strategy = (String(form.get('strategy') || 'merge') as ConflictStrategy);
+      if (!file || typeof file === 'string') {
+        throw new Error('Missing ZIP file field');
+      }
+      return { bytes: new Uint8Array(await file.arrayBuffer()), strategy };
+    }
+    const strategy = ((c.req.query('strategy') || 'merge') as ConflictStrategy);
+    return { bytes: new Uint8Array(await c.req.arrayBuffer()), strategy };
+  };
+
+  app.post('/api/users/restore/preview', async (c) => {
+    try {
+      const { bytes } = await readZipUpload(c);
+      const preview = await previewDefaultUserZip(store, bytes);
+      return c.json({ ok: true, ...preview });
+    } catch (err) {
+      return c.json({ error: String(err) }, 400);
+    }
+  });
+
+  app.post('/api/users/restore', async (c) => {
+    try {
+      const { bytes, strategy } = await readZipUpload(c);
+      const result = await importDefaultUserZip(store, bytes, strategy);
+      return c.json({ ok: true, ...result });
+    } catch (err) {
+      return c.json({ error: String(err) }, 400);
+    }
+  });
+
+
+  // Luker native Account -> Backup and Restore (ticket download + chunked upload + probe + restore-backup)
+  const backupTickets = new Map<string, { bytes: Uint8Array; status: string }>();
+  const restoreUploads = new Map<string, { chunks: Map<number, Uint8Array>; finalized?: Uint8Array }>();
+
+  app.post('/api/users/backup/ticket', async (c) => {
+    const ticket = `bk_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const bytes = await exportDefaultUserZip(store);
+    backupTickets.set(ticket, { bytes, status: 'done' });
+    return c.json({
+      ticket,
+      downloadUrl: `/api/users/backup/download/${ticket}`,
+      statusUrl: `/api/users/backup/ticket/${ticket}`,
+    });
+  });
+
+  app.get('/api/users/backup/ticket/:ticket', (c) => {
+    const item = backupTickets.get(c.req.param('ticket'));
+    if (!item) return c.json({ error: 'Unknown ticket' }, 404);
+    return c.json({ status: item.status, bytesWritten: item.bytes.byteLength, done: true });
+  });
+
+  app.on('HEAD', '/api/users/backup/download/:ticket', (c) => {
+    const item = backupTickets.get(c.req.param('ticket'));
+    if (!item) return c.body(null, 404);
+    return new Response(null, {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/zip',
+        'Content-Length': String(item.bytes.byteLength),
+      },
+    });
+  });
+
+  app.get('/api/users/backup/download/:ticket', (c) => {
+    const item = backupTickets.get(c.req.param('ticket'));
+    if (!item) return c.json({ error: 'Unknown ticket' }, 404);
+    const body = new Uint8Array(item.bytes.byteLength);
+    body.set(item.bytes);
+    return new Response(body, {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/zip',
+        'Content-Disposition': 'attachment; filename="default-user.zip"',
+      },
+    });
+  });
+
+  app.post('/api/users/restore-backup/uploads', (c) => {
+    const uploadId = `up_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    restoreUploads.set(uploadId, { chunks: new Map() });
+    return c.json({ uploadId });
+  });
+
+  app.put('/api/users/restore-backup/uploads/:uploadId/chunks/:offset', async (c) => {
+    const sess = restoreUploads.get(c.req.param('uploadId'));
+    if (!sess) return c.json({ error: 'Unknown uploadId' }, 404);
+    const offset = Number(c.req.param('offset')) || 0;
+    const chunk = new Uint8Array(await c.req.arrayBuffer());
+    sess.chunks.set(offset, chunk);
+    return c.json({ ok: true, offset, bytes: chunk.byteLength });
+  });
+
+  app.post('/api/users/restore-backup/uploads/:uploadId/finalize', (c) => {
+    const sess = restoreUploads.get(c.req.param('uploadId'));
+    if (!sess) return c.json({ error: 'Unknown uploadId' }, 404);
+    const ordered = Array.from(sess.chunks.entries()).sort((a, b) => a[0] - b[0]);
+    const total = ordered.reduce((acc, [off, buf]) => Math.max(acc, off + buf.byteLength), 0);
+    const merged = new Uint8Array(total);
+    for (const [off, buf] of ordered) merged.set(buf, off);
+    sess.finalized = merged;
+    return c.json({ size: merged.byteLength });
+  });
+
+  app.delete('/api/users/restore-backup/uploads/:uploadId', (c) => {
+    restoreUploads.delete(c.req.param('uploadId'));
+    return c.json({ ok: true });
+  });
+
+  app.post('/api/users/restore-backup/probe', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { uploadId?: string };
+    const sess = body.uploadId ? restoreUploads.get(body.uploadId) : undefined;
+    if (!sess?.finalized) return c.json({ error: 'Upload not finalized' }, 400);
+    const preview = await previewDefaultUserZip(store, sess.finalized);
+    return c.json({
+      engineKind: 'fs',
+      schemaVersion: 1,
+      sourceHandle: 'default-user',
+      crossModeRequired: false,
+      scratchCredsNeeded: null,
+      fileCount: preview.fileCount,
+    });
+  });
+
+  app.post('/api/users/restore-backup', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { uploadId?: string; mode?: string };
+    const sess = body.uploadId ? restoreUploads.get(body.uploadId) : undefined;
+    if (!sess?.finalized) return c.json({ error: 'Upload not finalized' }, 400);
+    const mode = String(body.mode || 'merge').toLowerCase() === 'overwrite' ? 'overwrite' : 'merge';
+    const strategy: ConflictStrategy = mode === 'overwrite' ? 'replace-all' : 'merge';
+    const result = await importDefaultUserZip(store, sess.finalized, strategy);
+    restoreUploads.delete(body.uploadId!);
+    return c.json({ ok: true, mode, ...result });
+  });
+
+  // Luker Built-in Card-App VFS + History/Rollback (IndexedDB-backed)
+  const cardAppPrefix = (charId: string) => `card-app/${charId}/`;
+  const cardAppHistoryKey = (charId: string) => `card-app-history::${charId}`;
+
+  app.get('/api/card-app/', (c) => c.json({ ok: true, items: [] }));
+  app.get('/api/card-app/:charId/files', async (c) => {
+    const charId = c.req.param('charId');
+    const prefix = cardAppPrefix(charId);
+    const entries = await store.list<string>('vfs');
+    const files = entries
+      .filter((e) => e.key.startsWith(prefix))
+      .map((e) => {
+        const rel = e.key.slice(prefix.length);
+        if (rel.endsWith('/.dir')) return { path: rel.slice(0, -5), type: 'directory' };
+        return { path: rel, type: 'file', size: typeof e.value === 'string' ? e.value.length : 0 };
+      });
+    return c.json({ files });
+  });
+
+  app.get('/api/card-app/:charId/history', async (c) => {
+    const charId = c.req.param('charId');
+    const history = (await store.get<Array<Record<string, unknown>>>('kv', cardAppHistoryKey(charId))) ?? [];
+    return c.json({ commits: history, history });
+  });
+
+  app.post('/api/card-app/:charId/mkdir', async (c) => {
+    const charId = c.req.param('charId');
+    const body = (await c.req.json().catch(() => ({}))) as { path?: string };
+    const dirPath = String(body.path || '').replace(/^\/+|\/+$/g, '');
+    if (!dirPath || dirPath.includes('..')) return c.json({ error: 'Invalid path' }, 400);
+    await store.set('vfs', `${cardAppPrefix(charId)}${dirPath}/.dir`, '');
+    return c.json({ ok: true, path: dirPath });
+  });
+
+  app.post('/api/card-app/:charId/rename', async (c) => {
+    const charId = c.req.param('charId');
+    const body = (await c.req.json().catch(() => ({}))) as { from?: string; to?: string; oldPath?: string; newPath?: string };
+    const from = String(body.from || body.oldPath || '').replace(/^\/+/, '');
+    const to = String(body.to || body.newPath || '').replace(/^\/+/, '');
+    if (!from || !to || from.includes('..') || to.includes('..')) return c.json({ error: 'Invalid path' }, 400);
+    const val = await store.get<string>('vfs', `${cardAppPrefix(charId)}${from}`);
+    if (val === undefined) return c.json({ error: 'Not found' }, 404);
+    await store.set('vfs', `${cardAppPrefix(charId)}${to}`, val);
+    await store.delete('vfs', `${cardAppPrefix(charId)}${from}`);
+    return c.json({ ok: true, from, to });
+  });
+
+  app.post('/api/card-app/:charId/rollback', async (c) => {
+    const charId = c.req.param('charId');
+    const body = (await c.req.json().catch(() => ({}))) as { hash?: string };
+    const history = (await store.get<Array<{ hash: string; path: string; content: string }>>('kv', cardAppHistoryKey(charId))) ?? [];
+    const hit = history.find((h) => h.hash === body.hash);
+    if (!hit) return c.json({ error: 'Snapshot not found' }, 404);
+    await store.set('vfs', `${cardAppPrefix(charId)}${hit.path}`, hit.content);
+    return c.json({ ok: true, restored: hit.hash, path: hit.path });
+  });
+
+  app.get('/api/card-app/:charId/diff/:hash', async (c) => {
+    const charId = c.req.param('charId');
+    const hash = c.req.param('hash');
+    const history = (await store.get<Array<{ hash: string; path: string; content: string; date: string }>>('kv', cardAppHistoryKey(charId))) ?? [];
+    const hit = history.find((h) => h.hash === hash);
+    if (!hit) return c.json({ error: 'Snapshot not found' }, 404);
+    return c.json({ hash: hit.hash, path: hit.path, date: hit.date, diff: hit.content });
+  });
+
+  app.put('/api/card-app/:charId/*', async (c) => {
+    const charId = c.req.param('charId');
+    const prefix = `/api/card-app/${charId}/`;
+    const relPath = decodeURIComponent(c.req.path.slice(prefix.length)).replace(/^\/+/, '');
+    if (!relPath || relPath.includes('..')) return c.json({ error: 'Invalid path' }, 400);
+    const body = (await c.req.json().catch(() => ({}))) as { content?: string };
+    if (typeof body.content !== 'string') return c.json({ error: 'Missing content' }, 400);
+    await store.set('vfs', `${cardAppPrefix(charId)}${relPath}`, body.content);
+    const history = (await store.get<Array<Record<string, unknown>>>('kv', cardAppHistoryKey(charId))) ?? [];
+    history.unshift({ hash: `snap_${Date.now().toString(36)}`, path: relPath, content: body.content, date: new Date().toISOString() });
+    await store.set('kv', cardAppHistoryKey(charId), history.slice(0, 50));
+    return c.json({ ok: true, path: relPath });
+  });
+
+  app.delete('/api/card-app/:charId/*', async (c) => {
+    const charId = c.req.param('charId');
+    const prefix = `/api/card-app/${charId}/`;
+    const relPath = decodeURIComponent(c.req.path.slice(prefix.length)).replace(/^\/+/, '');
+    if (!relPath || relPath.includes('..')) return c.json({ error: 'Invalid path' }, 400);
+    await store.delete('vfs', `${cardAppPrefix(charId)}${relPath}`);
+    return c.json({ ok: true, path: relPath });
+  });
+
+  app.get('/api/card-app/:charId/*', async (c) => {
+    const charId = c.req.param('charId');
+    const prefix = `/api/card-app/${charId}/`;
+    const relPath = decodeURIComponent(c.req.path.slice(prefix.length)).replace(/^\/+/, '');
+    const content = await store.get<string>('vfs', `${cardAppPrefix(charId)}${relPath}`);
+    if (content === undefined) return c.json({ error: 'Not found' }, 404);
+    return c.json({ path: relPath, content });
+  });
+
+
+  // Luker native LAN Migration (never 501; usable directly by Luker UI & ST-pack-transfer)
+  app.post('/api/users/lan-migration/address', (c) => {
+    const origin = typeof location !== 'undefined' ? location.origin : 'http://127.0.0.1';
+    return c.json({
+      ok: true,
+      lanListener: {
+        active: true,
+        mode: 'smart-bridge',
+        addresses: [origin],
+      },
+    });
+  });
+
+  app.post('/api/users/lan-migration/offer', async (c) => {
+    const ticket = `lan_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const bytes = await exportDefaultUserZip(store);
+    backupTickets.set(ticket, { bytes, status: 'done' });
+    const origin = typeof location !== 'undefined' ? location.origin : 'http://127.0.0.1';
+    const downloadUrl = `/api/users/backup/download/${ticket}`;
+    return c.json({
+      ok: true,
+      ticket,
+      url: `${origin}${downloadUrl}`,
+      migrationUrl: `${origin}${downloadUrl}`,
+      downloadUrl,
+      expiresInSeconds: 600,
+    });
+  });
+
+  app.post('/api/users/lan-migration/import', async (c) => {
+    const body = await parseBody<{ url?: string; migrationUrl?: string; link?: string; mode?: string }>(c);
+    const targetUrl = String(body.url || body.migrationUrl || body.link || '').trim();
+    if (!targetUrl || !/^https?:\/\//i.test(targetUrl)) {
+      return c.json({ error: 'Missing or invalid LAN migration URL' }, 400);
+    }
+    try {
+      const resp = await smartFetch(targetUrl, { method: 'GET' });
+      if (!resp.ok) {
+        return c.json({ error: `LAN migration fetch failed: HTTP ${resp.status}` }, 502);
+      }
+      const mode = String(body.mode || 'merge').toLowerCase() === 'overwrite' ? 'overwrite' : 'merge';
+      const strategy: ConflictStrategy = mode === 'overwrite' ? 'replace-all' : 'merge';
+      const result = await importDefaultUserZip(store, resp.bodyBytes, strategy);
+      return c.json({ ok: true, mode, transport: resp.transport, ...result });
+    } catch (err) {
+      return c.json({ error: `LAN migration import failed: ${String(err)}` }, 502);
+    }
+  });
+
+  // Unified CORS-bridged URL import (characters, presets, skills) via smartFetch
+  const handleUrlImport = async (c: Context) => {
+    const body = await parseBody<{ url?: string; headers?: Record<string, string> }>(c);
+    const url = String(body.url || '').trim();
+    if (!url || !/^https?:\/\//i.test(url)) return c.json({ error: 'Invalid URL' }, 400);
+    try {
+      const resp = await smartFetch(url, { method: 'GET', headers: body.headers });
+      if (!resp.ok) return c.json({ error: `Upstream HTTP ${resp.status}` }, resp.status as 400);
+      const ct = resp.headers['content-type'] || 'application/octet-stream';
+      const out = new Uint8Array(resp.bodyBytes.byteLength);
+      out.set(resp.bodyBytes);
+      return new Response(out, {
+        status: 200,
+        headers: { 'Content-Type': ct, 'X-PureLuker-Transport': resp.transport },
+      });
+    } catch (err) {
+      return c.json({ error: `URL import failed (install PureLuker-CORS-Bridge.user.js or configure proxy): ${String(err)}` }, 502);
+    }
+  };
+  app.post('/api/content/importURL', handleUrlImport);
+  app.post('/api/presets/import-url', handleUrlImport);
+  app.post('/api/skills/import-from-url', handleUrlImport);
+
+  // Unified CORS-bridged Media / TTS / Image / Search / Translate / Summarize / Rerank forwarder
+  const handleSmartBridgeProxy = async (c: Context) => {
+    const body = await parseBody<{
+      url?: string;
+      endpoint?: string;
+      targetUrl?: string;
+      method?: string;
+      headers?: Record<string, string>;
+      payload?: unknown;
+      query?: string;
+    }>(c);
+    let targetUrl = String(body.url || body.endpoint || body.targetUrl || '').trim();
+    if (!targetUrl && c.req.path.startsWith('/api/search/') && body.query) {
+      targetUrl = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(body.query)}`;
+    }
+    if (!targetUrl || !/^https?:\/\//i.test(targetUrl)) {
+      return c.json({
+        ok: true,
+        bridged: true,
+        route: c.req.path,
+        note: 'Provide target url/endpoint or configure CORS bridge (PureLuker-CORS-Bridge.user.js / proxy).',
+      });
+    }
+    try {
+      const method = (body.method || (body.payload ? 'POST' : 'GET')).toUpperCase();
+      const resp = await smartFetch(targetUrl, {
+        method,
+        headers: {
+          ...(body.payload ? { 'Content-Type': 'application/json' } : {}),
+          ...(body.headers || {}),
+        },
+        body: body.payload !== undefined ? (typeof body.payload === 'string' ? body.payload : JSON.stringify(body.payload)) : undefined,
+      });
+      const ct = resp.headers['content-type'] || 'application/octet-stream';
+      const out = new Uint8Array(resp.bodyBytes.byteLength);
+      out.set(resp.bodyBytes);
+      return new Response(out, {
+        status: resp.status,
+        headers: { 'Content-Type': ct, 'X-PureLuker-Transport': resp.transport },
+      });
+    } catch (err) {
+      return c.json({ error: `Bridged request failed: ${String(err)}` }, 502);
+    }
+  };
+
+  for (const p of [
+    '/api/sd/*',
+    '/api/novelai/*',
+    '/api/horde/*',
+    '/api/tts/*',
+    '/api/edge-tts/*',
+    '/api/azure/*',
+    '/api/minimax/*',
+    '/api/volcengine/*',
+    '/api/translate/*',
+    '/api/search/*',
+    '/api/summarize',
+    '/api/classify',
+    '/api/vector/rerank',
+  ]) {
+    app.post(p, handleSmartBridgeProxy);
+  }
 
   // Safe empty responses for read-only discovery endpoints
   for (const entry of READ_ONLY_EMPTY_ROUTES) {

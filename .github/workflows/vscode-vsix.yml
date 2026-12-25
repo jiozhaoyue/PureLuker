@@ -1,0 +1,42 @@
+name: Build VS Code VSIX
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  build-vsix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Build PureLuker dist/web
+        run: |
+          npm ci
+          npm run build
+
+      - name: Stage dist/web and package VSIX
+        run: |
+          mkdir -p apps/vscode-extension/media
+          cp -r dist/web apps/vscode-extension/media/web
+          cd apps/vscode-extension
+          npm install
+          npm run compile
+          npx --yes @vscode/vsce package --no-dependencies -o ../../PureLuker-vscode.vsix
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PureLuker-vscode-vsix
+          path: PureLuker-vscode.vsix

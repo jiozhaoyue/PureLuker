@@ -156,3 +156,15 @@ export function createStore(dbName?: string): StorageAdapter {
   }
   return new MemoryStore();
 }
+
+export function resolveProfileDbName(baseDbName = 'pureluker_v1', profileId?: string | null): string {
+  const clean = String(profileId || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  if (!clean || clean === 'default' || clean === 'default-user') {
+    return baseDbName;
+  }
+  return `${baseDbName}_${clean}`;
+}

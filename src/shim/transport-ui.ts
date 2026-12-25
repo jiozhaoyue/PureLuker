@@ -156,7 +156,10 @@ export function installTransportUi(
         <button id="pl_config_toggle" class="menu_button" type="button" hidden>配置</button>
         <a class="pl-transport-docs" href="./docs/" target="_blank" rel="noopener">Docs</a>
       </div>
-      <div class="pl-transport-hint">浏览器扩展提示：如需配合 AIStudioBridge（ASB）使用，必须在纯前端 + 真实浏览器运行（本地静态服 / Docker 静态版 / Pages）；桌面版（Tauri/Electron）与 Android APK 无效。</div>
+      <label class="pl-transport-row pl-transport-hint" style="cursor:pointer;">
+        <input id="pl_multi_wv_toggle" type="checkbox" style="flex:0 0 auto;width:auto;" />
+        <span>启用薄壳多 WebView 原语（默认关闭，零常驻内存，按需启动并空闲自动销毁）</span>
+      </label>
 
       <form id="pl_remote_panel" class="pl-transport-panel" hidden>
         <label class="pl-transport-field" for="pl_remote_url">
@@ -204,6 +207,14 @@ export function installTransportUi(
     `;
 
     const modeSelect = section.querySelector<HTMLSelectElement>('#pl_transport_mode')!;
+    const multiWvToggle = section.querySelector<HTMLInputElement>('#pl_multi_wv_toggle');
+    if (multiWvToggle) {
+      const wvApi = (globalThis as any).__PURELUKER_WV__;
+      multiWvToggle.checked = Boolean(wvApi?.isEnabled?.());
+      multiWvToggle.addEventListener('change', () => {
+        void wvApi?.setEnabled?.(multiWvToggle.checked);
+      });
+    }
     const toggleBtn = section.querySelector<HTMLButtonElement>('#pl_config_toggle')!;
     const remotePanel = section.querySelector<HTMLFormElement>('#pl_remote_panel')!;
     const remoteUrl = section.querySelector<HTMLInputElement>('#pl_remote_url')!;

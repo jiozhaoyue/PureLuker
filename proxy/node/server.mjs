@@ -1,0 +1,152 @@
+#!/usr/bin/env node
+/**
+ * PureLuker Stateless CORS Proxy (Zero-Dependency Node.js 20+)
+ * License: AGPL-3.0-only
+ */
+import http from 'node:http';
+import { Readable } from 'node:stream';
+
+const HOST = process.env.HOST || '127.0.0.1';
+const PORT = Number(process.env.PORT || 8787);
+const PROXY_KEY = process.env.PURELUKER_PROXY_KEY || '';
+const ALLOW_ORIGIN = process.env.CORS_ALLOW_ORIGIN || '*';
+
+const HOP_BY_HOP = new Set([
+  'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization',
+  'te', 'trailers', 'transfer-encoding', 'upgrade', 'host', 'content-length',
+]);
+
+function setCors(res) {
+  res.setHeader('Access-Control-Allow-Origin', ALLOW_ORIGIN);
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-PureLuker-Proxy-Key');
+  res.setHeader('Access-Control-Expose-Headers', 'Content-Type, X-Upstream-Status');
+}
+
+function sendJson(res, status, payload) {
+  setCors(res);
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+  res.end(JSON.stringify(payload));
+}
+
+function checkAuth(req) {
+  if (!PROXY_KEY) return true;
+  const direct = req.headers['x-pureluker-proxy-key'];
+  if (direct === PROXY_KEY) return true;
+  const auth = req.headers['authorization'] || '';
+  if (typeof auth === 'string' && auth.startsWith('Bearer ') && auth.slice(7) === PROXY_KEY) {
+    return true;
+  }
+  return false;
+}
+
+function readBody(req, maxBytes = 16 * 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let total = 0;
+    req.on('data', (chunk) => {
+      total += chunk.length;
+      if (total > maxBytes) {
+        reject(new Error('Request body too large'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', reject);
+  });
+}
+
+const server = http.createServer(async (req, res) => {
+  setCors(res);
+
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204);
+    res.end();
+    return;
+  }
+
+  const urlObj = new URL(req.url || '/', `http://${req.headers.host || '127.0.0.1'}`);
+
+  if (req.method === 'GET' && urlObj.pathname === '/v1/health') {
+    sendJson(res, 200, { ok: true, service: 'pureluker-cors-proxy', runtime: 'node', version: '1' });
+    return;
+  }
+
+  if (req.method === 'POST' && urlObj.pathname === '/v1/proxy') {
+    if (!checkAuth(req)) {
+      sendJson(res, 401, { error: 'Unauthorized: invalid or missing X-PureLuker-Proxy-Key' });
+      return;
+    }
+
+    let spec;
+    try {
+      spec = JSON.parse(await readBody(req));
+    } catch (err) {
+      sendJson(res, 400, { error: `Invalid JSON body: ${err.message}` });
+      return;
+    }
+
+    if (!spec || typeof spec.url !== 'string' || !/^https?:\/\//i.test(spec.url)) {
+      sendJson(res, 400, { error: 'Field "url" must be an http(s) URL' });
+      return;
+    }
+
+    const method = (typeof spec.method === 'string' ? spec.method : 'POST').toUpperCase();
+    const outHeaders = {};
+    if (spec.headers && typeof spec.headers === 'object') {
+      for (const [k, v] of Object.entries(spec.headers)) {
+        if (!HOP_BY_HOP.has(k.toLowerCase()) && typeof v === 'string') {
+          outHeaders[k] = v;
+        }
+      }
+    }
+
+    const ac = new AbortController();
+    req.on('close', () => ac.abort());
+
+    try {
+      const upstream = await fetch(spec.url, {
+        method,
+        headers: outHeaders,
+        body: method === 'GET' || method === 'HEAD' ? undefined : (spec.body ?? undefined),
+        signal: ac.signal,
+      });
+
+      const respHeaders = {};
+      upstream.headers.forEach((value, key) => {
+        if (!HOP_BY_HOP.has(key.toLowerCase()) && !key.toLowerCase().startsWith('access-control-')) {
+          respHeaders[key] = value;
+        }
+      });
+      respHeaders['X-Upstream-Status'] = String(upstream.status);
+      setCors(res);
+      res.writeHead(upstream.status, respHeaders);
+
+      if (!upstream.body) {
+        res.end();
+        return;
+      }
+
+      const nodeStream = Readable.fromWeb(upstream.body);
+      nodeStream.on('error', () => {
+        if (!res.writableEnded) res.end();
+      });
+      nodeStream.pipe(res);
+    } catch (err) {
+      if (!res.headersSent) {
+        sendJson(res, 502, { error: `Upstream request failed: ${err.message}` });
+      } else if (!res.writableEnded) {
+        res.end();
+      }
+    }
+    return;
+  }
+
+  sendJson(res, 404, { error: 'Not found' });
+});
+
+server.listen(PORT, HOST, () => {
+  console.log(`[pureluker-cors-proxy] listening on http://${HOST}:${PORT}`);
+});

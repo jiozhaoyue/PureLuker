@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN" class="dark">
+<html lang="en" class="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -106,7 +106,7 @@
     }
   </style>
 </head>
-<body>
+<body><div style="text-align:right;font-size:12px;padding:6px 24px;border-bottom:1px solid #323238;background:#16161a;"><strong style="color:#E9E9ED;">English</strong> | <a href="./index_cn.html" style="color:#2DD4BF;text-decoration:none;">简体中文</a></div>
   <header>
     <div class="nav">
       <a class="brand" href="../">
@@ -148,9 +148,9 @@
         </div>
         <div class="stats">
           <div class="stat"><div class="num">504</div><div class="lbl">上游扫描路由总数</div></div>
-          <div class="stat"><div class="num">216</div><div class="lbl">已真实前端化路由</div></div>
-          <div class="stat warn"><div class="num">6</div><div class="lbl">只读安全空探测</div></div>
-          <div class="stat bad"><div class="num">282</div><div class="lbl">明确需后端 (501)</div></div>
+          <div class="stat"><div class="num">229</div><div class="lbl">已真实前端化路由</div></div>
+          <div class="stat warn"><div class="num">5</div><div class="lbl">只读安全空探测</div></div>
+          <div class="stat bad"><div class="num">270</div><div class="lbl">明确需后端 (501)</div></div>
           <div class="stat warn"><div class="num">0</div><div class="lbl">待前端化 / 降级</div></div>
         </div>
       </div>
@@ -276,8 +276,8 @@ Model   : gemini-2.5-pro / gemini-2.5-flash</pre>
           </tr>
 
           <tr>
-            <td><strong>Tokenizer 分词计数（近似估算）</strong><br/><span class="muted">/api/tokenizers/</span></td>
-            <td><span class="badge b-warn">近似降级</span></td>
+            <td><strong>Tokenizer 精确分词计数（前端 js-tiktoken）</strong><br/><span class="muted">/api/tokenizers/</span></td>
+            <td><span class="badge b-ok">可用</span></td>
             <td>纯静态壳默认使用轻量字符估算并返回 approximate: true（上游 @agnai/web-tokenizers / js-tiktoken 为纯 JS/WASM，可按需懒加载）。</td>
             <td>切换到「原生后端直连 (ST/Luker)」模式可立即获精确分词。</td>
           </tr>
@@ -322,9 +322,9 @@ Model   : gemini-2.5-pro / gemini-2.5-flash</pre>
 
       <section id="backend-routes">
         <h2>未还原 / 需后端的上游 Luker 路由分组（自动扫描）</h2>
-        <p>当前共 <strong>282</strong> 条上游路由尚未在纯前端还原（含 <strong>282</strong> 条明确 <code>501</code> 需后端与 <strong>0</strong> 条待评估/降级）。切换「原生后端直连」即可完整使用全部上游能力：</p>
-        <div class="route-group"><div class="route-group-head"><strong>/api/sd</strong><span class="muted">69 条</span></div><div class="route-list"><code>/api/sd/</code> <code>/api/sd/aimlapi/generate-image</code> <code>/api/sd/aimlapi/models</code> <code>/api/sd/bfl/generate</code> <code>/api/sd/character-sources/complete-staged-promotion</code> <code>/api/sd/character-sources/fetch-image</code> <code>/api/sd/character-sources/promote-local-image</code> <code>/api/sd/character-sources/promote-staged</code> <span class="muted">… (+61)</span></div></div>
-<div class="route-group"><div class="route-group-head"><strong>/api/users</strong><span class="muted">65 条</span></div><div class="route-list"><code>/api/users/announcements/list</code> <code>/api/users/announcements/me/mark-read</code> <code>/api/users/backup/ticket</code> <code>/api/users/backups/config/get</code> <code>/api/users/backups/config/save</code> <code>/api/users/backups/prune</code> <code>/api/users/change-avatar</code> <code>/api/users/change-name</code> <span class="muted">… (+57)</span></div></div>
+        <p>当前共 <strong>270</strong> 条上游路由尚未在纯前端还原（含 <strong>270</strong> 条明确 <code>501</code> 需后端与 <strong>0</strong> 条待评估/降级）。切换「原生后端直连」即可完整使用全部上游能力：</p>
+        <div class="route-group"><div class="route-group-head"><strong>/api/sd</strong><span class="muted">68 条</span></div><div class="route-list"><code>/api/sd/aimlapi/generate-image</code> <code>/api/sd/aimlapi/models</code> <code>/api/sd/bfl/generate</code> <code>/api/sd/character-sources/complete-staged-promotion</code> <code>/api/sd/character-sources/fetch-image</code> <code>/api/sd/character-sources/promote-local-image</code> <code>/api/sd/character-sources/promote-staged</code> <code>/api/sd/character-sources/rollback-staged-promotion</code> <span class="muted">… (+60)</span></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/users</strong><span class="muted">58 条</span></div><div class="route-list"><code>/api/users/announcements/list</code> <code>/api/users/announcements/me/mark-read</code> <code>/api/users/backups/config/get</code> <code>/api/users/backups/config/save</code> <code>/api/users/backups/prune</code> <code>/api/users/change-avatar</code> <code>/api/users/change-name</code> <code>/api/users/change-password</code> <span class="muted">… (+50)</span></div></div>
 <div class="route-group"><div class="route-group-head"><strong>/api/backends</strong><span class="muted">19 条</span></div><div class="route-list"><code>/api/backends/chat-completions/multimodal-models/aimlapi</code> <code>/api/backends/chat-completions/multimodal-models/chutes</code> <code>/api/backends/chat-completions/multimodal-models/electronhub</code> <code>/api/backends/chat-completions/multimodal-models/mistral</code> <code>/api/backends/chat-completions/multimodal-models/moonshot</code> <code>/api/backends/chat-completions/multimodal-models/nanogpt</code> <code>/api/backends/chat-completions/multimodal-models/pollinations</code> <code>/api/backends/chat-completions/multimodal-models/workers_ai</code> <span class="muted">… (+11)</span></div></div>
 <div class="route-group"><div class="route-group-head"><strong>/api/sync</strong><span class="muted">12 条</span></div><div class="route-list"><code>/api/sync/v1/availability</code> <code>/api/sync/v1/backends</code> <code>/api/sync/v1/categories</code> <code>/api/sync/v1/conflicts/diff</code> <code>/api/sync/v1/conflicts/resolve</code> <code>/api/sync/v1/conflicts/value</code> <code>/api/sync/v1/device</code> <code>/api/sync/v1/listener/select</code> <span class="muted">… (+4)</span></div></div>
 <div class="route-group"><div class="route-group-head"><strong>/api/horde</strong><span class="muted">11 条</span></div><div class="route-list"><code>/api/horde/cancel-task</code> <code>/api/horde/caption-image</code> <code>/api/horde/generate-image</code> <code>/api/horde/generate-text</code> <code>/api/horde/sd-models</code> <code>/api/horde/sd-samplers</code> <code>/api/horde/status</code> <code>/api/horde/task-status</code> <span class="muted">… (+3)</span></div></div>
@@ -344,16 +344,23 @@ Model   : gemini-2.5-pro / gemini-2.5-flash</pre>
 <div class="route-group"><div class="route-group-head"><strong>/api/debug</strong><span class="muted">3 条</span></div><div class="route-list"><code>/api/debug/capture/artifact/</code> <code>/api/debug/capture/memory</code> <code>/api/debug/capture/node-heap</code></div></div>
 <div class="route-group"><div class="route-group-head"><strong>/api/extra</strong><span class="muted">3 条</span></div><div class="route-list"><code>/api/extra/caption</code> <code>/api/extra/classify</code> <code>/api/extra/classify/labels</code></div></div>
 <div class="route-group"><div class="route-group-head"><strong>/api/azure</strong><span class="muted">2 条</span></div><div class="route-list"><code>/api/azure/generate</code> <code>/api/azure/list</code></div></div>
-<div class="route-group"><div class="route-group-head"><strong>/api/content</strong><span class="muted">2 条</span></div><div class="route-list"><code>/api/content/importURL</code> <code>/api/content/importUUID</code></div></div>
 <div class="route-group"><div class="route-group-head"><strong>/api/nanogpt</strong><span class="muted">2 条</span></div><div class="route-list"><code>/api/nanogpt/credits</code> <code>/api/nanogpt/models/providers</code></div></div>
 <div class="route-group"><div class="route-group-head"><strong>/api/tokenizers</strong><span class="muted">2 条</span></div><div class="route-list"><code>/api/tokenizers/remote/kobold/count</code> <code>/api/tokenizers/remote/textgenerationwebui/encode</code></div></div>
 <div class="route-group"><div class="route-group-head"><strong>/api/ai</strong><span class="muted">1 条</span></div><div class="route-list"><code>/api/ai/ws-bridge</code></div></div>
 <div class="route-group"><div class="route-group-head"><strong>/api/anthropic</strong><span class="muted">1 条</span></div><div class="route-list"><code>/api/anthropic/caption-image</code></div></div>
+<div class="route-group"><div class="route-group-head"><strong>/api/content</strong><span class="muted">1 条</span></div><div class="route-list"><code>/api/content/importUUID</code></div></div>
 <div class="route-group"><div class="route-group-head"><strong>/api/minimax</strong><span class="muted">1 条</span></div><div class="route-list"><code>/api/minimax/generate-voice</code></div></div>
-<div class="route-group"><div class="route-group-head"><strong>/api/presets</strong><span class="muted">1 条</span></div><div class="route-list"><code>/api/presets/import-url</code></div></div>
-<div class="route-group"><div class="route-group-head"><strong>/api/skills</strong><span class="muted">1 条</span></div><div class="route-list"><code>/api/skills/import-from-url</code></div></div>
-<div class="route-group"><div class="route-group-head"><strong>/api/vector</strong><span class="muted">1 条</span></div><div class="route-list"><code>/api/vector/rerank</code></div></div>
 <div class="route-group"><div class="route-group-head"><strong>/api/volcengine</strong><span class="muted">1 条</span></div><div class="route-list"><code>/api/volcengine/generate-voice</code></div></div>
+      </section>
+
+      <section id="verification">
+        <h2>二进制校验、Hash 清单与数据备份</h2>
+        <ul>
+          <li><strong>SHA-256 校验</strong>：每次 Release 附带 <code>SHA256SUMS.txt</code>，Linux 运行 <code>sha256sum -c SHA256SUMS.txt --ignore-missing</code>，macOS 运行 <code>shasum -a 256 -c SHA256SUMS.txt --ignore-missing</code>，Windows PowerShell 运行 <code>Get-FileHash .PureLuker-*.exe -Algorithm SHA256</code> 核对。</li>
+          <li><strong>SLSA 构建来源证明</strong>：CI 通过 <code>actions/attest-build-provenance@v2</code> 为全部 Release 产物签发无密钥溯源证明，执行 <code>gh attestation verify &lt;产物&gt; --repo jiozhaoyue/PureLuker</code> 即可验证确由官方 GitHub Actions 从源码构建。</li>
+          <li><strong>Docker Digest 钉死</strong>：生产环境建议使用 <code>ghcr.io/jiozhaoyue/pureluker@sha256:&lt;digest&gt;</code>，或依据 <code>upstream.lock.json</code> 本地源码复现构建。</li>
+          <li><strong>IndexedDB 备份与迁移</strong>：纯前端数据全部保存在浏览器 <code>IndexedDB</code>（含 PNG <code>tEXt</code> 角色卡 <code>chara</code>/<code>ccv3</code>），清理站点数据会清空记录；请定期在内置 <code>host-sync</code> 面板导出 JSON 快照。</li>
+        </ul>
       </section>
 
       <section id="deployment">

@@ -14,6 +14,8 @@ on:
 permissions:
   contents: write
   packages: write
+  id-token: write
+  attestations: write
 
 jobs:
   prepare:
@@ -75,6 +77,7 @@ jobs:
         working-directory: .upstream
         run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
       - run: npm run verify
+      - run: npm run build:singlefile
       - run: |
           cd dist/web
           zip -rq "../PureLuker-${{ needs.prepare.outputs.version }}-web.zip" .
@@ -85,7 +88,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: release-web-zip
-          path: dist/PureLuker-*.zip
+          path: |
+            dist/PureLuker-*.zip
+            dist/PureLuker-*-singlefile.html
 
   docker-ghcr:
     needs: [prepare, web-bundle]
@@ -227,6 +232,17 @@ jobs:
         with:
           name: android-apk
           path: release-assets
+      - name: Stage all assets & generate SHA256SUMS.txt
+        run: |
+          mkdir -p release-assets
+          find artifacts-desktop -type f -exec cp {} release-assets/ \;
+          (cd release-assets && sha256sum * > SHA256SUMS.txt)
+          ls -la release-assets
+          cat release-assets/SHA256SUMS.txt
+      - name: Attest build provenance (SLSA / Sigstore)
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: 'release-assets/*'
       - name: Create or update GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -237,9 +253,6 @@ jobs:
           IMG: ${{ needs.prepare.outputs.image }}
           CHANNEL: ${{ needs.prepare.outputs.channel }}
         run: |
-          mkdir -p release-assets
-          find artifacts-desktop -type f -exec cp {} release-assets/ \;
-          ls -la release-assets
           NOTES=$(cat <<EOF
           ## PureLuker ${TAG}
 
@@ -252,6 +265,7 @@ jobs:
           - **Docker 多架构镜像（amd64 / arm64）**：\`${IMG}:${VER}\`（渠道标签：\`:${CHANNEL}\`）
           - **桌面版（Tauri 2 薄壳，无内置 Node）**：Windows / macOS (arm64 + x64) / Linux
           - **Android APK（Tauri 2 薄壳，无内置 Node）**：\`PureLuker-${VER}-android-arm64.apk\`
+          - **校验清单**：\`SHA256SUMS.txt\`（支持 \`sha256sum -c SHA256SUMS.txt\` 与 \`gh attestation verify <file> --repo ${GH_REPO}\`）
           EOF
           )
           FLAGS=""

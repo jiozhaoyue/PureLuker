@@ -1,0 +1,163 @@
+// PureLuker Stateless CORS Proxy (Single-File Go, Zero External Dependencies)
+// License: AGPL-3.0-only
+package main
+
+import (
+	"encoding/json"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type proxySpec struct {
+	URL     string            `json:"url"`
+	Method  string            `json:"method"`
+	Headers map[string]string `json:"headers"`
+	Body    string            `json:"body"`
+}
+
+var hopByHop = map[string]bool{
+	"connection": true, "keep-alive": true, "proxy-authenticate": true,
+	"proxy-authorization": true, "te": true, "trailers": true,
+	"transfer-encoding": true, "upgrade": true, "host": true, "content-length": true,
+}
+
+func envOr(k, fallback string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return fallback
+}
+
+func setCors(w http.ResponseWriter, origin string) {
+	w.Header().Set("Access-Control-Allow-Origin", origin)
+	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-PureLuker-Proxy-Key")
+	w.Header().Set("Access-Control-Expose-Headers", "Content-Type, X-Upstream-Status")
+}
+
+func writeJSON(w http.ResponseWriter, origin string, status int, v any) {
+	setCors(w, origin)
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func main() {
+	host := envOr("HOST", "127.0.0.1")
+	port := envOr("PORT", "8787")
+	proxyKey := os.Getenv("PURELUKER_PROXY_KEY")
+	allowOrigin := envOr("CORS_ALLOW_ORIGIN", "*")
+
+	client := &http.Client{Timeout: 0}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/health", func(w http.ResponseWriter, r *http.Request) {
+		setCors(w, allowOrigin)
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		writeJSON(w, allowOrigin, http.StatusOK, map[string]any{
+			"ok": true, "service": "pureluker-cors-proxy", "runtime": "go", "version": "1",
+		})
+	})
+
+	mux.HandleFunc("/v1/proxy", func(w http.ResponseWriter, r *http.Request) {
+		setCors(w, allowOrigin)
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if r.Method != http.MethodPost {
+			writeJSON(w, allowOrigin, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
+			return
+		}
+		if proxyKey != "" {
+			got := r.Header.Get("X-PureLuker-Proxy-Key")
+			auth := r.Header.Get("Authorization")
+			if got != proxyKey && auth != "Bearer "+proxyKey {
+				writeJSON(w, allowOrigin, http.StatusUnauthorized, map[string]string{"error": "Unauthorized"})
+				return
+			}
+		}
+
+		var spec proxySpec
+		if err := json.NewDecoder(io.LimitReader(r.Body, 16<<20)).Decode(&spec); err != nil {
+			writeJSON(w, allowOrigin, http.StatusBadRequest, map[string]string{"error": "Invalid JSON: " + err.Error()})
+			return
+		}
+		if !strings.HasPrefix(strings.ToLower(spec.URL), "http://") && !strings.HasPrefix(strings.ToLower(spec.URL), "https://") {
+			writeJSON(w, allowOrigin, http.StatusBadRequest, map[string]string{"error": "url must be http(s)"})
+			return
+		}
+		method := strings.ToUpper(spec.Method)
+		if method == "" {
+			method = http.MethodPost
+		}
+
+		var bodyReader io.Reader
+		if method != http.MethodGet && method != http.MethodHead && spec.Body != "" {
+			bodyReader = strings.NewReader(spec.Body)
+		}
+		upReq, err := http.NewRequestWithContext(r.Context(), method, spec.URL, bodyReader)
+		if err != nil {
+			writeJSON(w, allowOrigin, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		for k, v := range spec.Headers {
+			if !hopByHop[strings.ToLower(k)] {
+				upReq.Header.Set(k, v)
+			}
+		}
+
+		resp, err := client.Do(upReq)
+		if err != nil {
+			writeJSON(w, allowOrigin, http.StatusBadGateway, map[string]string{"error": "Upstream failed: " + err.Error()})
+			return
+		}
+		defer resp.Body.Close()
+
+		for k, vals := range resp.Header {
+			lk := strings.ToLower(k)
+			if hopByHop[lk] || strings.HasPrefix(lk, "access-control-") {
+				continue
+			}
+			for _, v := range vals {
+				w.Header().Add(k, v)
+			}
+		}
+		w.Header().Set("X-Upstream-Status", strconv.Itoa(resp.StatusCode))
+		setCors(w, allowOrigin)
+		w.WriteHeader(resp.StatusCode)
+
+		flusher, canFlush := w.(http.Flusher)
+		buf := make([]byte, 4096)
+		for {
+			n, readErr := resp.Body.Read(buf)
+			if n > 0 {
+				if _, writeErr := w.Write(buf[:n]); writeErr != nil {
+					return
+				}
+				if canFlush {
+					flusher.Flush()
+				}
+			}
+			if readErr != nil {
+				return
+			}
+		}
+	})
+
+	srv := &http.Server{
+		Addr:              host + ":" + port,
+		Handler:           mux,
+		ReadHeaderTimeout: 15 * time.Second,
+	}
+	log.Printf("[pureluker-cors-proxy] listening on http://%s:%s", host, port)
+	log.Fatal(srv.ListenAndServe())
+}

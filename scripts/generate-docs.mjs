@@ -337,6 +337,16 @@ Model   : gemini-2.5-pro / gemini-2.5-flash</pre>
         ${groupCards}
       </section>
 
+      <section id="verification">
+        <h2>二进制校验、Hash 清单与数据备份</h2>
+        <ul>
+          <li><strong>SHA-256 校验</strong>：每次 Release 附带 <code>SHA256SUMS.txt</code>，Linux 运行 <code>sha256sum -c SHA256SUMS.txt --ignore-missing</code>，macOS 运行 <code>shasum -a 256 -c SHA256SUMS.txt --ignore-missing</code>，Windows PowerShell 运行 <code>Get-FileHash .\PureLuker-*.exe -Algorithm SHA256</code> 核对。</li>
+          <li><strong>SLSA 构建来源证明</strong>：CI 通过 <code>actions/attest-build-provenance@v2</code> 为全部 Release 产物签发无密钥溯源证明，执行 <code>gh attestation verify &lt;产物&gt; --repo jiozhaoyue/PureLuker</code> 即可验证确由官方 GitHub Actions 从源码构建。</li>
+          <li><strong>Docker Digest 钉死</strong>：生产环境建议使用 <code>ghcr.io/jiozhaoyue/pureluker@sha256:&lt;digest&gt;</code>，或依据 <code>upstream.lock.json</code> 本地源码复现构建。</li>
+          <li><strong>IndexedDB 备份与迁移</strong>：纯前端数据全部保存在浏览器 <code>IndexedDB</code>（含 PNG <code>tEXt</code> 角色卡 <code>chara</code>/<code>ccv3</code>），清理站点数据会清空记录；请定期在内置 <code>host-sync</code> 面板导出 JSON 快照。</li>
+        </ul>
+      </section>
+
       <section id="deployment">
         <h2>三轨版本、一键启动与 CI 发布矩阵</h2>
         <ul>
@@ -360,7 +370,13 @@ Model   : gemini-2.5-pro / gemini-2.5-flash</pre>
 `;
 
   fs.mkdirSync(path.dirname(OUT_PATH), { recursive: true });
-  fs.writeFileSync(OUT_PATH, html, 'utf8');
+  const cnPath = path.join(path.dirname(OUT_PATH), 'index_cn.html');
+  const langBarCn = '<div style="text-align:right;font-size:12px;padding:6px 24px;border-bottom:1px solid #323238;background:#16161a;"><a href="./index.html" style="color:#2DD4BF;text-decoration:none;">English</a> | <strong style="color:#E9E9ED;">简体中文</strong></div>';
+  const htmlCn = html.replace('<body>', '<body>' + langBarCn);
+  fs.writeFileSync(cnPath, htmlCn, 'utf8');
+  const langBarEn = '<div style="text-align:right;font-size:12px;padding:6px 24px;border-bottom:1px solid #323238;background:#16161a;"><strong style="color:#E9E9ED;">English</strong> | <a href="./index_cn.html" style="color:#2DD4BF;text-decoration:none;">简体中文</a></div>';
+  const htmlEn = html.replace('<html lang="zh-CN"', '<html lang="en"').replace('<body>', '<body>' + langBarEn);
+  fs.writeFileSync(OUT_PATH, htmlEn, 'utf8');
   console.log(`[generate-docs] Generated Luker-style dark docs site: ${OUT_PATH} (${manifest.implementedCount}/${manifest.totalRoutes} actual routes implemented).`);
 }
 

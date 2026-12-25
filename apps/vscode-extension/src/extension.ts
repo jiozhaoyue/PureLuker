@@ -1,0 +1,135 @@
+import * as crypto from 'node:crypto';
+import * as fs from 'node:fs';
+import * as http from 'node:http';
+import * as path from 'node:path';
+import { Readable } from 'node:stream';
+import * as vscode from 'vscode';
+
+const MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.woff2': 'font/woff2',
+  '.wasm': 'application/wasm',
+};
+
+let localServer: http.Server | undefined;
+let localPort = 0;
+let sessionToken = '';
+
+async function ensureLocalServer(webRoot: string): Promise<{ port: number; token: string }> {
+  if (localServer && localPort > 0) {
+    return { port: localPort, token: sessionToken };
+  }
+  sessionToken = crypto.randomBytes(24).toString('hex');
+
+  localServer = http.createServer(async (req, res) => {
+    const urlObj = new URL(req.url || '/', 'http://127.0.0.1');
+
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204, {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-PureLuker-Proxy-Key',
+      });
+      res.end();
+      return;
+    }
+
+    if (urlObj.pathname === '/__pureluker_proxy__/v1/health') {
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+      res.end(JSON.stringify({ ok: true, shell: 'vscode', version: '1' }));
+      return;
+    }
+
+    if (req.method === 'POST' && urlObj.pathname === '/__pureluker_proxy__/v1/proxy') {
+      if (req.headers['x-pureluker-proxy-key'] !== sessionToken) {
+        res.writeHead(401, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+        res.end(JSON.stringify({ error: 'Unauthorized' }));
+        return;
+      }
+      const chunks: Buffer[] = [];
+      for await (const c of req) chunks.push(Buffer.from(c));
+      try {
+        const spec = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        const upstream = await fetch(spec.url, {
+          method: spec.method || 'POST',
+          headers: spec.headers || {},
+          body: spec.method === 'GET' || spec.method === 'HEAD' ? undefined : spec.body,
+        });
+        const headers: Record<string, string> = { 'Access-Control-Allow-Origin': '*' };
+        upstream.headers.forEach((v, k) => {
+          if (!['content-length', 'transfer-encoding', 'connection'].includes(k.toLowerCase())) {
+            headers[k] = v;
+          }
+        });
+        res.writeHead(upstream.status, headers);
+        if (upstream.body) {
+          Readable.fromWeb(upstream.body as never).pipe(res);
+        } else {
+          res.end();
+        }
+      } catch (err) {
+        res.writeHead(502, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+        res.end(JSON.stringify({ error: String(err) }));
+      }
+      return;
+    }
+
+    // Serve static dist/web assets
+    const reqPath = decodeURIComponent(urlObj.pathname === '/' ? '/index.html' : urlObj.pathname);
+    const resolved = path.resolve(webRoot, '.' + reqPath);
+    if (!resolved.startsWith(path.resolve(webRoot))) {
+      res.writeHead(403);
+      res.end('Forbidden');
+      return;
+    }
+    const target = fs.existsSync(resolved) && fs.statSync(resolved).isFile()
+      ? resolved
+      : path.join(webRoot, 'index.html');
+    const ext = path.extname(target).toLowerCase();
+    res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
+    fs.createReadStream(target).pipe(res);
+  });
+
+  await new Promise<void>((resolve) => {
+    localServer!.listen(0, '127.0.0.1', () => {
+      const addr = localServer!.address();
+      if (addr && typeof addr === 'object') localPort = addr.port;
+      resolve();
+    });
+  });
+  return { port: localPort, token: sessionToken };
+}
+
+export function activate(context: vscode.ExtensionContext): void {
+  const cmd = vscode.commands.registerCommand('pureluker.open', async () => {
+    const webRoot = path.join(context.extensionPath, 'media', 'web');
+    const { port, token } = await ensureLocalServer(webRoot);
+    const panel = vscode.window.createWebviewPanel(
+      'pureluker',
+      'PureLuker',
+      vscode.ViewColumn.One,
+      { enableScripts: true, retainContextWhenHidden: true }
+    );
+    const frameUrl = `http://127.0.0.1:${port}/?pureluker_proxy=${encodeURIComponent(`http://127.0.0.1:${port}/__pureluker_proxy__/v1/proxy`)}&pureluker_proxy_key=${encodeURIComponent(token)}`;
+    panel.webview.html = `<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><style>html,body,iframe{margin:0;padding:0;width:100%;height:100%;border:0;background:#1A1A1E;overflow:hidden;}</style></head>
+<body><iframe src="${frameUrl}" allow="clipboard-read; clipboard-write"></iframe></body>
+</html>`;
+  });
+  context.subscriptions.push(cmd);
+}
+
+export function deactivate(): void {
+  localServer?.close();
+  localServer = undefined;
+  localPort = 0;
+}

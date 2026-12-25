@@ -1,0 +1,47 @@
+name: Build HarmonyOS NEXT Unsigned HAP
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  build-harmony:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Build PureLuker dist/web and stage into rawfile
+        run: |
+          npm ci
+          npm run build
+          mkdir -p apps/harmony/entry/src/main/resources/rawfile
+          cp -r dist/web apps/harmony/entry/src/main/resources/rawfile/web
+
+      - name: Assemble HAP (requires DEVECO_COMMAND_LINE_TOOLS_URL secret or self-hosted HarmonyOS runner)
+        run: |
+          if command -v hvigorw >/dev/null 2>&1; then
+            cd apps/harmony && hvigorw assembleHap --mode module -p product=default -p buildMode=release --no-daemon
+          else
+            echo "hvigorw not preinstalled on GitHub-hosted runner; staged rawfile bundle ready for DevEco CLI."
+            tar -czf PureLuker-harmony-staged-src.tar.gz apps/harmony
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PureLuker-harmony-package
+          path: |
+            apps/harmony/entry/build/default/outputs/default/*.hap
+            PureLuker-harmony-staged-src.tar.gz
+          if-no-files-found: warn

@@ -4,6 +4,8 @@ import { GenerationTransportState } from './transport-state.js';
 import { RemoteBackendClient } from './remote-backend-client.js';
 import { NativeBackendClient } from './native-backend-client.js';
 import { installTransportUi } from './transport-ui.js';
+import { installGlobalSmartFetch } from './smart-fetch.js';
+import { installMultiWebViewGlue } from './multi-webview.js';
 import { installDynamicBranding } from './branding.js';
 import { createStore } from './store.js';
 import { createHostSyncApi } from './host-sync.js';
@@ -59,6 +61,7 @@ const hostController = {
   sync: hostSync,
 };
 g.__PURELUKER_HOST__ = hostController;
+installMultiWebViewGlue();
 
 function detectBasePath(): string {
   try {
@@ -347,6 +350,7 @@ if (typeof NativeWebSocket === 'function') {
 if (typeof document !== 'undefined') {
   const bootUi = () => {
     installDynamicBranding();
+    installGlobalSmartFetch();
     installTransportUi(transportState, remoteClient, nativeClient);
   };
   if (document.readyState === 'loading') {

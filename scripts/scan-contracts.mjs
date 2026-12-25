@@ -20,6 +20,22 @@ function walkFiles(dir, out = []) {
   return out;
 }
 
+
+const REQUIRED_DOM_ANCHORS = ['#send_textarea', '#left-nav-panel', '#right-nav-panel', '#WorldInfo'];
+const REQUIRED_STATIC_FILES = ['index.html', 'script.js', 'style.css', 'scripts/extensions.js', 'scripts/events.js'];
+
+export function verifyUpstreamDomAndAssets(dir = publicDir) {
+  const missingFiles = REQUIRED_STATIC_FILES.filter((f) => !fs.existsSync(path.join(dir, f)));
+  const indexHtml = fs.existsSync(path.join(dir, 'index.html'))
+    ? fs.readFileSync(path.join(dir, 'index.html'), 'utf8')
+    : '';
+  const missingAnchors = REQUIRED_DOM_ANCHORS.filter((sel) => {
+    const id = sel.replace(/^#/, '');
+    return !indexHtml.includes(`id="${id}"`) && !indexHtml.includes(`id='${id}'`);
+  });
+  return { missingFiles, missingAnchors };
+}
+
 export function scanUpstreamRoutes(dir = publicDir) {
   if (!fs.existsSync(dir)) {
     throw new Error(`Upstream public/ directory not found at ${dir}. Run npm run fetch-upstream first.`);
