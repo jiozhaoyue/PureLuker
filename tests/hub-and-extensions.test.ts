@@ -16,7 +16,6 @@ describe('Hub bridge & third-party extension integration', () => {
 
     installGlobalSmartFetch();
     const hb = (globalThis as any).__HOST_BRIDGE__;
-    expect(hb.capabilities().cors).toBe(false);
     expect(hb.capabilities().crossOriginHttp).toBe(false);
 
     const res = await hb.fetch('https://example.com/ping');
@@ -30,7 +29,6 @@ describe('Hub bridge & third-party extension integration', () => {
       version: 1,
       transport: 'gm-xmlhttprequest',
       capabilities: () => ({
-        cors: true,
         crossOriginHttp: true,
         customHeaders: true,
         streaming: true,

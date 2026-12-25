@@ -22,7 +22,6 @@ interface HostBridgeLike {
   version?: number | string;
   transport?: string;
   capabilities?: () => {
-    cors?: boolean;
     crossOriginHttp?: boolean;
     customHeaders?: boolean;
     streaming?: boolean;
@@ -136,8 +135,7 @@ export function detectActiveCorsTransport(): {
   const ext = getExternalBridge();
   if (ext) {
     const extCaps = typeof ext.capabilities === 'function' ? ext.capabilities() : null;
-    const isCors = extCaps ? Boolean(extCaps.cors ?? extCaps.crossOriginHttp) : ext.transport !== 'direct-fetch';
-    return { cors: isCors, transport: ext.transport || 'extension-bridge' };
+    return { cors: Boolean(extCaps?.crossOriginHttp), transport: ext.transport || 'extension-bridge' };
   }
   if (getConfiguredProxy().proxyUrl) return { cors: true, transport: 'stateless-proxy' };
   return { cors: false, transport: 'direct-fetch' };
@@ -305,7 +303,6 @@ export function installGlobalSmartFetch(): void {
     hostBridge.capabilities = () => {
       const detected = detectActiveCorsTransport();
       return {
-        cors: detected.cors,
         crossOriginHttp: detected.cors,
         customHeaders: detected.cors,
         streaming: true,
