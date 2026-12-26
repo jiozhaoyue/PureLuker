@@ -209,3 +209,95 @@ describe('GitHub CORS-Safe Installer & SmartFetch Patch-Isolation', () => {
     expect(idbOpenCount).toBe(1);
   });
 });
+
+import {
+  buildGitHubApiHeaders,
+  readExtensionGitMeta,
+  checkGitHubExtensionVersionViaCorsApi,
+  listGitHubExtensionBranchesViaCorsApi,
+} from '../src/runtime/shims/github-archive-installer.js';
+
+describe('github-archive-installer version/update/branches & Bearer token', () => {
+  function makeMockFs(files: Record<string, string>) {
+    return {
+      existsSync: (p: string) => {
+        if (p in files) return true;
+        return Object.keys(files).some((k) => k.startsWith(p.endsWith('/') ? p : p + '/'));
+      },
+      readFileSync: (p: string) => {
+        if (!(p in files)) throw new Error(`ENOENT: ${p}`);
+        return files[p];
+      },
+    };
+  }
+
+  it('adds Authorization Bearer header when token is provided', () => {
+    expect(buildGitHubApiHeaders('ghp_test123')).toEqual({
+      Accept: 'application/vnd.github+json',
+      Authorization: 'Bearer ghp_test123',
+    });
+    expect(buildGitHubApiHeaders('')).toEqual({
+      Accept: 'application/vnd.github+json',
+    });
+  });
+
+  it('reads minimal .git metadata and detects newer remote commit SHA', async () => {
+    const fsImpl = makeMockFs({
+      '/ext/.git/config': '[remote "origin"]\n\turl = https://github.com/acme/demo.git\n',
+      '/ext/.git/HEAD': 'ref: refs/heads/main\n',
+      '/ext/.git/refs/heads/main': '1111111111111111111111111111111111111111\n',
+      '/ext/manifest.json': JSON.stringify({ version: '1.0.0' }),
+    });
+    const meta = readExtensionGitMeta('/ext', fsImpl);
+    expect(meta?.branch).toBe('main');
+    expect(meta?.parsedRepo).toEqual({ owner: 'acme', repo: 'demo' });
+
+    const res = await checkGitHubExtensionVersionViaCorsApi({
+      extensionPath: '/ext',
+      token: 'ghp_abc',
+      fsImpl,
+      fetchImpl: async (url, init) => {
+        expect(url).toBe('https://api.github.com/repos/acme/demo/branches/main');
+        expect((init?.headers as Record<string, string>)?.Authorization).toBe('Bearer ghp_abc');
+        return new Response(JSON.stringify({ commit: { sha: '2222222222222222222222222222222222222222' } }), { status: 200 });
+      },
+    });
+    expect(res.isUpToDate).toBe(false);
+    expect(res.remoteCommitHash).toBe('2222222222222222222222222222222222222222');
+  });
+
+  it('falls back to raw manifest.json comparison on GitHub API 403 rate limit', async () => {
+    const fsImpl = makeMockFs({
+      '/ext/.git/config': '[remote "origin"]\n\turl = https://github.com/acme/demo.git\n',
+      '/ext/.git/HEAD': 'ref: refs/heads/main\n',
+      '/ext/.git/refs/heads/main': '1111111111111111111111111111111111111111\n',
+      '/ext/manifest.json': JSON.stringify({ version: '1.0.0' }),
+    });
+    const res = await checkGitHubExtensionVersionViaCorsApi({
+      extensionPath: '/ext',
+      fsImpl,
+      fetchImpl: async (url) => {
+        if (url.includes('api.github.com')) return new Response('rate limited', { status: 403 });
+        return new Response(JSON.stringify({ version: '1.2.0' }), { status: 200 });
+      },
+    });
+    expect(res.isUpToDate).toBe(false);
+    expect(res.localVersion).toBe('1.0.0');
+    expect(res.remoteVersion).toBe('1.2.0');
+    expect(res.fallbackReason).toBe('github_api_rate_limited');
+  });
+
+  it('lists branches via GitHub REST API', async () => {
+    const fsImpl = makeMockFs({
+      '/ext/.git/config': '[remote "origin"]\n\turl = https://github.com/acme/demo.git\n',
+      '/ext/.git/HEAD': 'ref: refs/heads/main\n',
+      '/ext/.git/refs/heads/main': '1111111111111111111111111111111111111111\n',
+    });
+    const branches = await listGitHubExtensionBranchesViaCorsApi({
+      extensionPath: '/ext',
+      fsImpl,
+      fetchImpl: async () => new Response(JSON.stringify([{ name: 'main' }, { name: 'dev' }]), { status: 200 }),
+    });
+    expect(branches).toEqual(['main', 'dev']);
+  });
+});

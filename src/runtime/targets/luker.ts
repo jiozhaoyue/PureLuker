@@ -2,7 +2,13 @@ import { Buffer } from 'buffer';
 import { vfs } from '../vfs/index.js';
 import { createExpressBridge } from '../bridge/express-bridge.js';
 import { loadBrowserServerPlugins } from '../plugins/browser-plugin-loader.js';
-import { installGitHubExtensionViaCorsApi, parseGitHubRepoUrl } from '../shims/github-archive-installer.js';
+import {
+  installGitHubExtensionViaCorsApi,
+  parseGitHubRepoUrl,
+  readExtensionGitMeta,
+  checkGitHubExtensionVersionViaCorsApi,
+  listGitHubExtensionBranchesViaCorsApi,
+} from '../shims/github-archive-installer.js';
 import * as path from '../shims/path.js';
 
 if (!(globalThis as any).global) (globalThis as any).global = globalThis;
@@ -212,6 +218,72 @@ export async function bootLukerBackend(opts: {
         } catch (err: any) {
           const status = Number(err?.statusCode) || 502;
           return res.status(status).send(err?.message || 'GitHub extension install failed');
+        }
+      });
+
+      // Browser-native CORS API handlers for extension version check / update / branches
+      targetApp.post('/api/extensions/version', async (req: any, res: any, next: any) => {
+        if (hasCorsTransportAvailable()) return next();
+        const extName = String(req.body?.extensionName || '').trim();
+        if (!extName) return next();
+        const basePath = req.body?.global ? constantsMod.PUBLIC_DIRECTORIES.globalExtensions : req.user.directories.extensions;
+        const extPath = path.join(basePath, extName);
+        if (!vfs.existsSync(extPath)) return res.status(404).send(`Directory does not exist at ${extPath}`);
+        const token = typeof req.body?.token === 'string' ? req.body.token : undefined;
+        const result = await checkGitHubExtensionVersionViaCorsApi({ extensionPath: extPath, token });
+        return res.send(result);
+      });
+
+      targetApp.post('/api/extensions/update', async (req: any, res: any, next: any) => {
+        if (hasCorsTransportAvailable()) return next();
+        const extName = String(req.body?.extensionName || '').trim();
+        if (!extName) return next();
+        const basePath = req.body?.global ? constantsMod.PUBLIC_DIRECTORIES.globalExtensions : req.user.directories.extensions;
+        const extPath = path.join(basePath, extName);
+        if (!vfs.existsSync(extPath)) return res.status(404).send(`Directory does not exist at ${extPath}`);
+        const meta = readExtensionGitMeta(extPath);
+        if (!meta?.parsedRepo) return next();
+        try {
+          const token = typeof req.body?.token === 'string' ? req.body.token : undefined;
+          const branch = typeof req.body?.branch === 'string' && req.body.branch.trim()
+            ? req.body.branch.trim()
+            : (meta.branch || undefined);
+          const result = await installGitHubExtensionViaCorsApi({
+            url: meta.remoteUrl,
+            targetDir: extPath,
+            branch,
+            token,
+          });
+          await vfs.flush();
+          return res.send({
+            isUpToDate: result.commitSha === meta.commitHash,
+            shortCommitHash: result.commitSha.slice(0, 7),
+            commitHash: result.commitSha,
+            branch: result.branch,
+            version: result.version,
+          });
+        } catch (err: any) {
+          const status = Number(err?.statusCode) || 502;
+          return res.status(status).send(err?.message || 'GitHub extension update failed');
+        }
+      });
+
+      targetApp.post('/api/extensions/branches', async (req: any, res: any, next: any) => {
+        if (hasCorsTransportAvailable()) return next();
+        const extName = String(req.body?.extensionName || '').trim();
+        if (!extName) return next();
+        const basePath = req.body?.global ? constantsMod.PUBLIC_DIRECTORIES.globalExtensions : req.user.directories.extensions;
+        const extPath = path.join(basePath, extName);
+        if (!vfs.existsSync(extPath)) return res.status(404).send(`Directory does not exist at ${extPath}`);
+        const meta = readExtensionGitMeta(extPath);
+        if (!meta?.parsedRepo) return next();
+        try {
+          const token = typeof req.body?.token === 'string' ? req.body.token : undefined;
+          const branches = await listGitHubExtensionBranchesViaCorsApi({ extensionPath: extPath, token });
+          return res.send(branches);
+        } catch (err: any) {
+          const status = Number(err?.statusCode) || 502;
+          return res.status(status).send(err?.message || 'Failed to list GitHub branches');
         }
       });
 

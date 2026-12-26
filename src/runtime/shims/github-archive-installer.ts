@@ -41,6 +41,7 @@ export async function installGitHubExtensionViaCorsApi(opts: {
   url: string;
   targetDir: string;
   branch?: string;
+  token?: string;
   fetchImpl?: (url: string, init?: RequestInit) => Promise<Response>;
   fsImpl?: Pick<typeof vfs, 'mkdirSync' | 'writeFileSync' | 'readFileSync'>;
 }): Promise<{
@@ -57,7 +58,7 @@ export async function installGitHubExtensionViaCorsApi(opts: {
   }
   const fetchFn = opts.fetchImpl || getCorsFetch();
   const fsImpl = opts.fsImpl || vfs;
-  const headers = { Accept: 'application/vnd.github+json' };
+  const headers = buildGitHubApiHeaders(opts.token);
 
   const repoMetaRes = await fetchFn(`https://api.github.com/repos/${parsed.owner}/${parsed.repo}`, { headers });
   if (!repoMetaRes.ok) {
@@ -153,4 +154,211 @@ export async function installGitHubExtensionViaCorsApi(opts: {
     commitSha,
     fileCount: blobs.length,
   };
+}
+
+export function getStoredGitHubToken(): string {
+  const g = globalThis as Record<string, any>;
+  if (typeof g.__PURELUKER_GITHUB_TOKEN__ === 'string' && g.__PURELUKER_GITHUB_TOKEN__.trim()) {
+    return g.__PURELUKER_GITHUB_TOKEN__.trim();
+  }
+  try {
+    const t = globalThis.localStorage?.getItem?.('pl_github_token');
+    return typeof t === 'string' ? t.trim() : '';
+  } catch {
+    return '';
+  }
+}
+
+export function buildGitHubApiHeaders(explicitToken?: string): Record<string, string> {
+  const headers: Record<string, string> = { Accept: 'application/vnd.github+json' };
+  const token = (explicitToken && explicitToken.trim()) || getStoredGitHubToken();
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  return headers;
+}
+
+export interface LocalExtensionGitMeta {
+  remoteUrl: string;
+  branch: string;
+  commitHash: string;
+  parsedRepo: ParsedGitHubRepo | null;
+}
+
+export function readExtensionGitMeta(
+  extensionPath: string,
+  fsImpl: Pick<typeof vfs, 'existsSync' | 'readFileSync'> = vfs,
+): LocalExtensionGitMeta | null {
+  const gitDir = path.join(extensionPath, '.git');
+  if (!fsImpl.existsSync(gitDir)) return null;
+  let remoteUrl = '';
+  try {
+    const cfg = String(fsImpl.readFileSync(path.join(gitDir, 'config'), 'utf8'));
+    const m = cfg.match(/url\s*=\s*(.+)/);
+    if (m) remoteUrl = m[1].trim();
+  } catch {}
+  let branch = '';
+  let commitHash = '';
+  try {
+    const head = String(fsImpl.readFileSync(path.join(gitDir, 'HEAD'), 'utf8')).trim();
+    const refMatch = head.match(/^ref:\s*refs\/heads\/(.+)$/);
+    if (refMatch) {
+      branch = refMatch[1].trim();
+      const refPath = path.join(gitDir, 'refs', 'heads', branch);
+      if (fsImpl.existsSync(refPath)) {
+        commitHash = String(fsImpl.readFileSync(refPath, 'utf8')).trim();
+      }
+    } else if (/^[0-9a-f]{7,40}$/i.test(head)) {
+      commitHash = head;
+    }
+  } catch {}
+  return {
+    remoteUrl,
+    branch,
+    commitHash,
+    parsedRepo: parseGitHubRepoUrl(remoteUrl),
+  };
+}
+
+export async function checkGitHubExtensionVersionViaCorsApi(opts: {
+  extensionPath: string;
+  token?: string;
+  fetchImpl?: (url: string, init?: RequestInit) => Promise<Response>;
+  fsImpl?: Pick<typeof vfs, 'existsSync' | 'readFileSync'>;
+}): Promise<{
+  isGitRepo: boolean;
+  currentBranchName: string;
+  currentCommitHash: string;
+  isUpToDate: boolean;
+  remoteUrl: string;
+  remoteCommitHash: string;
+  localVersion?: string;
+  remoteVersion?: string;
+  fallbackReason?: string;
+  remoteError?: string;
+}> {
+  const fsImpl = opts.fsImpl || vfs;
+  const fetchFn = opts.fetchImpl || getCorsFetch();
+  const meta = readExtensionGitMeta(opts.extensionPath, fsImpl);
+  if (!meta) {
+    return {
+      isGitRepo: false,
+      currentBranchName: '',
+      currentCommitHash: '',
+      isUpToDate: true,
+      remoteUrl: '',
+      remoteCommitHash: '',
+    };
+  }
+  if (!meta.parsedRepo || !meta.branch) {
+    return {
+      isGitRepo: true,
+      currentBranchName: meta.branch,
+      currentCommitHash: meta.commitHash,
+      isUpToDate: true,
+      remoteUrl: meta.remoteUrl,
+      remoteCommitHash: '',
+    };
+  }
+
+  const { owner, repo } = meta.parsedRepo;
+  const headers = buildGitHubApiHeaders(opts.token);
+  const apiUrl = `https://api.github.com/repos/${owner}/${repo}/branches/${encodeURIComponent(meta.branch)}`;
+
+  try {
+    const res = await fetchFn(apiUrl, { headers });
+    if (res.ok) {
+      const json = (await res.json()) as { commit?: { sha?: string } };
+      const remoteCommitHash = String(json?.commit?.sha || '');
+      return {
+        isGitRepo: true,
+        currentBranchName: meta.branch,
+        currentCommitHash: meta.commitHash,
+        isUpToDate: !remoteCommitHash || remoteCommitHash === meta.commitHash,
+        remoteUrl: meta.remoteUrl,
+        remoteCommitHash,
+      };
+    }
+
+    // Fallback to raw.githubusercontent.com manifest.json comparison on GitHub API 403/429 rate limit
+    if (res.status === 403 || res.status === 429) {
+      let localVersion = '';
+      try {
+        const lm = JSON.parse(String(fsImpl.readFileSync(path.join(opts.extensionPath, 'manifest.json'), 'utf8')));
+        localVersion = String(lm?.version || '');
+      } catch {}
+      const rawUrl = `https://raw.githubusercontent.com/${owner}/${repo}/${encodeURIComponent(meta.branch)}/manifest.json`;
+      const rawRes = await fetchFn(rawUrl);
+      if (rawRes.ok) {
+        const rm = (await rawRes.json()) as { version?: string };
+        const remoteVersion = String(rm?.version || '');
+        const hasDiff = Boolean(localVersion && remoteVersion && localVersion !== remoteVersion);
+        return {
+          isGitRepo: true,
+          currentBranchName: meta.branch,
+          currentCommitHash: meta.commitHash,
+          isUpToDate: !hasDiff,
+          remoteUrl: meta.remoteUrl,
+          remoteCommitHash: '',
+          localVersion,
+          remoteVersion,
+          fallbackReason: 'github_api_rate_limited',
+        };
+      }
+      return {
+        isGitRepo: true,
+        currentBranchName: meta.branch,
+        currentCommitHash: meta.commitHash,
+        isUpToDate: false,
+        remoteUrl: meta.remoteUrl,
+        remoteCommitHash: '',
+        remoteError: `GitHub API HTTP ${res.status} (rate limited; configure a GitHub Token or CORS proxy)`,
+      };
+    }
+
+    return {
+      isGitRepo: true,
+      currentBranchName: meta.branch,
+      currentCommitHash: meta.commitHash,
+      isUpToDate: false,
+      remoteUrl: meta.remoteUrl,
+      remoteCommitHash: '',
+      remoteError: `GitHub API returned HTTP ${res.status}`,
+    };
+  } catch (err: any) {
+    return {
+      isGitRepo: true,
+      currentBranchName: meta.branch,
+      currentCommitHash: meta.commitHash,
+      isUpToDate: false,
+      remoteUrl: meta.remoteUrl,
+      remoteCommitHash: '',
+      remoteError: String(err?.message || err || 'Network error while checking extension updates'),
+    };
+  }
+}
+
+export async function listGitHubExtensionBranchesViaCorsApi(opts: {
+  extensionPath: string;
+  token?: string;
+  fetchImpl?: (url: string, init?: RequestInit) => Promise<Response>;
+  fsImpl?: Pick<typeof vfs, 'existsSync' | 'readFileSync'>;
+}): Promise<string[]> {
+  const fsImpl = opts.fsImpl || vfs;
+  const fetchFn = opts.fetchImpl || getCorsFetch();
+  const meta = readExtensionGitMeta(opts.extensionPath, fsImpl);
+  if (!meta?.parsedRepo) return meta?.branch ? [meta.branch] : [];
+  const { owner, repo } = meta.parsedRepo;
+  const res = await fetchFn(
+    `https://api.github.com/repos/${owner}/${repo}/branches?per_page=100`,
+    { headers: buildGitHubApiHeaders(opts.token) },
+  );
+  if (!res.ok) {
+    throw Object.assign(
+      new Error(`GitHub API returned HTTP ${res.status} while listing branches`),
+      { statusCode: res.status === 403 || res.status === 429 ? 429 : 502 },
+    );
+  }
+  const list = (await res.json()) as Array<{ name?: string }>;
+  return Array.isArray(list) ? list.map((b) => String(b?.name || '')).filter(Boolean) : [];
 }
