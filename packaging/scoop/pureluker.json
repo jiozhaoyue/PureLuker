@@ -1,14 +1,14 @@
 {
-  "version": "0.1.0-rc.2",
+  "version": "0.1.0-rc.3",
   "description": "Backend-free static Web/PWA bundle and thin shell for funnycups/Luker (AGPL-3.0-only).",
   "homepage": "https://github.com/jiozhaoyue/PureLuker",
   "license": {
     "identifier": "AGPL-3.0-only",
-    "url": "https://github.com/jiozhaoyue/PureLuker/blob/v0.1.0-rc.2/LICENSE"
+    "url": "https://github.com/jiozhaoyue/PureLuker/blob/v0.1.0-rc.3/LICENSE"
   },
   "architecture": {
     "64bit": {
-      "url": "https://github.com/jiozhaoyue/PureLuker/releases/download/v0.1.0-rc.2/PureLuker-0.1.0-rc.2-web.zip"
+      "url": "https://github.com/jiozhaoyue/PureLuker/releases/download/v0.1.0-rc.3/PureLuker-0.1.0-rc.3-web.zip"
     }
   },
   "checkver": {

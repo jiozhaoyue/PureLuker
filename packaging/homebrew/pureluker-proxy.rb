@@ -2,7 +2,7 @@
 class PurelukerProxy < Formula
   desc "Stateless CORS proxy for PureLuker (AGPL-3.0-only)"
   homepage "https://github.com/jiozhaoyue/PureLuker"
-  url "https://github.com/jiozhaoyue/PureLuker/archive/refs/tags/v0.1.0-rc.2.tar.gz"
+  url "https://github.com/jiozhaoyue/PureLuker/archive/refs/tags/v0.1.0-rc.3.tar.gz"
   sha256 "REPLACE_WITH_SOURCE_TARBALL_SHA256"
   license "AGPL-3.0-only"
 
