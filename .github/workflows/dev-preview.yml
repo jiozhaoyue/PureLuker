@@ -91,7 +91,8 @@ jobs:
           path: dist/web
 
   deploy-pages:
-    needs: stage-pages
+    needs: [meta, stage-pages]
+    if: ${{ always() && needs.meta.result == 'success' && needs.stage-pages.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
@@ -100,6 +101,27 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+      - name: Verify live Pages matches deployed SHA
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+          EXPECTED_SHA: ${{ needs.meta.outputs.head_sha }}
+        run: |
+          set -euo pipefail
+          BASE="${PAGE_URL%/}"
+          META_URL="${BASE}/build-meta.json"
+          echo "Verifying ${META_URL} matches commit ${EXPECTED_SHA}..."
+          for i in $(seq 1 18); do
+            BODY="$(curl -fsSL --max-time 15 -H 'Cache-Control: no-cache' "${META_URL}?t=$(date +%s)-${i}" 2>/dev/null || true)"
+            LIVE_SHA="$(printf '%s' "$BODY" | node -e "const s=require('fs').readFileSync(0,'utf8'); try{console.log(JSON.parse(s).commit||'')}catch{console.log('')}")"
+            echo "Attempt ${i}: live=${LIVE_SHA:-<empty>} expected=${EXPECTED_SHA}"
+            if [ -n "$LIVE_SHA" ] && [ "$LIVE_SHA" = "$EXPECTED_SHA" ]; then
+              echo "Verified live GitHub Pages serves commit ${EXPECTED_SHA}."
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::Live Pages (${META_URL}) did not match expected commit ${EXPECTED_SHA} after retries."
+          exit 1
 
   docker-dev:
     needs: [meta, web-dispatch, stage-web-from-ci]

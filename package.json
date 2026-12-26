@@ -18,7 +18,8 @@
     "verify": "npm run typecheck && npm run scan-contracts && npm run build && npm run build:singlefile && npm run check:glue -- --strict && npm test && npm run test:e2e",
     "tauri": "npx --yes @tauri-apps/cli@2",
     "build:singlefile": "node scripts/build-singlefile.mjs",
-    "build:browser-extras": "node scripts/build-browser-extras.mjs"
+    "build:browser-extras": "node scripts/build-browser-extras.mjs",
+    "check:workflow-dag": "node scripts/check-workflow-dag.mjs"
   },
   "dependencies": {
     "@noble/hashes": "^2.5.1",

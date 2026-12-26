@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { loadTarget, ROOT } from './targets.mjs';
 import { stageUpstreamAssets } from './build/upstream-assets.mjs';
 import { buildRuntimeBundles } from './build/runtime-bundles.mjs';
@@ -64,5 +65,27 @@ await buildHostSettingsPage({
   version: pkg.version,
   iconSrc: './img/apple-icon-57x57.png',
 });
+
+let gitCommit = (process.env.GITHUB_SHA || '').trim();
+if (!gitCommit) {
+  try {
+    gitCommit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).trim();
+  } catch {
+    gitCommit = 'unknown';
+  }
+}
+fs.writeFileSync(
+  path.join(distWeb, 'build-meta.json'),
+  JSON.stringify(
+    {
+      commit: gitCommit,
+      version: pkg.version,
+      target: target.id,
+      builtAt: new Date().toISOString(),
+    },
+    null,
+    2,
+  ) + '\n',
+);
 
 console.log('[build] PureLuker static Web/PWA + Docs build succeeded:', distWeb);

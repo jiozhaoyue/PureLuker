@@ -42,6 +42,7 @@ jobs:
           node .github/scripts/release-meta.mjs --check-versions
           node scripts/update-distribution-manifests.mjs --check
           npm run check:icons
+          npm run check:workflow-dag
           npm run check:rust-boundaries
           npm run typecheck
       - name: Syntax-check scripts & shellcheck release scripts
