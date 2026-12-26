@@ -74,7 +74,7 @@ source_aarch64=("${releaseBase}/${appImageArm64.name}")
 source=(
   "LICENSE-${tag}::https://raw.githubusercontent.com/${REPO}/${tag}/LICENSE"
   "THIRD_PARTY_NOTICES-${tag}.txt::https://raw.githubusercontent.com/${REPO}/${tag}/THIRD_PARTY_NOTICES.txt"
-  "pureluker-${tag}.png::https://raw.githubusercontent.com/${REPO}/${tag}/assets/icons/apple-icon-512x512.png"
+  "pureluker-${tag}.png::https://raw.githubusercontent.com/${REPO}/${tag}/assets/icons/desktop-icon.png"
 )
 sha256sums_x86_64=('${aurShaX64}')
 sha256sums_aarch64=('${aurShaArm64}')
@@ -126,7 +126,7 @@ EOF
 \toptions = !strip
 \tsource = LICENSE-${tag}::https://raw.githubusercontent.com/${REPO}/${tag}/LICENSE
 \tsource = THIRD_PARTY_NOTICES-${tag}.txt::https://raw.githubusercontent.com/${REPO}/${tag}/THIRD_PARTY_NOTICES.txt
-\tsource = pureluker-${tag}.png::https://raw.githubusercontent.com/${REPO}/${tag}/assets/icons/apple-icon-512x512.png
+\tsource = pureluker-${tag}.png::https://raw.githubusercontent.com/${REPO}/${tag}/assets/icons/desktop-icon.png
 \tsha256sums = SKIP
 \tsha256sums = SKIP
 \tsha256sums = SKIP

@@ -30,9 +30,9 @@ jobs:
             [ "$i" -eq 3 ] && exit 1
             sleep $((i * 5))
           done
-      - name: Syntax-check extension popup & build script
+      - name: Syntax-check build script
         run: |
-          node --check apps/browser-extension/popup.js
+          node --check scripts/build/host-settings-ui.mjs
           node --check scripts/build-browser-extras.mjs
       - name: Build & verify userscript + Chromium/Firefox MV3 archives
         env:
@@ -56,8 +56,8 @@ jobs:
             echo "Chromium not preinstalled; skipping runtime load check."
             exit 0
           fi
-          "$CHROME" --headless=new --no-sandbox --disable-gpu --disable-extensions-except=/tmp/pl-ext-unpack --load-extension=/tmp/pl-ext-unpack --dump-dom "file:///tmp/pl-ext-unpack/popup.html" | grep -q "pl-mode-pure"
-          echo "MV3 popup & unpacked load smoke PASS"
+          "$CHROME" --headless=new --no-sandbox --disable-gpu --disable-extensions-except=/tmp/pl-ext-unpack --load-extension=/tmp/pl-ext-unpack --dump-dom "file:///tmp/pl-ext-unpack/popup.html" | grep -q "pl-allowed-origins"
+          echo "MV3 unified settings popup & unpacked load smoke PASS"
       - uses: actions/upload-artifact@v4
         with:
           name: browser-extras

@@ -64,8 +64,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
-      - name: Generate Tauri icons at CI time
-        run: npx --yes @tauri-apps/cli@2 icon assets/icons/apple-icon-512x512.png -o src-tauri/icons
+      - name: Generate Tauri icons from rounded dark-plate cutout
+        run: npx --yes @tauri-apps/cli@2 icon assets/icons/desktop-icon.png -o src-tauri/icons
       - name: Build Tauri desktop bundle (${{ matrix.name }})
         run: npx --yes @tauri-apps/cli@2 build ${{ matrix.args }}
       - name: Stage desktop artifacts

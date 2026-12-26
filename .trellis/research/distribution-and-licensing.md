@@ -89,7 +89,7 @@
 
 ## 六、浏览器扩展 / 油猴专项评估（2026-12-26 实测）
 
-- **现状与 CI**：当前**没有**独立的浏览器扩展（`.crx`/`.xpi` / MV3 `manifest.json`）或带 `// ==UserScript==` 头的 `.user.js` 构建产物与 CI；仓内仅有随 Web 构建产出的 `dist/web/pure-shim.js`（65 KB，与 `pureluker-shim.js` 同内容，由 `scripts/build/runtime-bundles.mjs` 产出），且 `scripts/generate-docs.mjs` 明确约定主仓不含站点专属扩展或保活代码。
+- **现状与 CI（已落地，`6c2371d` + 本地统一设置中心待验绿提交）**：已新增 `apps/browser-extension/`、`scripts/build-browser-extras.mjs` 与 `.github/workflows/browser-ext.yml` 并接入 `ci.yml` / `release.yml`；本地已升级为 `src/shim/host-settings.ts` + `src/settings/host-settings-ui.ts` + `scripts/build/host-settings-ui.mjs` 单真源统一设置中心（Web/PWA/桌面/移动/鸿蒙/VS Code/扩展/油猴共享同一份 UI 与键名，油猴改用 `GM_registerMenuCommand` + `allowedOrigins` 白名单 + 双向同步，零手改 JS）。
 - **实现难度**：
   - **油猴寄生切换脚本（`pureluker-host.user.js`）**：**很低**。给 `pure-shim.js` 包一层 `// ==UserScript==` 头（`@run-at document-start`、`@grant none`）即可注入同源运行中的 Luker / SillyTavern；但因 GreasyFork 禁压缩且禁远端空壳，建议通过 GitHub Pages / Raw 直链安装，不走 GreasyFork。
   - **完整浏览器扩展（MV3）**：**中等**。轻量启动器壳（打开 PWA/Pages + 注入 `pure-shim.js`）容易；但若要把 42.65 MB / 2,410 文件的完整 Web 包塞进扩展本地资源，则体积臃肿，且需改造 `index.html` 内联启动脚本与 worker/blob 策略以绕开 MV3 严格 CSP 与扩展自身 Service Worker 冲突。

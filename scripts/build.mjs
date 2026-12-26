@@ -4,6 +4,7 @@ import { loadTarget, ROOT } from './targets.mjs';
 import { stageUpstreamAssets } from './build/upstream-assets.mjs';
 import { buildRuntimeBundles } from './build/runtime-bundles.mjs';
 import { emitPwaAndShellAssets } from './build/pwa-sw.mjs';
+import { buildHostSettingsPage } from './build/host-settings-ui.mjs';
 
 const target = loadTarget();
 const upstreamDir = target.upstreamDirAbs;
@@ -54,6 +55,14 @@ await emitPwaAndShellAssets({
   brandName,
   dbName,
   shimFilename,
+});
+
+await buildHostSettingsPage({
+  rootDir: ROOT,
+  outDir: distWeb,
+  brandName,
+  version: pkg.version,
+  iconSrc: './img/apple-icon-57x57.png',
 });
 
 console.log('[build] PureLuker static Web/PWA + Docs build succeeded:', distWeb);

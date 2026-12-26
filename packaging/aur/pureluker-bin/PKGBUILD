@@ -19,7 +19,7 @@ source_aarch64=("https://github.com/jiozhaoyue/PureLuker/releases/download/v0.1.
 source=(
   "LICENSE-v0.1.0-rc.2::https://raw.githubusercontent.com/jiozhaoyue/PureLuker/v0.1.0-rc.2/LICENSE"
   "THIRD_PARTY_NOTICES-v0.1.0-rc.2.txt::https://raw.githubusercontent.com/jiozhaoyue/PureLuker/v0.1.0-rc.2/THIRD_PARTY_NOTICES.txt"
-  "pureluker-v0.1.0-rc.2.png::https://raw.githubusercontent.com/jiozhaoyue/PureLuker/v0.1.0-rc.2/assets/icons/apple-icon-512x512.png"
+  "pureluker-v0.1.0-rc.2.png::https://raw.githubusercontent.com/jiozhaoyue/PureLuker/v0.1.0-rc.2/assets/icons/desktop-icon.png"
 )
 sha256sums_x86_64=('SKIP')
 sha256sums_aarch64=('SKIP')

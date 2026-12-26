@@ -13,5 +13,5 @@
   "shimFilename": "pureluker-shim.js",
   "emitUniversalShim": false,
   "includeDocs": false,
-  "includeIcons": false
+  "includeIcons": true
 }

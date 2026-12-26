@@ -52,10 +52,30 @@ jobs:
             echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/27.2.12479018"
           } >> "$GITHUB_ENV"
           dirname "$SDKMANAGER" >> "$GITHUB_PATH"
-      - name: Generate icons & init Tauri Android project
+      - name: Generate icons, init Tauri Android & inject Luker-aligned Adaptive Icon layers
         run: |
-          npx --yes @tauri-apps/cli@2 icon assets/icons/apple-icon-512x512.png -o src-tauri/icons
+          set -euo pipefail
+          npx --yes @tauri-apps/cli@2 icon assets/icons/desktop-icon.png -o src-tauri/icons
           npx --yes @tauri-apps/cli@2 android init --ci
+          RES="src-tauri/gen/android/app/src/main/res"
+          mkdir -p "$RES/drawable-nodpi" "$RES/drawable" "$RES/mipmap-anydpi-v26"
+          cp assets/icons/android-foreground-432.png "$RES/drawable-nodpi/pureluker_logo_foreground.png"
+          cp assets/icons/android-monochrome-432.png "$RES/drawable-nodpi/pureluker_logo_monochrome.png"
+          cat <<'EOF' > "$RES/drawable/ic_launcher_background.xml"
+          <?xml version="1.0" encoding="utf-8"?>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+              <solid android:color="#15171A" />
+          </shape>
+          EOF
+          cat <<'EOF' > "$RES/mipmap-anydpi-v26/ic_launcher.xml"
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@drawable/ic_launcher_background" />
+              <foreground android:drawable="@drawable/pureluker_logo_foreground" />
+              <monochrome android:drawable="@drawable/pureluker_logo_monochrome" />
+          </adaptive-icon>
+          EOF
+          cp "$RES/mipmap-anydpi-v26/ic_launcher.xml" "$RES/mipmap-anydpi-v26/ic_launcher_round.xml"
       - name: Build Android APK (aarch64, ${{ inputs.build_type }})
         run: |
           if [ "${{ inputs.build_type }}" = "debug" ]; then
@@ -95,10 +115,27 @@ jobs:
         with:
           name: web-dist
           path: dist/web
-      - name: Generate icons & init Tauri iOS project
+      - name: Generate icons, init Tauri iOS & inject Light/Dark/Tinted AppIcon set
         run: |
-          npx --yes @tauri-apps/cli@2 icon assets/icons/apple-icon-512x512.png -o src-tauri/icons
+          set -euo pipefail
+          npx --yes @tauri-apps/cli@2 icon assets/icons/desktop-icon.png -o src-tauri/icons
           npx --yes @tauri-apps/cli@2 ios init --ci
+          ICONSET="$(find src-tauri/gen/apple -type d -name 'AppIcon.appiconset' | head -n 1)"
+          if [ -n "$ICONSET" ]; then
+            cp assets/icons/ios-light-1024.png "$ICONSET/AppIcon.png"
+            cp assets/icons/ios-dark-1024.png "$ICONSET/AppIcon-Dark.png"
+            cp assets/icons/ios-tinted-1024.png "$ICONSET/AppIcon-Tinted.png"
+            cat <<'EOF' > "$ICONSET/Contents.json"
+          {
+            "images": [
+              { "filename": "AppIcon.png", "idiom": "universal", "platform": "ios", "size": "1024x1024" },
+              { "appearances": [{ "appearance": "luminosity", "value": "dark" }], "filename": "AppIcon-Dark.png", "idiom": "universal", "platform": "ios", "size": "1024x1024" },
+              { "appearances": [{ "appearance": "luminosity", "value": "tinted" }], "filename": "AppIcon-Tinted.png", "idiom": "universal", "platform": "ios", "size": "1024x1024" }
+            ],
+            "info": { "author": "xcode", "version": 1 }
+          }
+          EOF
+          fi
       - name: Build unsigned iOS IPA (aarch64)
         env:
           BUILD_TYPE: ${{ inputs.build_type }}

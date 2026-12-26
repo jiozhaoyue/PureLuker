@@ -245,6 +245,12 @@ export async function emitPwaAndShellAssets({
     if (injectShim && !out.includes(shimFilename)) {
       out = out.replace(/<head>/i, `<head>\n    <script src="./${shimFilename}"></script>`);
     }
+    if (target.includeIcons !== false && !out.includes('favicon.svg')) {
+      out = out.replace(
+        /<link\s+rel=["'](?:shortcut\s+)?icon["'][^>]*favicon\.ico["'][^>]*>/i,
+        `<link rel="mask-icon" href="favicon.svg" color="#000000">\n    <link rel="alternate icon" type="image/png" href="favicon.png">\n    <link rel="icon" type="image/svg+xml" href="favicon.svg">`,
+      );
+    }
     return out;
   }
 
@@ -283,6 +289,13 @@ export async function emitPwaAndShellAssets({
       enctype: 'application/x-www-form-urlencoded',
       params: { title: 'title', text: 'text', url: 'url' },
     };
+    if (target.includeIcons !== false && Array.isArray(manifest.icons)) {
+      manifest.icons = manifest.icons.map((ic) => ({ ...ic, purpose: 'any' }));
+      manifest.icons.push(
+        { src: 'img/maskable-192x192.png', sizes: '192x192', type: 'image/png', purpose: 'maskable' },
+        { src: 'img/maskable-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+      );
+    }
     fs.writeFileSync(webManifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
   }
 
@@ -323,6 +336,8 @@ export async function emitPwaAndShellAssets({
       ['apple-icon-144x144.png', 'img/apple-icon-144x144.png'],
       ['apple-icon-192x192.png', 'img/apple-icon-192x192.png'],
       ['apple-icon-512x512.png', 'img/apple-icon-512x512.png'],
+      ['maskable-192x192.png', 'img/maskable-192x192.png'],
+      ['maskable-512x512.png', 'img/maskable-512x512.png'],
     ];
     for (const [src, dst] of iconCopies) {
       const srcFile = path.join(iconsDir, src);
