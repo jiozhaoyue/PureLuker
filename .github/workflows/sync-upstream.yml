@@ -122,8 +122,8 @@ jobs:
             echo "No changes to commit."
             exit 0
           fi
-          git pull --rebase origin main
           git commit -m "chore(upstream): sync ${REPO} to ${LATEST:0:8}"
+          git pull --rebase --autostash origin main
           if ! git push origin main; then
             PR_BRANCH="chore/sync-${TARGET}-${LATEST:0:8}"
             git checkout -B "$PR_BRANCH"

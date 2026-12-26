@@ -12,7 +12,7 @@
       "developerName": "PureLuker Contributors",
       "subtitle": "Backend-free Luker thin shell (AGPL-3.0-only)",
       "localizedDescription": "Pure frontend, backend-free Web/PWA shell for funnycups/Luker. Source code: https://github.com/jiozhaoyue/PureLuker",
-      "iconURL": "https://jiozhaoyue.github.io/PureLuker/img/apple-icon-512x512.png",
+      "iconURL": "https://raw.githubusercontent.com/jiozhaoyue/PureLuker/v0.1.0-rc.2/assets/icons/ios-light-1024.png",
       "versions": [
         {
           "version": "0.1.0-rc.2",

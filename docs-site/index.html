@@ -255,9 +255,9 @@ Model   : gemini-2.5-pro / gemini-2.5-flash</pre>
           </tr>
 
           <tr>
-            <td><strong>模型生成与流式传输（直连 CORS / 代理桥 / ASB）</strong><br/><span class="muted">/api/backends/chat-completions/*, /api/backends/text-completions/*, /proxy/*</span></td>
+            <td><strong>模型生成与流式传输（直连 CORS / 代理桥）</strong><br/><span class="muted">/api/backends/chat-completions/*, /api/backends/text-completions/*, /proxy/*</span></td>
             <td><span class="badge b-warn">需 API / 代理 / 后端</span></td>
-            <td>上游 node-fetch 自动接管至浏览器直连或远端代理桥，完整保留 SSE 流式响应与 ASB 兼容。</td>
+            <td>上游 node-fetch 自动接管至浏览器直连或远端代理桥，完整保留 SSE 流式响应与浏览器扩展兼容。</td>
             <td>无需额外配置，纯浏览器开箱即用。</td>
           </tr>
 

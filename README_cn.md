@@ -7,7 +7,7 @@
 > Pure frontend, backend-free static **Web/PWA, Full Single-File HTML, and thin multi-platform shell** for [`funnycups/Luker`](https://github.com/funnycups/Luker).
 
 > **重要提醒（浏览器扩展 必读）**
-> 如需配合 **[第三方浏览器扩展](https://github.com/jiozhaoyue/browser extensions)** 或其他 Chrome/Edge 扩展使用，**必须通过真实浏览器运行纯前端版**（本地静态服 / Docker 静态版 / HTTP 单体 HTML / GitHub Pages / Cloudflare Pages）。桌面版与移动端 WebView 无法安装浏览器扩展。
+> 如需配合 第三方 Chrome/Edge/Firefox 浏览器扩展使用，**必须通过真实浏览器运行纯前端版**（本地静态服 / Docker 静态版 / HTTP 单体 HTML / GitHub Pages / Cloudflare Pages）。桌面版与移动端 WebView 无法安装浏览器扩展。
 
 - **在线 Web 版**: https://jiozhaoyue.github.io/PureLuker/
 - **文档站**: https://jiozhaoyue.github.io/PureLuker/docs/index_cn.html ([English Docs](https://jiozhaoyue.github.io/PureLuker/docs/))
@@ -39,7 +39,7 @@ UpdateAndStart.bat
 npm run build
 npm run build:singlefile # 动态遍历 dist/web 全量打包输出 dist/PureLuker-<ver>-singlefile.html
 ```
-直接丢进任意 HTTP/HTTPS 静态服务器即可运行；内置前端扩展、CORS 第三方前端 JS 扩展及浏览器扩展（如 ASB）均正常工作。
+直接丢进任意 HTTP/HTTPS 静态服务器即可运行；内置前端扩展、CORS 第三方前端 JS 扩展及浏览器扩展均正常工作。
 
 ### 极简无状态 CORS 远程代理（`proxy/`）
 遇到未开放 CORS 的中转站时，一行命令启动零依赖 Node.js 或单文件 Go 转发器（不落盘任何密钥或对话）：

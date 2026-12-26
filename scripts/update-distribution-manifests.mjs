@@ -271,7 +271,7 @@ ManifestVersion: 1.6.0
         developerName: 'PureLuker Contributors',
         subtitle: 'Backend-free Luker thin shell (AGPL-3.0-only)',
         localizedDescription: `Pure frontend, backend-free Web/PWA shell for funnycups/Luker. Source code: ${REPO_URL}`,
-        iconURL: `${PAGES_URL}img/apple-icon-512x512.png`,
+        iconURL: `https://raw.githubusercontent.com/${REPO}/${tag}/assets/icons/ios-light-1024.png`,
         versions: [
           {
             version: ver,

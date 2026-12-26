@@ -20,7 +20,7 @@ async function loadCapabilities() {
   return {
     PURELUKER_CAPABILITIES: [
       { labelZh: '原版后端直跑（设置/账户/角色/聊天/世界书/预设/扩展扫描）', routePrefixes: ['/api/settings/*', '/api/users/*', '/api/characters/*', '/api/chats/*', '/api/worldinfo/*', '/api/extensions/discover'], status: 'available', detailZh: '直接执行上游 Node.js Express 后端源码，读写 IndexedDB VFS，零手写业务路由。' },
-      { labelZh: '模型生成与流式传输（直连 CORS / 代理桥 / ASB）', routePrefixes: ['/api/backends/chat-completions/*', '/api/backends/text-completions/*', '/proxy/*'], status: 'bridge_or_backend', detailZh: '上游 node-fetch 自动接管至浏览器直连或远端代理桥，完整保留 SSE 流式响应与 ASB 兼容。' },
+      { labelZh: '模型生成与流式传输（直连 CORS / 代理桥）', routePrefixes: ['/api/backends/chat-completions/*', '/api/backends/text-completions/*', '/proxy/*'], status: 'bridge_or_backend', detailZh: '上游 node-fetch 自动接管至浏览器直连或远端代理桥，完整保留 SSE 流式响应与浏览器扩展兼容。' },
       { labelZh: '图片处理（头像/角色卡/缩略图）', routePrefixes: ['/thumbnail', '/api/avatars/*', '/api/characters/import'], status: 'available', detailZh: '浏览器原生 createImageBitmap + OffscreenCanvas 适配替代原版 Jimp。' },
       { labelZh: '宿主机独占能力（Git 扩展安装 / 本地子进程 / 局域网监听）', routePrefixes: ['/api/extensions/install', '/api/plugins/*'], status: 'backend_required', detailZh: '物理受限于浏览器沙箱，模块边界显式熔断并引导连接原生后端。' },
     ],

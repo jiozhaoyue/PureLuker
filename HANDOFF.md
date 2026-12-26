@@ -2,7 +2,7 @@
 
 > **交接原因**：用户指令「立刻交接了，下个会话做，任务不断」。
 > **活跃后台任务 / 子代理**：已全部停止并清空（`pl-handoff-verify2.service` 与 `pl-watch-6c2371d.service` 均已回收；云端 `CI 51928061042` 在 GitHub 独立运行，故本轮未推送避免触发 `concurrency` 取消）。
-> **专题报告**：[distribution-and-licensing.md](.trellis/research/distribution-and-licensing.md) · [ci-benchmark-and-tauritavern-eval.md](.trellis/research/ci-benchmark-and-tauritavern-eval.md) · **分发清单**：[packaging/README.md](packaging/README.md) · **宿主契约**：[FrontendHostContract.md](docs/FrontendHostContract.md) · **图标对比预览**：[icons-preview.png](file:///home/jiozhaoyue/.config/AGY%20Lab/gemini/agy-lab/brain/682b9c14-2fb8-4955-821c-626885ad13bc/icons-preview.png)
+> **专题报告**：[distribution-and-licensing.md](.trellis/research/distribution-and-licensing.md) · [distribution-and-licensing.md](.trellis/research/distribution-and-licensing.md) · **分发清单**：[packaging/README.md](packaging/README.md) · **宿主契约**：[FrontendHostContract.md](docs/FrontendHostContract.md) · **图标对比预览**：[icons-preview.png](file:///home/jiozhaoyue/.config/AGY%20Lab/gemini/agy-lab/brain/682b9c14-2fb8-4955-821c-626885ad13bc/icons-preview.png)
 
 ---
 
