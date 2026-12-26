@@ -86,16 +86,22 @@ jobs:
         run: npx --yes @tauri-apps/cli@2 icon assets/icons/desktop-icon.png -o src-tauri/icons
       - name: Build Tauri desktop bundle (${{ inputs.target }} / ${{ matrix.name }})
         shell: bash
+        env:
+          MATRIX_OS: ${{ matrix.os }}
+          MATRIX_ARGS: ${{ matrix.args }}
         run: |
-          BUNDLE_ARGS=""
-          if [[ "${{ matrix.os }}" == windows-* ]]; then
+          ARGS=()
+          if [ -n "$MATRIX_ARGS" ]; then
+            read -r -a ARGS <<< "$MATRIX_ARGS"
+          fi
+          if [[ "$MATRIX_OS" == windows-* ]]; then
             VER=$(node -p "require('./src-tauri/tauri.conf.json').version")
             if [[ "$VER" == *-* ]]; then
               echo "Prerelease version ($VER): building NSIS only on Windows (WiX MSI requires numeric-only prerelease)."
-              BUNDLE_ARGS="--bundles nsis"
+              ARGS+=(--bundles nsis)
             fi
           fi
-          npx --yes @tauri-apps/cli@2 build ${{ matrix.args }} $BUNDLE_ARGS
+          npx --yes @tauri-apps/cli@2 build "${ARGS[@]}"
       - name: Stage desktop artifacts (exclude build helper AppImages)
         shell: bash
         run: |

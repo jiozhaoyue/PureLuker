@@ -33,20 +33,33 @@ jobs:
       - name: Verify worker syntax
         run: node --check worker.js
 
+      - name: Check Cloudflare Secrets configured
+        id: cf-check
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -n "$CF_TOKEN" ] && [ -n "$CF_ACCOUNT" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID not configured; skipping automated Worker deployment."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Roll back Worker (if version ID provided)
-        if: }
+        if: ${{ steps.cf-check.outputs.configured == 'true' && inputs.rollback_version_id != '' }}
         uses: cloudflare/wrangler-action@v3
         with:
-          apiToken: }
-          accountId: }
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           workingDirectory: proxy/cloudflare-worker
-          command: rollback }
+          command: rollback ${{ inputs.rollback_version_id }}
 
       - name: Deploy Worker via Wrangler
-        if: }
+        if: ${{ steps.cf-check.outputs.configured == 'true' && inputs.rollback_version_id == '' }}
         uses: cloudflare/wrangler-action@v3
         with:
-          apiToken: }
-          accountId: }
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           workingDirectory: proxy/cloudflare-worker
           command: deploy

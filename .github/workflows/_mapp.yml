@@ -28,7 +28,7 @@ permissions:
 
 jobs:
   pack-mapp:
-    name: Mapp app.zip (})
+    name: Mapp app.zip (${{ inputs.target }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -42,37 +42,40 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Download Luker singlefile artifact
-        if: }
+        if: ${{ inputs.reuse_singlefile && inputs.target == 'luker' }}
         uses: actions/download-artifact@v4
         with:
           name: release-web-assets
           path: dist
       - name: Download PureTavern singlefile artifact
-        if: }
+        if: ${{ inputs.reuse_singlefile && inputs.target == 'sillytavern' }}
         uses: actions/download-artifact@v4
         with:
           name: release-web-assets-sillytavern
           path: dist
       - name: Build singlefile Lite when not reused
-        if: }
+        if: ${{ !inputs.reuse_singlefile }}
+        env:
+          TARGET: ${{ inputs.target }}
         run: |
-          node scripts/fetch-upstream.mjs --target=}
-          node scripts/build.mjs --target=}
-          node scripts/build-singlefile.mjs --target=}
+          node scripts/fetch-upstream.mjs --target="$TARGET"
+          node scripts/build.mjs --target="$TARGET"
+          node scripts/build-singlefile.mjs --target="$TARGET"
       - name: Build & validate mapp app.zip
         env:
-          MAPP_GATEWAY_URL: }
+          TARGET: ${{ inputs.target }}
+          MAPP_GATEWAY_URL: ${{ inputs.gateway_url }}
         run: |
-          node scripts/build-mapp.mjs --target=}
-          test -f dist/mapp-}/app.zip
-          ls -lh dist/*-mapp-app.zip dist/mapp-}/app.zip
+          node scripts/build-mapp.mjs --target="$TARGET"
+          test -f "dist/mapp-${TARGET}/app.zip"
+          ls -lh dist/*-mapp-app.zip "dist/mapp-${TARGET}/app.zip"
       - name: Upload mapp artifact
         uses: actions/upload-artifact@v4
         with:
-          name: mapp-}
+          name: mapp-${{ inputs.target }}
           path: |
             dist/*-mapp-app.zip
-            dist/mapp-}/app.zip
-            dist/mapp-}/package.json
+            dist/mapp-${{ inputs.target }}/app.zip
+            dist/mapp-${{ inputs.target }}/package.json
           if-no-files-found: error
           retention-days: 14

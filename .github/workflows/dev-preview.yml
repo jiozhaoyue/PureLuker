@@ -161,7 +161,7 @@ jobs:
   publish-dev-prerelease:
     name: Publish Rolling Pre-release (dev)
     needs: [meta]
-    if: }
+    if: ${{ always() && needs.meta.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -170,14 +170,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: }
+          ref: ${{ needs.meta.outputs.head_sha }}
           persist-credentials: false
       - name: Download mapp artifacts from CI run
-        if: }
+        if: ${{ needs.meta.outputs.reuse_run_id != '' }}
         env:
-          GH_TOKEN: }
-          RUN_ID: }
-          REPO: }
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ needs.meta.outputs.reuse_run_id }}
+          REPO: ${{ github.repository }}
         run: |
           mkdir -p prerelease-assets
           gh run download "$RUN_ID" --repo "$REPO" --name mapp-luker --dir /tmp/mapp-luker || true
@@ -186,24 +186,24 @@ jobs:
           cp -f /tmp/mapp-st/*-mapp-app.zip prerelease-assets/ 2>/dev/null || true
       - name: Create or update rolling dev pre-release
         env:
-          GH_TOKEN: }
-          HEAD_SHA: }
-          VERSION: }
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ needs.meta.outputs.head_sha }}
+          VERSION: ${{ needs.meta.outputs.version }}
         run: |
           SHORT_SHA="${HEAD_SHA:0:7}"
-          NOTES="Automated dev pre-release for commit  (v)."
-          if [ -d prerelease-assets ] && [ "$(ls -A prerelease-assets 2>/dev/null)" ]; then
+          NOTES="Automated dev pre-release for commit ${SHORT_SHA} (v${VERSION})."
+          if [ -d prerelease-assets ] && [ -n "$(ls -A prerelease-assets 2>/dev/null)" ]; then
             (cd prerelease-assets && sha256sum ./* > SHA256SUMS.txt)
             if gh release view dev >/dev/null 2>&1; then
               gh release upload dev prerelease-assets/* --clobber
-              gh release edit dev --prerelease --title "PureLuker dev ()" --notes "$NOTES" --target "$HEAD_SHA"
+              gh release edit dev --prerelease --title "PureLuker dev (${SHORT_SHA})" --notes "$NOTES" --target "$HEAD_SHA"
             else
-              gh release create dev prerelease-assets/* --prerelease --title "PureLuker dev ()" --notes "$NOTES" --target "$HEAD_SHA"
+              gh release create dev prerelease-assets/* --prerelease --title "PureLuker dev (${SHORT_SHA})" --notes "$NOTES" --target "$HEAD_SHA"
             fi
           else
             if gh release view dev >/dev/null 2>&1; then
-              gh release edit dev --prerelease --title "PureLuker dev ()" --notes "$NOTES" --target "$HEAD_SHA"
+              gh release edit dev --prerelease --title "PureLuker dev (${SHORT_SHA})" --notes "$NOTES" --target "$HEAD_SHA"
             else
-              gh release create dev prerelease-assets/* --prerelease --title "PureLuker dev ()" --notes "$NOTES" --target "$HEAD_SHA" || gh release create dev --prerelease --title "PureLuker dev ()" --notes "$NOTES" --target "$HEAD_SHA"
+              gh release create dev --prerelease --title "PureLuker dev (${SHORT_SHA})" --notes "$NOTES" --target "$HEAD_SHA"
             fi
           fi

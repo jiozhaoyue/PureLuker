@@ -141,7 +141,7 @@ jobs:
     uses: ./.github/workflows/_mapp.yml
     with:
       target: luker
-      version: }
+      version: ${{ needs.prepare.outputs.version }}
       reuse_singlefile: true
 
   mapp-sillytavern:
@@ -149,7 +149,7 @@ jobs:
     uses: ./.github/workflows/_mapp.yml
     with:
       target: sillytavern
-      version: }
+      version: ${{ needs.prepare.outputs.version }}
       reuse_singlefile: true
 
   publish-release:
