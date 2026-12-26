@@ -85,7 +85,17 @@ jobs:
       - name: Generate Tauri icons from rounded dark-plate cutout
         run: npx --yes @tauri-apps/cli@2 icon assets/icons/desktop-icon.png -o src-tauri/icons
       - name: Build Tauri desktop bundle (${{ inputs.target }} / ${{ matrix.name }})
-        run: npx --yes @tauri-apps/cli@2 build ${{ matrix.args }}
+        shell: bash
+        run: |
+          BUNDLE_ARGS=""
+          if [[ "${{ matrix.os }}" == windows-* ]]; then
+            VER=$(node -p "require('./src-tauri/tauri.conf.json').version")
+            if [[ "$VER" == *-* ]]; then
+              echo "Prerelease version ($VER): building NSIS only on Windows (WiX MSI requires numeric-only prerelease)."
+              BUNDLE_ARGS="--bundles nsis"
+            fi
+          fi
+          npx --yes @tauri-apps/cli@2 build ${{ matrix.args }} $BUNDLE_ARGS
       - name: Stage desktop artifacts (exclude build helper AppImages)
         shell: bash
         run: |
