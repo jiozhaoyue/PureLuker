@@ -8,7 +8,13 @@ const ROOT = path.resolve(import.meta.dirname, '..');
 const CJK_RE = /[\u4e00-\u9fff]/;
 
 function stripTags(html: string): string {
-  return html.replace(/<[^>]+>/g, '');
+  let prev: string;
+  let cur = html;
+  do {
+    prev = cur;
+    cur = cur.replace(/<[^>]+>/g, '');
+  } while (cur !== prev);
+  return cur;
 }
 
 describe('i18n runtime helper (src/shim/i18n.ts)', () => {

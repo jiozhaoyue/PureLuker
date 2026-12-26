@@ -74,7 +74,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2
         with:
           tool: cargo-audit
       - name: Audit dependencies and apply compatible Rust updates

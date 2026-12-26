@@ -95,8 +95,9 @@ async function ensureLocalServer(
           res.end();
         }
       } catch (err) {
+        console.error('[pureluker-vscode] proxy error:', err);
         res.writeHead(502, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
-        res.end(JSON.stringify({ error: String(err) }));
+        res.end(JSON.stringify({ error: 'Upstream proxy request failed' }));
       }
       return;
     }

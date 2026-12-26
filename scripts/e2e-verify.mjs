@@ -373,11 +373,26 @@ function resolveLocalFile(urlStr) {
   let rel = decodeURIComponent(pathname.slice(MOUNT_PREFIX.length).replace(/^\/+/, ''));
   if (!rel || rel.endsWith('/')) rel += 'index.html';
   const filePath = path.resolve(DIST_WEB, rel);
-  if (!filePath.startsWith(DIST_WEB) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+  const relCheck = path.relative(DIST_WEB, filePath);
+  if (relCheck.startsWith('..') || path.isAbsolute(relCheck)) {
+    return { status: 404, body: Buffer.from(`Not Found: ${pathname}`), mime: 'text/plain; charset=utf-8' };
+  }
+  let body;
+  try {
+    const fd = fs.openSync(filePath, 'r');
+    try {
+      if (!fs.fstatSync(fd).isFile()) {
+        return { status: 404, body: Buffer.from(`Not Found: ${pathname}`), mime: 'text/plain; charset=utf-8' };
+      }
+      body = fs.readFileSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
     return { status: 404, body: Buffer.from(`Not Found: ${pathname}`), mime: 'text/plain; charset=utf-8' };
   }
   const ext = path.extname(filePath).toLowerCase();
-  return { status: 200, body: fs.readFileSync(filePath), mime: MIME[ext] || 'application/octet-stream' };
+  return { status: 200, body, mime: MIME[ext] || 'application/octet-stream' };
 }
 
 function buildMockGitHubResponse(urlStr) {
@@ -830,7 +845,7 @@ async function runMode(chromeBin, mode) {
           }, sid).catch(() => {});
           return;
         }
-        if (extManifest && mode === 'subpath-https' && urlStr.startsWith(ORIGIN)) {
+        if (extManifest && mode === 'subpath-https' && new URL(urlStr).origin === ORIGIN) {
           const extResp = handleExtCdpRequest(extManifest, urlStr, request.headers);
           if (extResp) {
             ws.send('Fetch.fulfillRequest', {
@@ -852,7 +867,7 @@ async function runMode(chromeBin, mode) {
           }, sid).catch(() => {});
           return;
         }
-        if (urlStr.startsWith(ORIGIN)) {
+        if (new URL(urlStr).origin === ORIGIN) {
           const chaosHit = chaosCtrl?.nextAction(urlStr);
           const res = chaosHit || resolveLocalFile(urlStr);
           if (!chaosHit && res.status >= 400) {

@@ -293,13 +293,22 @@ export async function emitPwaAndShellAssets({
   fs.writeFileSync(indexPath, applyHtmlBranding(fs.readFileSync(indexPath, 'utf8'), true), 'utf8');
 
   const loginPath = path.join(distWeb, 'login.html');
-  if (fs.existsSync(loginPath)) {
-    fs.writeFileSync(loginPath, applyHtmlBranding(fs.readFileSync(loginPath, 'utf8'), false), 'utf8');
+  try {
+    const loginHtml = fs.readFileSync(loginPath, 'utf8');
+    fs.writeFileSync(loginPath, applyHtmlBranding(loginHtml, false), 'utf8');
+  } catch (err) {
+    if (err && err.code !== 'ENOENT') throw err;
   }
 
   const webManifestPath = path.join(distWeb, 'manifest.json');
-  if (fs.existsSync(webManifestPath)) {
-    const manifest = JSON.parse(fs.readFileSync(webManifestPath, 'utf8'));
+  let webManifestRaw = null;
+  try {
+    webManifestRaw = fs.readFileSync(webManifestPath, 'utf8');
+  } catch (err) {
+    if (err && err.code !== 'ENOENT') throw err;
+  }
+  if (webManifestRaw !== null) {
+    const manifest = JSON.parse(webManifestRaw);
     manifest.name = brandName;
     manifest.short_name = brandName;
     manifest.description = brandDesc;
@@ -405,9 +414,11 @@ export async function emitPwaAndShellAssets({
   }
 
   const actPillPath = path.join(distWeb, 'scripts', 'activity-pill.js');
-  if (fs.existsSync(actPillPath)) {
+  try {
     const txt = fs.readFileSync(actPillPath, 'utf8').replace(/['"]\.\.\/css\/activity-pill\.css['"]|['"]\/css\/activity-pill\.css['"]/g, "'css/activity-pill.css'");
     fs.writeFileSync(actPillPath, txt, 'utf8');
+  } catch (err) {
+    if (err && err.code !== 'ENOENT') throw err;
   }
 
   // Always bundle full unmodified AGPL-3.0 license text + dynamic source offer (AGPL-3.0 §§4, 5, 6, 13)

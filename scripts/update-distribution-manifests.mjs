@@ -305,7 +305,7 @@ ManifestVersion: 1.6.0
 const cliPkgPath = path.join(ROOT, 'packages', 'pureluker-cli', 'package.json');
 const mismatches = [];
 
-if (fs.existsSync(cliPkgPath)) {
+try {
   const cliPkg = JSON.parse(fs.readFileSync(cliPkgPath, 'utf8'));
   if (CHECK_MODE) {
     if (cliPkg.version !== ver) {
@@ -318,6 +318,8 @@ if (fs.existsSync(cliPkgPath)) {
     cliPkg.version = ver;
     fs.writeFileSync(cliPkgPath, `${JSON.stringify(cliPkg, null, 2)}\n`, 'utf8');
   }
+} catch (err) {
+  if (err && err.code !== 'ENOENT') throw err;
 }
 
 for (const [rel, content] of Object.entries(generatedFiles)) {

@@ -94,12 +94,12 @@ export async function installGitHubExtensionViaCorsApi(opts: {
     throw Object.assign(new Error(`Failed to fetch repository tree (HTTP ${treeRes.status})`), { statusCode: 502 });
   }
   const treeJson = (await treeRes.json()) as { tree?: Array<{ path: string; type: string; size?: number }> };
+  const SKIP_PREFIXES = ['.git/', '.github/', '.trellis/', 'node_modules/', 'test/', 'tests/', '__tests__/', 'tooling/', 'fixtures/'];
   const blobs = (treeJson.tree || []).filter(
     (entry) =>
       entry.type === 'blob' &&
       entry.path &&
-      !entry.path.startsWith('.git/') &&
-      !entry.path.startsWith('node_modules/') &&
+      !SKIP_PREFIXES.some((p) => entry.path.startsWith(p)) &&
       !entry.path.includes('..') &&
       (entry.size ?? 0) <= 15 * 1024 * 1024,
   );
@@ -110,15 +110,19 @@ export async function installGitHubExtensionViaCorsApi(opts: {
   }
 
   fsImpl.mkdirSync(opts.targetDir, { recursive: true });
-  const CONCURRENCY = 6;
+  const CONCURRENCY = 12;
   let idx = 0;
   const rawBase = `https://raw.githubusercontent.com/${parsed.owner}/${parsed.repo}/${commitSha}`;
+  const makeTimeoutSignal = () =>
+    typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+      ? AbortSignal.timeout(20_000)
+      : undefined;
 
   const workers = Array.from({ length: Math.min(CONCURRENCY, blobs.length) }, async () => {
     while (idx < blobs.length) {
       const current = blobs[idx++];
       const encodedRel = current.path.split('/').map(encodeURIComponent).join('/');
-      const res = await fetchFn(`${rawBase}/${encodedRel}`);
+      const res = await fetchFn(`${rawBase}/${encodedRel}`, { signal: makeTimeoutSignal() });
       if (!res.ok) {
         throw Object.assign(new Error(`Failed to download ${current.path} (HTTP ${res.status})`), { statusCode: 502 });
       }

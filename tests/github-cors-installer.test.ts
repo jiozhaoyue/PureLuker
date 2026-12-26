@@ -277,7 +277,7 @@ describe('github-archive-installer version/update/branches & Bearer token', () =
       extensionPath: '/ext',
       fsImpl,
       fetchImpl: async (url) => {
-        if (url.includes('api.github.com')) return new Response('rate limited', { status: 403 });
+        if (new URL(url).hostname === 'api.github.com') return new Response('rate limited', { status: 403 });
         return new Response(JSON.stringify({ version: '1.2.0' }), { status: 200 });
       },
     });

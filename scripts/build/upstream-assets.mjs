@@ -51,9 +51,11 @@ export async function stageUpstreamAssets({
 
   // Ensure dynamic user.css exists so index.html never 404s on static hosts
   const userCssPath = path.join(distWeb, 'css', 'user.css');
-  if (!fs.existsSync(userCssPath)) {
-    fs.mkdirSync(path.dirname(userCssPath), { recursive: true });
-    fs.writeFileSync(userCssPath, '/* PureLuker user stylesheet */\n', 'utf8');
+  fs.mkdirSync(path.dirname(userCssPath), { recursive: true });
+  try {
+    fs.writeFileSync(userCssPath, '/* PureLuker user stylesheet */\n', { encoding: 'utf8', flag: 'wx' });
+  } catch (err) {
+    if (err && err.code !== 'EEXIST') throw err;
   }
 
   // 1b. Replace oversized upstream silent-keepalive.m4a (14.5 MB, 10min stereo AAC)
@@ -61,18 +63,22 @@ export async function stageUpstreamAssets({
   const keepAliveJsPath = path.join(distWeb, 'scripts', 'luker-keep-alive.js');
   const oversizedAudioPath = path.join(distWeb, 'sounds', 'silent-keepalive.m4a');
   const tinySilencePath = path.join(distWeb, 'sounds', 'silence.mp3');
-  if (fs.existsSync(keepAliveJsPath) && fs.existsSync(oversizedAudioPath) && fs.existsSync(tinySilencePath)) {
-    const kaRaw = fs.readFileSync(keepAliveJsPath, 'utf8');
-    if (kaRaw.includes('silent-keepalive.m4a')) {
-      fs.writeFileSync(keepAliveJsPath, kaRaw.replace(/silent-keepalive\.m4a/g, 'silence.mp3'), 'utf8');
-      fs.rmSync(oversizedAudioPath, { force: true });
-      console.log('[build] Replaced 14.5 MB silent-keepalive.m4a with upstream 2.6 KB silence.mp3');
+  if (fs.existsSync(oversizedAudioPath) && fs.existsSync(tinySilencePath)) {
+    try {
+      const kaRaw = fs.readFileSync(keepAliveJsPath, 'utf8');
+      if (kaRaw.includes('silent-keepalive.m4a')) {
+        fs.writeFileSync(keepAliveJsPath, kaRaw.replace(/silent-keepalive\.m4a/g, 'silence.mp3'), 'utf8');
+        fs.rmSync(oversizedAudioPath, { force: true });
+        console.log('[build] Replaced 14.5 MB silent-keepalive.m4a with upstream 2.6 KB silence.mp3');
+      }
+    } catch (err) {
+      if (err && err.code !== 'ENOENT') throw err;
     }
   }
 
   // 1c. Ensure legacy window._ (lodash) is exposed BEFORE bundling lib.js into app.core / lib.js
   const srcLibJsPath = path.join(distWeb, 'lib.js');
-  if (fs.existsSync(srcLibJsPath)) {
+  try {
     const libRaw = fs.readFileSync(srcLibJsPath, 'utf8');
     if (!/window\._\s*=|globalThis\._\s*=/.test(libRaw) && /installHljsAutoDetectGuard\(hljs\);/.test(libRaw)) {
       fs.writeFileSync(
@@ -84,6 +90,8 @@ export async function stageUpstreamAssets({
         'utf8',
       );
     }
+  } catch (err) {
+    if (err && err.code !== 'ENOENT') throw err;
   }
 
   // 2. Reuse upstream dual-stage frontend bundler (Webpack + Rollup WASM + Terser) when present (Luker),
@@ -149,7 +157,7 @@ export async function stageUpstreamAssets({
       const libCoreRel = String(frontendManifest.bundles?.libCore || '').replace(/^\/+/, '');
       if (libCoreRel) {
         const libCoreOut = path.join(distWeb, libCoreRel);
-        if (fs.existsSync(libCoreOut)) {
+        try {
           const raw = fs.readFileSync(libCoreOut, 'utf8');
           const patched = raw.replace(
             /\("SVGInject"\);"object"==typeof e\.exports&&\(e\.exports=F\)\}\(window,document\)/g,
@@ -159,6 +167,8 @@ export async function stageUpstreamAssets({
             fs.writeFileSync(libCoreOut, patched, 'utf8');
             console.log(`[build:${target.id}] Guarded SVGInject window reference in ${libCoreRel}`);
           }
+        } catch (err) {
+          if (err && err.code !== 'ENOENT') throw err;
         }
       }
 
@@ -403,21 +413,28 @@ export async function stageUpstreamAssets({
   }
   const notoDir = path.join(distWeb, 'webfonts', 'NotoSans');
   const notoCss = path.join(notoDir, 'stylesheet.css');
-  if (fs.existsSync(notoDir) && fs.existsSync(notoCss)) {
+  try {
+    const origCss = fs.readFileSync(notoCss, 'utf8');
     for (const file of fs.readdirSync(notoDir)) {
       if (!file.endsWith('.woff')) continue;
       const abs = path.join(notoDir, file);
-      if (fs.statSync(abs).isFile()) {
-        prunedBytes += fs.statSync(abs).size;
-        fs.rmSync(abs, { force: true });
-        prunedCount++;
+      try {
+        const st = fs.statSync(abs);
+        if (st.isFile()) {
+          prunedBytes += st.size;
+          fs.rmSync(abs, { force: true });
+          prunedCount++;
+        }
+      } catch (err) {
+        if (err && err.code !== 'ENOENT') throw err;
       }
     }
-    const origCss = fs.readFileSync(notoCss, 'utf8');
     const nextCss = origCss.replace(/,\s*url\(['"]?[^'"\s)]+\.woff['"]?\)\s*format\(['"]woff['"]\)/gi, '');
     if (nextCss !== origCss) {
       fs.writeFileSync(notoCss, nextCss, 'utf8');
     }
+  } catch (err) {
+    if (err && err.code !== 'ENOENT') throw err;
   }
   if (prunedCount > 0) {
     console.log(`[build:${target.id}] Pruned ${prunedCount} zero-ref dev/legacy files & .woff fallbacks (${(prunedBytes / 1024 / 1024).toFixed(2)} MB saved).`);

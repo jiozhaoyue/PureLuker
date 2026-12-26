@@ -112,22 +112,31 @@ const server = http.createServer(async (req, res) => {
     }
     const spec = rawSpec && typeof rawSpec.request === 'object' && rawSpec.request !== null ? rawSpec.request : rawSpec;
 
-    if (!spec || typeof spec.url !== 'string' || !/^https?:\/\//i.test(spec.url)) {
+    let targetUrl;
+    try {
+      if (!spec || typeof spec.url !== 'string') throw new Error('missing');
+      targetUrl = new URL(spec.url);
+      if (targetUrl.protocol !== 'https:' && targetUrl.protocol !== 'http:') {
+        throw new Error('scheme');
+      }
+    } catch {
       sendJson(res, 400, { error: 'Field "url" must be an http(s) URL' });
       return;
     }
 
-    if (!PROXY_KEY && !ALLOW_PRIVATE_UPSTREAM && isBlockedPrivateTarget(spec.url)) {
+    if (!PROXY_KEY && !ALLOW_PRIVATE_UPSTREAM && isBlockedPrivateTarget(targetUrl.href)) {
       sendJson(res, 403, { error: 'Private/loopback upstream targets require PURELUKER_PROXY_KEY or ALLOW_PRIVATE_UPSTREAM=1' });
       return;
     }
 
     const method = (typeof spec.method === 'string' ? spec.method : 'POST').toUpperCase();
-    const outHeaders = {};
-    if (spec.headers && typeof spec.headers === 'object') {
+    const outHeaders = new Headers();
+    if (spec.headers && typeof spec.headers === 'object' && !Array.isArray(spec.headers)) {
       for (const [k, v] of Object.entries(spec.headers)) {
-        if (!HOP_BY_HOP.has(k.toLowerCase()) && typeof v === 'string') {
-          outHeaders[k] = v;
+        const lower = k.toLowerCase();
+        if (lower === '__proto__' || lower === 'constructor' || lower === 'prototype') continue;
+        if (!HOP_BY_HOP.has(lower) && typeof v === 'string') {
+          try { outHeaders.set(k, v); } catch {}
         }
       }
     }
@@ -145,7 +154,7 @@ const server = http.createServer(async (req, res) => {
           : (spec.body ?? undefined);
 
     try {
-      const upstream = await fetch(spec.url, {
+      const upstream = await fetch(targetUrl, {
         method,
         headers: outHeaders,
         body: reqBody,

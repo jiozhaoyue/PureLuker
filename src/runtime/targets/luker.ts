@@ -245,9 +245,22 @@ export async function bootLukerBackend(opts: {
         if (!meta?.parsedRepo) return next();
         try {
           const token = typeof req.body?.token === 'string' ? req.body.token : undefined;
+          const force = req.body?.force === true;
           const branch = typeof req.body?.branch === 'string' && req.body.branch.trim()
             ? req.body.branch.trim()
             : (meta.branch || undefined);
+          if (!force && meta.commitHash && (!branch || branch === meta.branch)) {
+            const ver = await checkGitHubExtensionVersionViaCorsApi({ extensionPath: extPath, token });
+            if (ver.isUpToDate && !ver.remoteError) {
+              return res.send({
+                isUpToDate: true,
+                shortCommitHash: (ver.remoteCommitHash || meta.commitHash).slice(0, 7),
+                commitHash: ver.remoteCommitHash || meta.commitHash,
+                branch: meta.branch,
+                version: ver.remoteVersion || ver.localVersion || '',
+              });
+            }
+          }
           const result = await installGitHubExtensionViaCorsApi({
             url: meta.remoteUrl,
             targetDir: extPath,

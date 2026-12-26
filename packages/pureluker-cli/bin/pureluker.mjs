@@ -152,17 +152,36 @@ const server = http.createServer((req, res) => {
     res.end('Bad Request');
     return;
   }
+  if (rel.includes('\0')) {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Bad Request');
+    return;
+  }
   if (!rel || rel.endsWith('/')) rel += 'index.html';
-  let filePath = path.resolve(webRoot, rel);
-  if (!filePath.startsWith(webRoot)) {
+  const resolvedRoot = path.resolve(webRoot);
+  let filePath = path.resolve(resolvedRoot, rel);
+  const relCheck = path.relative(resolvedRoot, filePath);
+  if (relCheck.startsWith('..') || path.isAbsolute(relCheck)) {
     res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('Forbidden');
     return;
   }
-  if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+  let fd;
+  try {
+    fd = fs.openSync(filePath, 'r');
+    if (!fs.fstatSync(fd).isFile()) {
+      fs.closeSync(fd);
+      fd = undefined;
+    }
+  } catch {
+    fd = undefined;
+  }
+  if (fd === undefined) {
     if (!path.extname(rel)) {
-      filePath = path.join(webRoot, 'index.html');
-    } else {
+      filePath = path.join(resolvedRoot, 'index.html');
+      try { fd = fs.openSync(filePath, 'r'); } catch { fd = undefined; }
+    }
+    if (fd === undefined) {
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
       res.end('Not Found');
       return;
@@ -175,7 +194,7 @@ const server = http.createServer((req, res) => {
     'Content-Type': contentType,
     'Cache-Control': rel.startsWith('_assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
   });
-  fs.createReadStream(filePath).pipe(res);
+  fs.createReadStream(null, { fd, autoClose: true }).pipe(res);
 });
 
 const shutdown = () => {

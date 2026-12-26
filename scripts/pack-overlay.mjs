@@ -11,8 +11,16 @@ export function buildUpstreamOverlay(upstreamDirAbs, targetId = 'luker') {
   const rootPkg = fs.existsSync(rootPkgPath) ? JSON.parse(fs.readFileSync(rootPkgPath, 'utf8')) : null;
 
   function addFile(vfsPath, absPath) {
-    if (!fs.existsSync(absPath) || !fs.statSync(absPath).isFile()) return;
-    files[vfsPath] = fs.readFileSync(absPath).toString('base64');
+    let fd;
+    try {
+      fd = fs.openSync(absPath, 'r');
+      if (!fs.fstatSync(fd).isFile()) return;
+      files[vfsPath] = fs.readFileSync(fd).toString('base64');
+    } catch (err) {
+      if (err && err.code !== 'ENOENT') throw err;
+    } finally {
+      if (fd !== undefined) fs.closeSync(fd);
+    }
   }
 
   function walkDir(absDir, vfsPrefix, filterFn = null) {

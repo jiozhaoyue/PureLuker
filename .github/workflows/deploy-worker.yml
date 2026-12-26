@@ -48,7 +48,7 @@ jobs:
 
       - name: Roll back Worker (if version ID provided)
         if: ${{ steps.cf-check.outputs.configured == 'true' && inputs.rollback_version_id != '' }}
-        uses: cloudflare/wrangler-action@v3
+        uses: cloudflare/wrangler-action@9acf94ace14e7dc412b076f2c5c20b8ce93c79cd # v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -57,7 +57,7 @@ jobs:
 
       - name: Deploy Worker via Wrangler
         if: ${{ steps.cf-check.outputs.configured == 'true' && inputs.rollback_version_id == '' }}
-        uses: cloudflare/wrangler-action@v3
+        uses: cloudflare/wrangler-action@9acf94ace14e7dc412b076f2c5c20b8ce93c79cd # v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
