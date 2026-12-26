@@ -1,5 +1,26 @@
 declare const __PURELUKER_TARGET_BRAND__: string | undefined;
 declare const __PURELUKER_UPSTREAM_BRAND__: string | undefined;
+declare const __PURELUKER_BRAND_LINKS__: BrandLinksConfig | undefined;
+
+export interface BrandLinksConfig {
+  githubUrl?: string;
+  upstreamGithubUrls?: string[];
+  discordUrl?: string;
+  upstreamDiscordUrls?: string[];
+}
+
+const DEFAULT_BRAND_LINKS: BrandLinksConfig = {
+  githubUrl: 'https://github.com/jiozhaoyue/PureLuker',
+  upstreamGithubUrls: [
+    'https://github.com/funnycups/Luker',
+    'https://github.com/SillyTavern/SillyTavern',
+  ],
+  discordUrl: 'https://discord.gg/sillytavern',
+  upstreamDiscordUrls: ['https://discord.gg/sillytavern'],
+};
+
+const BRAND_LINKS: BrandLinksConfig =
+  (typeof __PURELUKER_BRAND_LINKS__ !== 'undefined' && __PURELUKER_BRAND_LINKS__) || DEFAULT_BRAND_LINKS;
 
 const BRAND_TITLE =
   (typeof __PURELUKER_TARGET_BRAND__ !== 'undefined' && __PURELUKER_TARGET_BRAND__) || 'PureLuker';
@@ -66,6 +87,49 @@ export function replaceBrandInLocaleObject<T>(
   return value;
 }
 
+
+function normalizeComparableUrl(raw: string): string {
+  return String(raw || '').trim().replace(/\/+$/, '').toLowerCase();
+}
+
+/**
+ * Dynamically rewrites brand homepage links (GitHub repo & Discord invite)
+ * according to the declarative target `brandLinks` config.
+ */
+export function replaceBrandInUrl(
+  rawUrl: string,
+  links: BrandLinksConfig = BRAND_LINKS,
+): string {
+  if (!rawUrl || !links) return rawUrl;
+  const trimmed = rawUrl.trim();
+  const norm = normalizeComparableUrl(trimmed);
+  if (!norm) return rawUrl;
+
+  if (links.githubUrl && Array.isArray(links.upstreamGithubUrls)) {
+    for (const up of links.upstreamGithubUrls) {
+      const upNorm = normalizeComparableUrl(up);
+      if (!upNorm) continue;
+      if (norm === upNorm) return links.githubUrl;
+    }
+  }
+  if (links.discordUrl && Array.isArray(links.upstreamDiscordUrls)) {
+    for (const up of links.upstreamDiscordUrls) {
+      const upNorm = normalizeComparableUrl(up);
+      if (!upNorm) continue;
+      if (norm === upNorm) return links.discordUrl;
+    }
+  }
+  return rawUrl;
+}
+
+function rebrandAnchorHref(el: Element): void {
+  if (el.tagName !== 'A') return;
+  const href = el.getAttribute('href');
+  if (!href) return;
+  const next = replaceBrandInUrl(href);
+  if (next !== href) el.setAttribute('href', next);
+}
+
 const SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'CODE', 'PRE', 'TEXTAREA', 'INPUT']);
 
 function rebrandTextNode(node: Text): void {
@@ -92,6 +156,12 @@ function rebrandElementSubtree(root: Node): void {
       const next = replaceBrandInText(raw);
       if (next !== raw) el.setAttribute(attr, next);
     }
+  }
+
+  rebrandAnchorHref(el);
+  const anchors = el.querySelectorAll('a[href]');
+  for (let i = 0; i < anchors.length; i++) {
+    rebrandAnchorHref(anchors[i]);
   }
 
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);

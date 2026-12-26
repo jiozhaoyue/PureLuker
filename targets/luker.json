@@ -13,5 +13,16 @@
   "shimFilename": "pureluker-shim.js",
   "emitUniversalShim": true,
   "includeDocs": true,
-  "includeIcons": true
+  "includeIcons": true,
+  "brandLinks": {
+    "githubUrl": "https://github.com/jiozhaoyue/PureLuker",
+    "upstreamGithubUrls": [
+      "https://github.com/funnycups/Luker",
+      "https://github.com/SillyTavern/SillyTavern"
+    ],
+    "discordUrl": "https://discord.gg/sillytavern",
+    "upstreamDiscordUrls": [
+      "https://discord.gg/sillytavern"
+    ]
+  }
 }

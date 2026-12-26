@@ -33,6 +33,7 @@ export async function buildRuntimeBundles({
       __PURELUKER_UPSTREAM_BRAND__: JSON.stringify(upstreamBrand),
       __PURELUKER_TARGET_DB_NAME__: JSON.stringify(dbName),
       __PURELUKER_VERSION__: JSON.stringify(pkgVersion),
+      __PURELUKER_BRAND_LINKS__: JSON.stringify(target.brandLinks || {}),
     },
     outfile: shimOutPath,
   });
