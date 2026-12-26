@@ -102,11 +102,30 @@ export async function bootLukerBackend(opts: {
   usersMod.getUserDirectories('default-user');
 
   // Seed upstream default content (user-default.png, settings.json, themes, presets, etc.)
+  const defaultSettingsPath = '/app/data/default-user/settings.json';
+  const hadDefaultSettings = vfs.existsSync(defaultSettingsPath);
   try {
     const directories = await usersMod.getUserDirectoriesList();
     await contentManagerMod.checkForNewContent(directories);
   } catch (err) {
     console.warn('[PureLuker] Initial content seeding warning:', err);
+  }
+
+  // On pure static browser deployments, disable auto-probing localhost:7860 SD WebUI on first boot
+  // (users running a local SD backend can re-enable Image Generation anytime in Extensions).
+  if (!hadDefaultSettings && vfs.existsSync(defaultSettingsPath)) {
+    try {
+      const parsed = JSON.parse(vfs.readFileSync(defaultSettingsPath, 'utf8'));
+      const extSettings = (parsed && typeof parsed.extension_settings === 'object' && parsed.extension_settings) || {};
+      const disabled = Array.isArray(extSettings.disabledExtensions) ? extSettings.disabledExtensions : [];
+      if (!disabled.includes('stable-diffusion')) {
+        extSettings.disabledExtensions = [...disabled, 'stable-diffusion'];
+        parsed.extension_settings = extSettings;
+        vfs.writeFileSync(defaultSettingsPath, JSON.stringify(parsed, null, 4));
+      }
+    } catch (err) {
+      console.warn('[PureLuker] Failed to seed static-mode default extension settings:', err);
+    }
   }
 
   // Guarantee default user avatar exists inside default-user/User Avatars/ for /thumbnail?type=persona
