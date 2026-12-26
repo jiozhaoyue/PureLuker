@@ -3,6 +3,11 @@ name: Reusable - Build & Verify Web
 on:
   workflow_call:
     inputs:
+      target:
+        description: Build target ID (luker or sillytavern)
+        required: false
+        type: string
+        default: 'luker'
       version:
         description: Version label for packaged web zip & single-file HTML
         required: false
@@ -10,6 +15,21 @@ on:
         default: ''
       build_singlefile:
         description: Emit both lite and full Single-File HTML bundles
+        required: false
+        type: boolean
+        default: false
+      run_unit_tests:
+        description: Run Vitest unit & property tests
+        required: false
+        type: boolean
+        default: false
+      e2e_modes:
+        description: Comma-separated E2E modes for scripts/e2e-verify.mjs
+        required: false
+        type: string
+        default: 'subpath-https,root-http,singlefile-http,singlefile-file'
+      run_full_singlefile_e2e:
+        description: Run headless Chromium E2E on singlefile-full.html as well
         required: false
         type: boolean
         default: false
@@ -29,6 +49,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     outputs:
       upstream_repo: ${{ steps.meta.outputs.upstream_repo }}
       upstream_tag: ${{ steps.meta.outputs.upstream_tag }}
@@ -45,37 +66,129 @@ jobs:
       - name: Read release & upstream metadata
         id: meta
         run: node .github/scripts/release-meta.mjs
-      - run: npm ci
-      - run: node scripts/fetch-upstream.mjs --target=luker
-      - name: Install upstream JS dependencies (no native builds)
-        working-directory: .upstream
-        run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
-      - name: Verify Luker primary (typecheck, contracts, build, budget, unit, E2E)
+      - name: Resolve target paths
+        id: paths
+        env:
+          TARGET: ${{ inputs.target }}
         run: |
-          npm run typecheck
-          node scripts/scan-contracts.mjs --target=luker
-          node scripts/build.mjs --target=luker
-          node scripts/build-singlefile.mjs --flavor=lite
-          if [ "${{ inputs.build_singlefile }}" = "true" ]; then
-            node scripts/build-singlefile.mjs --flavor=full
+          UP_REL=$(node -e "import('./scripts/targets.mjs').then(m => console.log(m.loadTarget(process.env.TARGET).upstreamDir))")
+          OUT_REL=$(node -e "import('./scripts/targets.mjs').then(m => console.log(m.loadTarget(process.env.TARGET).outDir))")
+          LOCK_REL=$(node -e "import('./scripts/targets.mjs').then(m => console.log(m.loadTarget(process.env.TARGET).lockFile))")
+          echo "upstream_rel=$UP_REL" >> "$GITHUB_OUTPUT"
+          echo "out_rel=$OUT_REL" >> "$GITHUB_OUTPUT"
+          echo "lock_rel=$LOCK_REL" >> "$GITHUB_OUTPUT"
+      - name: Install dependencies (with retry)
+        run: |
+          for i in 1 2 3; do
+            npm ci && break
+            [ "$i" -eq 3 ] && exit 1
+            sleep $((i * 5))
+          done
+      - name: Cache upstream checkout, deps, and Webpack cache (isolated per target)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ steps.paths.outputs.upstream_rel }}
+            .cache/webpack/${{ inputs.target }}
+          key: pl-upstream-${{ inputs.target }}-${{ hashFiles(steps.paths.outputs.lock_rel, 'package-lock.json') }}
+          restore-keys: |
+            pl-upstream-${{ inputs.target }}-
+      - name: Fetch upstream (with retry)
+        env:
+          TARGET: ${{ inputs.target }}
+        run: |
+          for i in 1 2 3; do
+            node scripts/fetch-upstream.mjs --target="$TARGET" && break
+            [ "$i" -eq 3 ] && exit 1
+            sleep $((i * 5))
+          done
+      - name: Install upstream JS dependencies (if not cached)
+        env:
+          TARGET: ${{ inputs.target }}
+        run: |
+          UPSTREAM_DIR=$(node -e "import('./scripts/targets.mjs').then(m => console.log(m.loadTarget(process.env.TARGET).upstreamDirAbs))")
+          if [ -f "$UPSTREAM_DIR/package-lock.json" ] && [ ! -d "$UPSTREAM_DIR/node_modules/lodash" ]; then
+            for i in 1 2 3; do
+              (cd "$UPSTREAM_DIR" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund) && break
+              [ "$i" -eq 3 ] && exit 1
+              sleep $((i * 5))
+            done
           fi
-          npm run check:glue
-          npm test
-          node scripts/e2e-verify.mjs --target=luker
+      - name: Verify target (typecheck, contracts, build, singlefile, strict gate, unit, E2E)
+        env:
+          TARGET: ${{ inputs.target }}
+          BUILD_SF: ${{ inputs.build_singlefile }}
+          RUN_UNIT: ${{ inputs.run_unit_tests }}
+          E2E_MODES: ${{ inputs.e2e_modes }}
+          RUN_FULL_E2E: ${{ inputs.run_full_singlefile_e2e }}
+        run: |
+          set -euo pipefail
+          npm run typecheck
+          node scripts/scan-contracts.mjs --target="$TARGET"
+          node scripts/build.mjs --target="$TARGET"
+          node scripts/build-singlefile.mjs --target="$TARGET" --flavor=lite
+          if [ "$BUILD_SF" = "true" ]; then
+            node scripts/build-singlefile.mjs --target="$TARGET" --flavor=full
+          fi
+          node scripts/check-glue-budget.mjs --target="$TARGET" --strict
+          if [ "$RUN_UNIT" = "true" ] || [ "$TARGET" = "luker" ]; then
+            npm test
+          fi
+          mkdir -p out/e2e-summaries
+          node scripts/e2e-verify.mjs --target="$TARGET" --modes="$E2E_MODES" --flavor=lite --summary="out/e2e-summaries/${TARGET}-lite.json"
+          if [ "$BUILD_SF" = "true" ] && [ "$RUN_FULL_E2E" = "true" ]; then
+            node scripts/e2e-verify.mjs --target="$TARGET" --modes=singlefile-http,singlefile-file --flavor=full --summary="out/e2e-summaries/${TARGET}-full.json"
+          fi
+      - name: Write E2E summary to Job Summary
+        if: always()
+        env:
+          TARGET: ${{ inputs.target }}
+        run: |
+          node -e "
+            const fs = require('fs');
+            const summaryFile = process.env.GITHUB_STEP_SUMMARY;
+            if (!summaryFile) process.exit(0);
+            const lines = ['### E2E Matrix Summary (' + process.env.TARGET + ')', '', '| Mode | Flavor | Status | Time | Node RSS | SW | just-bash | HTTP/Console/Exc |', '| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |'];
+            for (const f of ['out/e2e-summaries/' + process.env.TARGET + '-lite.json', 'out/e2e-summaries/' + process.env.TARGET + '-full.json']) {
+              if (!fs.existsSync(f)) continue;
+              const d = JSON.parse(fs.readFileSync(f, 'utf8'));
+              for (const r of d.results || []) {
+                lines.push('| \`' + r.mode + '\` | \`' + (r.flavor || d.flavor) + '\` | ' + (r.skipped ? 'SKIP' : (r.passed ? 'PASS' : 'FAIL')) + ' | ' + (r.elapsedMs || 0) + 'ms | ' + (r.nodeRssMb || '-') + 'MB | ' + Boolean(r.swControlled) + ' | ' + Boolean(r.justBashOk) + ' | ' + (r.httpErrors || 0) + '/' + (r.consoleErrors || 0) + '/' + (r.exceptions || 0) + ' |');
+              }
+            }
+            fs.appendFileSync(summaryFile, lines.join('\n') + '\n\n');
+          "
+      - name: Upload E2E failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-failure-artifacts-${{ inputs.target }}
+          path: out/e2e-artifacts
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Package release web zip
-        if: inputs.build_singlefile == true
+        if: inputs.build_singlefile == true && inputs.target == 'luker' && inputs.version != ''
         env:
           VER: ${{ inputs.version || steps.meta.outputs.version }}
         run: |
           (cd dist/web && zip -rq "../PureLuker-${VER}-web.zip" .)
           ls -lh dist/PureLuker-*.zip dist/PureLuker-*-singlefile-*.html
       - uses: actions/upload-artifact@v4
+        if: inputs.target == 'luker'
         with:
           name: web-dist
           path: dist/web
           if-no-files-found: error
+          retention-days: 7
       - uses: actions/upload-artifact@v4
-        if: inputs.build_singlefile == true
+        if: inputs.target != 'luker'
+        with:
+          name: web-dist-${{ inputs.target }}
+          path: ${{ steps.paths.outputs.out_rel }}
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: inputs.build_singlefile == true && inputs.target == 'luker' && inputs.version != ''
         with:
           name: release-web-assets
           path: |
@@ -83,3 +196,4 @@ jobs:
             dist/PureLuker-*-singlefile-lite.html
             dist/PureLuker-*-singlefile-full.html
           if-no-files-found: error
+          retention-days: 7

@@ -1,4 +1,4 @@
-name: CI (Luker Primary)
+name: CI (Full Matrix & Quality Gates)
 
 on:
   pull_request:
@@ -14,8 +14,10 @@ permissions:
   contents: read
 
 jobs:
-  version-check:
+  fast-checks:
+    name: Fast Gates (Versions / TSC / Shell / Proxies)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -23,11 +25,126 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Check version alignment (package.json / tauri.conf.json / Cargo.toml)
-        run: node .github/scripts/release-meta.mjs --check-versions
+          cache: npm
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+          cache: false
+      - name: Install dependencies (with retry)
+        run: |
+          for i in 1 2 3; do
+            npm ci && break
+            [ "$i" -eq 3 ] && exit 1
+            sleep $((i * 5))
+          done
+      - name: Check version alignment & TypeScript strict compile
+        run: |
+          node .github/scripts/release-meta.mjs --check-versions
+          npm run typecheck
+      - name: Syntax-check scripts & shellcheck release scripts
+        run: |
+          for f in scripts/*.mjs scripts/build/*.mjs .github/scripts/*.mjs; do
+            [ -f "$f" ] && node --check "$f"
+          done
+          if command -v shellcheck >/dev/null 2>&1; then
+            shellcheck -S warning .github/scripts/*.sh
+          fi
+      - name: Verify HarmonyOS skeleton JSON5 manifests
+        run: |
+          test -f apps/harmony/build-profile.json5
+          test -f apps/harmony/oh-package.json5
+      - name: Verify stateless CORS proxies (Node / Python / Go)
+        run: npm run test:proxies
 
-  web:
-    needs: version-check
+  workflow-lint:
+    name: Workflow Lint (actionlint)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install and run actionlint
+        run: |
+          set -euo pipefail
+          ACTIONLINT_VER="1.7.7"
+          curl -sSL --retry 3 --retry-delay 2 "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VER}/actionlint_${ACTIONLINT_VER}_linux_amd64.tar.gz" -o /tmp/actionlint.tgz
+          tar -xzf /tmp/actionlint.tgz -C /tmp actionlint
+          /tmp/actionlint -color
+
+  web-luker:
+    name: Web Matrix (Luker Lite + Full)
+    needs: fast-checks
     uses: ./.github/workflows/_build-web.yml
     with:
+      target: luker
+      build_singlefile: true
+      run_unit_tests: true
+      e2e_modes: subpath-https,root-http,lan-http,singlefile-http,singlefile-file
+      run_full_singlefile_e2e: true
+
+  web-sillytavern:
+    name: Web Matrix (SillyTavern)
+    needs: fast-checks
+    uses: ./.github/workflows/_build-web.yml
+    with:
+      target: sillytavern
       build_singlefile: false
+      run_unit_tests: false
+      e2e_modes: subpath-https,root-http,lan-http,singlefile-http,singlefile-file
+      run_full_singlefile_e2e: false
+
+  vscode-vsix:
+    name: VS Code VSIX Package Check
+    needs: web-luker
+    uses: ./.github/workflows/vscode-vsix.yml
+    with:
+      version: ci-check
+      prerelease: true
+      reuse_web_dist: true
+
+  rust-tauri-check:
+    name: Rust Shell Check (${{ matrix.name }})
+    needs: fast-checks
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux
+            os: ubuntu-latest
+          - name: windows
+            os: windows-latest
+          - name: macos
+            os: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+      - name: Install Linux WebKitGTK deps
+        if: runner.os == 'Linux'
+        run: |
+          for i in 1 2 3; do
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf && break
+            [ "$i" -eq 3 ] && exit 1
+            sleep $((i * 5))
+          done
+      - name: Ensure stub frontendDist & icons exist for cargo check
+        shell: bash
+        run: |
+          mkdir -p dist/web src-tauri/icons
+          if [ ! -f dist/web/index.html ]; then echo "<!doctype html><title>ci</title>" > dist/web/index.html; fi
+          for icon in 32x32.png 128x128.png 128x128@2x.png icon.ico icon.icns; do
+            [ -f "src-tauri/icons/$icon" ] || cp "assets/icons/apple-icon-512x512.png" "src-tauri/icons/$icon"
+          done
+      - name: Run cargo check & clippy (Linux/macOS/Windows)
+        run: |
+          cargo check --manifest-path src-tauri/Cargo.toml --all-targets
+          cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings

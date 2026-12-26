@@ -108,8 +108,19 @@ async function main() {
   }
 
   const existing = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-  if (existing.source !== report.source || existing.totalRoutes !== report.totalRoutes) {
-    console.error(`[scan-contracts:${target.id}] Manifest drift detected. Run: node scripts/scan-contracts.mjs --target=${target.id} --update`);
+  const existingKeys = new Set(Object.keys(existing.routes || {}));
+  const currentKeys = new Set(Object.keys(report.routes));
+  const added = [...currentKeys].filter((r) => !existingKeys.has(r));
+  const removed = [...existingKeys].filter((r) => !currentKeys.has(r));
+  const statusChanged = [...currentKeys].filter((r) => existingKeys.has(r) && existing.routes[r] !== report.routes[r]);
+  if (existing.source !== report.source || added.length > 0 || removed.length > 0 || statusChanged.length > 0) {
+    console.error(`[scan-contracts:${target.id}] Manifest drift detected.`, {
+      sourceMismatch: existing.source !== report.source,
+      added: added.slice(0, 10),
+      removed: removed.slice(0, 10),
+      statusChanged: statusChanged.slice(0, 10),
+    });
+    console.error(`Run: node scripts/scan-contracts.mjs --target=${target.id} --update`);
     process.exit(1);
   }
   console.log(`[scan-contracts:${target.id}] PASS: ${directCount}/${routes.length} upstream routes executed directly by real upstream Express backend.`);

@@ -85,10 +85,14 @@ describe('PureLukerVfs property-based model tests (fast-check)', () => {
           } else if (op.kind === 'rename') {
             if (op.from === op.to) continue;
             if (!refFiles.has(op.from)) continue;
+            if (op.to.startsWith(`${op.from}/`)) {
+              expect(() => vfs.renameSync(op.from, op.to)).toThrow();
+              continue;
+            }
             if (refDirs.has(op.to)) continue;
             let blocked = false;
             for (const f of refFiles.keys()) {
-              if (f !== op.from && op.to.startsWith(`${f}/`)) blocked = true;
+              if (op.to.startsWith(`${f}/`)) blocked = true;
             }
             if (blocked) continue;
             const parent = path.dirname(op.to);
@@ -152,5 +156,42 @@ describe('PureLukerVfs property-based model tests (fast-check)', () => {
       ),
       { numRuns: 50 },
     );
+  });
+
+  it('retains dirty paths on IDB tx failure and clears only matching versions on recovery flush', async () => {
+    const vfs = new PureLukerVfs();
+    const persisted = new Map<string, any>();
+    let failTx = true;
+
+    const fakeDb: any = {
+      getAll: async () => [],
+      transaction: () => ({
+        objectStore: () => ({
+          put: async (entry: any) => { persisted.set(entry.path, entry); },
+          delete: async (p: string) => { persisted.delete(p); },
+        }),
+        get done() {
+          return failTx ? Promise.reject(new Error('Simulated QuotaExceededError')) : Promise.resolve();
+        },
+      }),
+    };
+
+    await vfs.hydrate('test-retry-db', (async () => fakeDb) as any);
+    vfs.mkdirSync('/app/data/retry', { recursive: true });
+    vfs.writeFileSync('/app/data/retry/state.json', '{"ok":1}');
+
+    await vfs.flush();
+    const healthAfterFail = vfs.getHealth();
+    expect(healthAfterFail.persistence).toBe('indexeddb');
+    expect(healthAfterFail.pendingWrites).toBeGreaterThanOrEqual(1);
+    expect(healthAfterFail.lastError).toContain('QuotaExceededError');
+
+    failTx = false;
+    await vfs.flush();
+    const healthAfterOk = vfs.getHealth();
+    expect(healthAfterOk.pendingWrites).toBe(0);
+    expect(healthAfterOk.lastError).toBeNull();
+    expect(persisted.has('/app/data/retry/state.json')).toBe(true);
+    vfs.resetWritable();
   });
 });

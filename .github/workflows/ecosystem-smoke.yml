@@ -1,0 +1,118 @@
+name: Ecosystem Smoke Matrix (T0 Community Extensions)
+
+on:
+  schedule:
+    # Off-peak UTC 04:23 daily to avoid GitHub top-of-hour queue congestion
+    - cron: '23 4 * * *'
+  workflow_dispatch:
+    inputs:
+      ext_filter:
+        description: 'Optional comma-separated subset (empty runs all T0 extensions)'
+        required: false
+        type: string
+        default: ''
+
+concurrency:
+  group: ecosystem-smoke
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-base:
+    name: Build PureLuker Base
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: actions/cache@v4
+        with:
+          path: |
+            .upstream
+            .cache/webpack/luker
+          key: pl-upstream-luker-${{ hashFiles('upstream.lock.json', 'package-lock.json') }}
+          restore-keys: |
+            pl-upstream-luker-
+      - run: |
+          for i in 1 2 3; do node scripts/fetch-upstream.mjs --target=luker && break; [ "$i" -eq 3 ] && exit 1; sleep $((i * 5)); done
+          UPSTREAM_DIR=$(node -e "import('./scripts/targets.mjs').then(m => console.log(m.loadTarget('luker').upstreamDirAbs))")
+          if [ -f "$UPSTREAM_DIR/package-lock.json" ] && [ ! -d "$UPSTREAM_DIR/node_modules/lodash" ]; then
+            (cd "$UPSTREAM_DIR" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
+          fi
+          node scripts/build.mjs --target=luker
+      - uses: actions/upload-artifact@v4
+        with:
+          name: eco-web-dist
+          path: dist/web
+          if-no-files-found: error
+          retention-days: 2
+
+  smoke-extension:
+    name: T0 Smoke (${{ matrix.name }})
+    needs: build-base
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: JS-Slash-Runner
+            repo: https://github.com/N0VI028/JS-Slash-Runner.git
+          - name: LittleWhiteBox
+            repo: https://github.com/RT15548/LittleWhiteBox.git
+          - name: ST-Prompt-Template
+            repo: https://github.com/zonde306/ST-Prompt-Template.git
+          - name: st-chatu8
+            repo: https://github.com/damoshen123/st-chatu8.git
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: eco-web-dist
+          path: dist/web
+      - name: Shallow-clone extension & run streaming binary E2E
+        env:
+          EXT_NAME: ${{ matrix.name }}
+          EXT_REPO: ${{ matrix.repo }}
+          EXT_FILTER: ${{ github.event.inputs.ext_filter || '' }}
+        run: |
+          set -euo pipefail
+          if [ -n "$EXT_FILTER" ] && ! echo ",$EXT_FILTER," | grep -q ",$EXT_NAME,"; then
+            echo "Skipping $EXT_NAME (filtered out by ext_filter=$EXT_FILTER)"
+            exit 0
+          fi
+          EXT_ROOT="/tmp/pl-eco-ext"
+          rm -rf "$EXT_ROOT" && mkdir -p "$EXT_ROOT"
+          for i in 1 2 3; do
+            git clone --depth 1 "$EXT_REPO" "$EXT_ROOT/$EXT_NAME" && break
+            rm -rf "$EXT_ROOT/$EXT_NAME"
+            [ "$i" -eq 3 ] && exit 1
+            sleep $((i * 5))
+          done
+          EXT_SRC="$EXT_ROOT" EXT_LIST="$EXT_NAME" node scripts/e2e-verify.mjs --target=luker --modes=root-http --summary="out/e2e-summaries/eco-${EXT_NAME}.json"
+      - name: Upload summary & failure artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eco-report-${{ matrix.name }}
+          path: |
+            out/e2e-summaries/eco-${{ matrix.name }}.json
+            out/e2e-artifacts
+          if-no-files-found: ignore
+          retention-days: 7

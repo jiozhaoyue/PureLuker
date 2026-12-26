@@ -22,6 +22,7 @@ permissions:
 jobs:
   build-vsix:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -51,10 +52,11 @@ jobs:
           cp -r dist/web apps/vscode-extension/media/web
           FLAGS="--no-dependencies"
           if [ "$PRE" = "true" ]; then FLAGS="$FLAGS --pre-release"; fi
-          (cd apps/vscode-extension && npm install --no-audit --no-fund && npm run compile && npx --yes @vscode/vsce package $FLAGS -o "../../out/PureLuker-${VER}.vsix")
+          (cd apps/vscode-extension && npm ci --no-audit --no-fund && npm run compile && npx --yes @vscode/vsce package $FLAGS -o "../../out/PureLuker-${VER}.vsix")
           ls -lh out
       - uses: actions/upload-artifact@v4
         with:
           name: vscode-vsix
           path: out/*.vsix
           if-no-files-found: error
+          retention-days: 7

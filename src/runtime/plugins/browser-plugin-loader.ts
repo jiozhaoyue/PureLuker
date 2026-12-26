@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer';
 import * as path from '../shims/path.js';
 import { vfs } from '../vfs/index.js';
 
@@ -135,9 +136,12 @@ export async function loadBrowserServerPlugins(
       continue;
     }
 
-    const blobUrl = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
+    const useDataUrl = typeof window === 'undefined' && typeof process !== 'undefined' && process.env?.PURELUKER_BROWSER !== '1';
+    const moduleUrl = useDataUrl
+      ? `data:text/javascript;base64,${Buffer.from(source, 'utf8').toString('base64')}`
+      : URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
     try {
-      const mod = await import(/* @vite-ignore */ blobUrl);
+      const mod = await import(/* @vite-ignore */ moduleUrl);
       const initFn = mod?.init || mod?.default?.init;
       const id = String(mod?.info?.id || mod?.default?.info?.id || pluginId).replace(/[^a-zA-Z0-9._-]/g, '-');
       if (typeof initFn !== 'function') {
@@ -160,7 +164,7 @@ export async function loadBrowserServerPlugins(
         reason: err instanceof Error ? err.message : String(err),
       });
     } finally {
-      URL.revokeObjectURL(blobUrl);
+      if (!useDataUrl) URL.revokeObjectURL(moduleUrl);
     }
   }
 

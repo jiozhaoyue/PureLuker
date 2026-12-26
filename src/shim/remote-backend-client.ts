@@ -19,9 +19,10 @@ export interface RemoteBackendProxyRequest {
   protocolVersion: number;
   request: {
     url: string;
-    method: 'GET' | 'POST';
+    method: string;
     headers: Record<string, string>;
     body: string | null;
+    bodyBase64?: string;
   };
 }
 
@@ -144,7 +145,7 @@ export class RemoteBackendClient {
 
   async sendProxy(
     targetUrl: string,
-    init: { method?: 'GET' | 'POST'; headers?: Record<string, string>; body?: string | null; signal?: AbortSignal },
+    init: { method?: string; headers?: Record<string, string>; body?: string | null; bodyBase64?: string; signal?: AbortSignal },
   ): Promise<Response> {
     const remote = this.#state.getConnectedRemote();
     if (!remote) {
@@ -160,9 +161,10 @@ export class RemoteBackendClient {
       protocolVersion: REMOTE_BACKEND_PROTOCOL_VERSION,
       request: {
         url: targetUrl,
-        method: init.method ?? 'POST',
+        method: (init.method ?? 'POST').toUpperCase(),
         headers: init.headers ?? { 'Content-Type': 'application/json' },
         body: init.body ?? null,
+        ...(init.bodyBase64 !== undefined ? { bodyBase64: init.bodyBase64 } : {}),
       },
     };
 

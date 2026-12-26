@@ -250,28 +250,28 @@ Model   : gemini-2.5-pro / gemini-2.5-flash</pre>
           <tr>
             <td><strong>原版后端直跑（设置/账户/角色/聊天/世界书/预设/扩展扫描）</strong><br/><span class="muted">/api/settings/*, /api/users/*, /api/characters/*, /api/chats/* …</span></td>
             <td><span class="badge b-ok">可用</span></td>
-            <td></td>
+            <td>直接执行上游 Node.js Express 后端源码，读写 IndexedDB VFS，零手写业务路由。</td>
             <td>无需额外配置，纯浏览器开箱即用。</td>
           </tr>
 
           <tr>
             <td><strong>模型生成与流式传输（直连 CORS / 代理桥 / ASB）</strong><br/><span class="muted">/api/backends/chat-completions/*, /api/backends/text-completions/*, /proxy/*</span></td>
             <td><span class="badge b-warn">需 API / 代理 / 后端</span></td>
-            <td></td>
+            <td>上游 node-fetch 自动接管至浏览器直连或远端代理桥，完整保留 SSE 流式响应与 ASB 兼容。</td>
             <td>无需额外配置，纯浏览器开箱即用。</td>
           </tr>
 
           <tr>
             <td><strong>图片处理（头像/角色卡/缩略图）</strong><br/><span class="muted">/thumbnail, /api/avatars/*, /api/characters/import</span></td>
             <td><span class="badge b-ok">可用</span></td>
-            <td></td>
+            <td>浏览器原生 createImageBitmap + OffscreenCanvas 适配替代原版 Jimp。</td>
             <td>无需额外配置，纯浏览器开箱即用。</td>
           </tr>
 
           <tr>
             <td><strong>宿主机独占能力（Git 扩展安装 / 本地子进程 / 局域网监听）</strong><br/><span class="muted">/api/extensions/install, /api/plugins/*</span></td>
             <td><span class="badge b-bad">需后端 (501)</span></td>
-            <td></td>
+            <td>物理受限于浏览器沙箱，模块边界显式熔断并引导连接原生后端。</td>
             <td>无需额外配置，纯浏览器开箱即用。</td>
           </tr>
           </tbody>

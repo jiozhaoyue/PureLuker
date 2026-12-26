@@ -88,11 +88,16 @@ export class PureLukerVfs {
   private overlayDirs = new Set<string>();
   private tombstones = new Set<string>();
   private metas = new Map<string, VfsMeta>();
-  private dirtyPaths = new Set<string>();
+  private dirtyVersions = new Map<string, number>();
+  private writeSeq = 0;
   private db: IDBPDatabase | null = null;
   private dbName = 'pureluker';
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
+  private flushRetryTimer: ReturnType<typeof setTimeout> | null = null;
+  private flushRetryCount = 0;
   private flushPromise: Promise<void> | null = null;
+  private lastFlushError: string | null = null;
+  private lifecycleHooked = false;
   private fds = new Map<number, { path: string; pos: number; flags: string }>();
   private nextFd = 10;
 
@@ -125,17 +130,19 @@ export class PureLukerVfs {
     }
   }
 
-  async hydrate(dbName = 'pureluker'): Promise<void> {
+  async hydrate(dbName = 'pureluker', openDbFn: typeof openDB = openDB): Promise<void> {
     this.dbName = dbName;
-    if (typeof indexedDB === 'undefined') return;
+    if (typeof indexedDB === 'undefined' && openDbFn === openDB) return;
     try {
-      this.db = await openDB(dbName, 1, {
+      this.db = await openDbFn(dbName, 1, {
         upgrade(db) {
           if (!db.objectStoreNames.contains('vfs')) {
             db.createObjectStore('vfs', { keyPath: 'path' });
           }
         },
       });
+      this.lastFlushError = null;
+      this.hookBrowserLifecycleFlush();
       const entries = (await this.db.getAll('vfs')) as PersistedEntry[];
       for (const e of entries) {
         const p = this.norm(e.path);
@@ -156,13 +163,37 @@ export class PureLukerVfs {
         }
       }
     } catch (err) {
+      this.db = null;
+      this.lastFlushError = err instanceof Error ? err.message : String(err);
       console.warn('[PureLuker VFS] IndexedDB hydrate fallback to memory-only:', err);
     }
   }
 
+  private hookBrowserLifecycleFlush(): void {
+    if (this.lifecycleHooked) return;
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    this.lifecycleHooked = true;
+    const onHiddenOrLeave = () => {
+      void this.flush();
+    };
+    window.addEventListener('pagehide', onHiddenOrLeave);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') onHiddenOrLeave();
+    });
+  }
+
+  getHealth(): { persistence: 'indexeddb' | 'memory-fallback'; pendingWrites: number; lastError: string | null } {
+    return {
+      persistence: this.db ? 'indexeddb' : 'memory-fallback',
+      pendingWrites: this.dirtyVersions.size,
+      lastError: this.lastFlushError,
+    };
+  }
+
   private markDirty(p: string): void {
     if (p.startsWith('/tmp')) return;
-    this.dirtyPaths.add(p);
+    this.writeSeq += 1;
+    this.dirtyVersions.set(p, this.writeSeq);
     if (!this.db) return;
     if (this.flushTimer) return;
     this.flushTimer = setTimeout(() => {
@@ -172,22 +203,25 @@ export class PureLukerVfs {
   }
 
   async flush(): Promise<void> {
-    if (!this.db || this.dirtyPaths.size === 0) return;
+    if (!this.db || this.dirtyVersions.size === 0) return;
     if (this.flushTimer) {
       clearTimeout(this.flushTimer);
       this.flushTimer = null;
     }
+    if (this.flushRetryTimer) {
+      clearTimeout(this.flushRetryTimer);
+      this.flushRetryTimer = null;
+    }
     if (this.flushPromise) {
       await this.flushPromise;
-      if (this.dirtyPaths.size === 0) return;
+      if (this.dirtyVersions.size === 0) return;
     }
-    const paths = Array.from(this.dirtyPaths);
-    this.dirtyPaths.clear();
+    const batch = Array.from(this.dirtyVersions.entries());
     const run = async () => {
       if (!this.db) return;
       const tx = this.db.transaction('vfs', 'readwrite');
       const store = tx.objectStore('vfs');
-      for (const p of paths) {
+      for (const [p] of batch) {
         if (this.tombstones.has(p)) {
           await store.put({ path: p, kind: 'tombstone', mtimeMs: Date.now(), birthtimeMs: Date.now() } satisfies PersistedEntry);
         } else if (this.overlayFiles.has(p)) {
@@ -207,9 +241,31 @@ export class PureLukerVfs {
         }
       }
       await tx.done;
+      // Clear only entries whose write version has not advanced during async flush
+      for (const [p, ver] of batch) {
+        if (this.dirtyVersions.get(p) === ver) {
+          this.dirtyVersions.delete(p);
+        }
+      }
+      this.flushRetryCount = 0;
+      this.lastFlushError = null;
     };
     this.flushPromise = run().catch((err) => {
-      console.warn('[PureLuker VFS] IndexedDB flush failed:', err);
+      this.lastFlushError = err instanceof Error ? err.message : String(err);
+      this.flushRetryCount = Math.min(this.flushRetryCount + 1, 6);
+      const delay = Math.min(5000, 150 * (2 ** (this.flushRetryCount - 1)));
+      if (this.dirtyVersions.size > 0 && !this.flushRetryTimer) {
+        this.flushRetryTimer = setTimeout(() => {
+          this.flushRetryTimer = null;
+          void this.flush();
+        }, delay);
+      }
+      if (typeof globalThis.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+        globalThis.dispatchEvent(new CustomEvent('pureluker:vfs-flush-error', {
+          detail: { error: this.lastFlushError, pendingWrites: this.dirtyVersions.size },
+        }));
+      }
+      console.warn('[PureLuker VFS] IndexedDB flush failed (dirty paths retained for retry):', err);
     }).finally(() => {
       this.flushPromise = null;
     });
@@ -418,6 +474,9 @@ export class PureLukerVfs {
     const oldP = this.norm(oldRaw);
     const newP = this.norm(newRaw);
     if (oldP === newP) return;
+    if (newP.startsWith(`${oldP}/`)) {
+      throw makeFsError(this.hasFile(oldP) ? 'ENOTDIR' : 'EINVAL', 'cannot rename path into itself', newP);
+    }
     if (this.hasFile(oldP)) {
       const bytes = this.getFileBytes(oldP)!;
       const parent = path.dirname(newP);
@@ -615,10 +674,20 @@ export class PureLukerVfs {
   }
 
   resetWritable(): void {
+    if (this.flushTimer) {
+      clearTimeout(this.flushTimer);
+      this.flushTimer = null;
+    }
+    if (this.flushRetryTimer) {
+      clearTimeout(this.flushRetryTimer);
+      this.flushRetryTimer = null;
+    }
+    this.flushRetryCount = 0;
+    this.lastFlushError = null;
     this.overlayFiles.clear();
     this.overlayDirs.clear();
     this.tombstones.clear();
-    this.dirtyPaths.clear();
+    this.dirtyVersions.clear();
   }
 }
 

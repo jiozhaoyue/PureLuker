@@ -41,6 +41,7 @@ jobs:
             args: '--target x86_64-apple-darwin'
             name: macos-x64
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with:
@@ -78,3 +79,4 @@ jobs:
           name: desktop-${{ matrix.name }}
           path: out/*
           if-no-files-found: error
+          retention-days: 7

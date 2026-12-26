@@ -114,9 +114,24 @@ export function createRuntimeEsbuildPlugin(upstreamDirAbs) {
           return { path: 'virtual:whitelist', namespace: 'pl-virtual' };
         }
       });
-      build.onResolve({ filter: /lan-listener\.js$/ }, (args) => {
+      build.onResolve({ filter: /(?:^|\/)lan-listener\.js$/ }, (args) => {
         if (args.importer.startsWith(upstreamDirAbs)) {
-          return { path: 'virtual:lan-listener', namespace: 'pl-virtual' };
+          return { path: path.join(shimsDir, 'lan-listener.ts') };
+        }
+      });
+      build.onResolve({ filter: /(?:^|\/)fetch-patch\.js$/ }, (args) => {
+        if (args.importer.startsWith(upstreamDirAbs)) {
+          return { path: path.join(shimsDir, 'fetch-patch.ts') };
+        }
+      });
+      build.onResolve({ filter: /(?:^|\/)update-settings\.js$/ }, (args) => {
+        if (args.importer.startsWith(upstreamDirAbs)) {
+          return { path: path.join(shimsDir, 'update-settings.ts') };
+        }
+      });
+      build.onResolve({ filter: /(?:^|\/)updater\.js$/ }, (args) => {
+        if (args.importer.startsWith(upstreamDirAbs)) {
+          return { path: path.join(shimsDir, 'updater.ts') };
         }
       });
       build.onResolve({ filter: /engines\/(sqlite|mysql|postgres)-engine\.js$/ }, (args) => {
@@ -153,12 +168,6 @@ export function createRuntimeEsbuildPlugin(upstreamDirAbs) {
         }
         if (args.path === 'virtual:whitelist') {
           return { contents: `export default function getWhitelistMiddleware() { return (_req, _res, next) => next(); }`, resolveDir: ROOT };
-        }
-        if (args.path === 'virtual:lan-listener') {
-          return {
-            contents: `export const managedLanListener = { start: async () => {}, stop: async () => {}, getStatus: () => ({ running: false }) }; export function configureManagedLanListener() {} export function createManagedProtocolApp() { return null; } export function createOfferFailureRateLimiter() { return (_req, _res, next) => next(); }`,
-            resolveDir: ROOT,
-          };
         }
         if (args.path === 'virtual:unavailable-db') {
           return {

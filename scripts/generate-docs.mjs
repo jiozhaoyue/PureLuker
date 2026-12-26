@@ -45,7 +45,7 @@ export async function generateDocsSite() {
           <tr>
             <td><strong>${esc(c.labelZh)}</strong><br/><span class="muted">${esc(c.routePrefixes.slice(0, 4).join(', '))}${c.routePrefixes.length > 4 ? ' …' : ''}</span></td>
             <td>${BADGE[c.status] ?? BADGE.degraded}</td>
-            <td>${esc(c.reasonZh)}</td>
+            <td>${esc(c.detailZh)}</td>
             <td>${esc(c.workaroundZh || '无需额外配置，纯浏览器开箱即用。')}</td>
           </tr>`,
   ).join('\n');

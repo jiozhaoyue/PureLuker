@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import ts from 'typescript';
 import { loadTarget, ROOT } from './targets.mjs';
 
 const target = loadTarget();
@@ -74,7 +75,7 @@ function normalizePosix(p) {
 
 // Optional heavy lazy-loaded chunks, redundant legacy fonts, and dev-only files excluded from default Lite single-file HTML.
 // Pass --full or --flavor=full to embed everything for strictly air-gapped offline archives.
-const OPTIONAL_HEAVY_RE = /^(?:tiktoken\.browser\.js|just-bash\.browser\.js|pure-shim\.js|AGENTS\.md|global\.d\.ts|jsconfig\.json|lib-bundle-(?:core|optional|codemirror)\.js|scripts\/extensions\/tts\/lib\/kokoro\.web\.js|lib\/pdf\.worker\.min\.mjs|lib\/pdf\.min\.mjs|webfonts\/NotoSans(?:Mono)?\/.*|webfonts\/.*\.(?:woff|ttf))$/;
+const OPTIONAL_HEAVY_RE = /^(?:(?:_assets\/f\/[^/]+\/)?(?:lib\/pdf\.worker\.min\.mjs|lib\/pdf\.min\.mjs|scripts\/extensions\/tts\/lib\/kokoro\.web\.js)|_assets\/lazy\.pdf(?:-worker)?-min\.[^/]+\.js|tiktoken\.browser\.js|just-bash\.browser\.js|pure-shim\.js|_assets\/asset-manifest\.json|AGENTS\.md|global\.d\.ts|jsconfig\.json|lib-bundle-(?:core|optional|codemirror)\.js|webfonts\/NotoSans(?:Mono)?\/.*|webfonts\/.*\.(?:woff|ttf))$/;
 
 const allAbsFiles = walkAllFiles(distWeb)
   .sort()
@@ -109,30 +110,56 @@ function resolveVfsSpecifier(fromRel, spec) {
   return null;
 }
 
-// Dynamically rewrite static ESM imports/exports to canonical "pl-vfs/<rel>" specifiers
-// so blob: ESM modules resolve every nested import cleanly via <script type="importmap">.
-const STATIC_IMPORT_RE = /(\b(?:import|export)\s+(?:[^'"`]*?\s+from\s+)?)(['"])([^'"\n]+)\2/g;
-const DYNAMIC_IMPORT_RE = /(\bimport\s*\(\s*)(['"])([^'"\n]+)\2(\s*\))/g;
-
+// Rewrite static ESM imports/exports and dynamic import() via TypeScript AST
+// so blob: ESM modules resolve every nested import cleanly without fragile regex hacks.
 function rewriteJsImports(relPath, code) {
-  let out = code.replace(STATIC_IMPORT_RE, (full, pre, quote, spec) => {
-    const resolved = resolveVfsSpecifier(relPath, spec);
-    if (!resolved) return full;
-    return `${pre}${quote}pl-vfs/${resolved}${quote}`;
-  });
-  out = out.replace(DYNAMIC_IMPORT_RE, (full, pre, quote, spec, post) => {
-    const resolved = resolveVfsSpecifier(relPath, spec);
-    if (!resolved) return full;
-    return `${pre}${quote}pl-vfs/${resolved}${quote}${post}`;
-  });
-  // Rewrite runtime dynamic import(expr) so blob: modules can dynamically import VFS paths (e.g. built-in extensions)
-  out = out.replace(
-    /(?<![.\w$])\bimport\s*\((?!\s*['"]pl-vfs\/)((?:[^()\n;{}]|\([^()\n;{}]*\))+)\)(?!\s*\{)/g,
-    (full, expr) => {
-      if (expr.includes('__PL_RESOLVE_IMPORT__')) return full;
-      return `import((globalThis.__PL_RESOLVE_IMPORT__||((x)=>x))(${expr}))`;
-    },
-  );
+  const sf = ts.createSourceFile(relPath, code, ts.ScriptTarget.ESNext, false, ts.ScriptKind.JS);
+  const edits = [];
+
+  const queueLiteralRewrite = (lit) => {
+    const resolved = resolveVfsSpecifier(relPath, lit.text);
+    if (!resolved) return;
+    edits.push({
+      start: lit.getStart(sf) + 1,
+      end: lit.getEnd() - 1,
+      text: `pl-vfs/${resolved}`,
+    });
+  };
+
+  const visit = (node) => {
+    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteralLike(node.moduleSpecifier)) {
+      queueLiteralRewrite(node.moduleSpecifier);
+    } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword && node.arguments.length >= 1) {
+      const arg0 = node.arguments[0];
+      if (ts.isStringLiteralLike(arg0)) {
+        queueLiteralRewrite(arg0);
+      } else {
+        const start = arg0.getStart(sf);
+        const end = arg0.getEnd();
+        const expr = code.slice(start, end);
+        if (!expr.includes('__PL_RESOLVE_IMPORT__')) {
+          edits.push({
+            start,
+            end,
+            text: `(globalThis.__PL_RESOLVE_IMPORT__||((x)=>x))(${expr})`,
+          });
+          return;
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+
+  visit(sf);
+  if (edits.length === 0) return code;
+  edits.sort((a, b) => b.start - a.start);
+  let out = code;
+  let lastStart = Infinity;
+  for (const edit of edits) {
+    if (edit.end > lastStart) continue;
+    out = out.slice(0, edit.start) + edit.text + out.slice(edit.end);
+    lastStart = edit.start;
+  }
   return out;
 }
 
@@ -520,6 +547,7 @@ html,body{margin:0;padding:0;background:#1a1a1e;color:#e4e4e7;font-family:system
     for (const node of Array.from(parsed.head.children)) {
       if (node.tagName === 'BASE') continue;
       if (node.tagName === 'SCRIPT') {
+        if ((node.getAttribute('type') || '').toLowerCase() === 'importmap') continue;
         scriptsToRun.push(node);
         continue;
       }

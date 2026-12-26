@@ -1,17 +1,9 @@
-name: SillyTavern Target (/st/ Decoupled)
+name: SillyTavern Target (/st/ Scheduled Verify)
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'src/shim/**'
-      - 'src/runtime/**'
-      - 'scripts/**'
-      - 'targets/sillytavern*'
-      - 'shim/route-manifest.sillytavern.json'
-      - '.github/workflows/sillytavern.yml'
   schedule:
-    - cron: '0 7 * * *'
+    # Off-peak UTC 07:19 daily
+    - cron: '19 7 * * *'
   workflow_dispatch:
 
 concurrency:
@@ -23,32 +15,7 @@ permissions:
 
 jobs:
   verify-st:
-    runs-on: ubuntu-latest
-    env:
-      PURELUKER_TARGET: sillytavern
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - run: node scripts/fetch-upstream.mjs --target=sillytavern
-      - name: Install upstream JS dependencies (no native builds)
-        run: |
-          if [ -f .upstream-sillytavern/package-lock.json ]; then
-            (cd .upstream-sillytavern && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
-          fi
-      - name: Contract check, build & Chromium subpath E2E (/st/)
-        run: |
-          npm run typecheck
-          node scripts/scan-contracts.mjs --target=sillytavern --update
-          node scripts/build.mjs --target=sillytavern
-          node scripts/e2e-verify.mjs --target=sillytavern
-      - uses: actions/upload-artifact@v4
-        with:
-          name: sillytavern-web-dist
-          path: dist/sillytavern
-          if-no-files-found: error
+    uses: ./.github/workflows/_build-web.yml
+    with:
+      target: sillytavern
+      build_singlefile: false

@@ -55,5 +55,7 @@ describe('VFS host-sync snapshot & remote sync', () => {
     expect(res.imported).toBe(1);
     const restored = Buffer.from(dstVfs.map.get('/app/data/default-user/settings.json')!, 'base64').toString('utf8');
     expect(restored).toBe('{"theme":"Dark"}');
+
+    await expect(dstSync.importSnapshot({ schema: 'wrong' as any, targetId: 'luker', dbName: 'x', exportedAt: '', files: {} })).rejects.toThrow(/Invalid snapshot/);
   });
 });

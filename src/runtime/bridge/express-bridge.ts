@@ -34,6 +34,25 @@ class MemoryCookieJar {
 
 export function createExpressBridge(app: ExpressAppLike) {
   const cookieJar = new MemoryCookieJar();
+  const appAny = app as any;
+  if (appAny?.response && !Object.prototype.isPrototypeOf.call(ServerResponse.prototype, appAny.response)) {
+    const resProto = Object.create(ServerResponse.prototype);
+    const parentProto = Object.getPrototypeOf(appAny.response);
+    if (parentProto && parentProto !== Object.prototype) {
+      Object.defineProperties(resProto, Object.getOwnPropertyDescriptors(parentProto));
+    }
+    Object.defineProperties(resProto, Object.getOwnPropertyDescriptors(appAny.response));
+    appAny.response = resProto;
+  }
+  if (appAny?.request && !Object.prototype.isPrototypeOf.call(IncomingMessage.prototype, appAny.request)) {
+    const reqProto = Object.create(IncomingMessage.prototype);
+    const parentProto = Object.getPrototypeOf(appAny.request);
+    if (parentProto && parentProto !== Object.prototype) {
+      Object.defineProperties(reqProto, Object.getOwnPropertyDescriptors(parentProto));
+    }
+    Object.defineProperties(reqProto, Object.getOwnPropertyDescriptors(appAny.request));
+    appAny.request = reqProto;
+  }
 
   async function handleRequest(request: Request): Promise<Response> {
     const url = new URL(request.url, 'http://127.0.0.1');

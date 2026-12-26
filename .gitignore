@@ -1,8 +1,12 @@
 .upstream/
 .upstream-*/
 dist/
+out/
 node_modules/
 *.log
 .DS_Store
 src-tauri/target/
 src-tauri/gen/
+apps/vscode-extension/out/
+apps/vscode-extension/media/
+.cache/

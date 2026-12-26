@@ -2,6 +2,8 @@ import { Buffer } from 'buffer';
 import { vfs } from '../vfs/index.js';
 import { createExpressBridge } from '../bridge/express-bridge.js';
 import { loadBrowserServerPlugins } from '../plugins/browser-plugin-loader.js';
+import { installGitHubExtensionViaCorsApi, parseGitHubRepoUrl } from '../shims/github-archive-installer.js';
+import * as path from '../shims/path.js';
 
 if (!(globalThis as any).global) (globalThis as any).global = globalThis;
 if (typeof (globalThis as any).setImmediate !== 'function') {
@@ -11,18 +13,21 @@ if (typeof (globalThis as any).clearImmediate !== 'function') {
   (globalThis as any).clearImmediate = (id: any) => clearTimeout(id);
 }
 
-import { initConfig } from '../../../.upstream/src/config-init.js';
-import {
-  setGlobalExtensionsDirectory,
-  setServerPluginsDirectory,
-  setBackupsDirectory,
-} from '../../../.upstream/src/constants.js';
-
 export interface BootedBackend {
   handleRequest: (req: Request) => Promise<Response>;
   vfs: typeof vfs;
   flush: () => Promise<void>;
   targetId: 'luker' | 'sillytavern';
+}
+
+function hasCorsTransportAvailable(): boolean {
+  try {
+    const fn = (globalThis as Record<string, any>).__PURELUKER_DETECT_CORS__;
+    if (typeof fn === 'function') {
+      return Boolean(fn()?.cors);
+    }
+  } catch {}
+  return false;
 }
 
 export async function bootLukerBackend(opts: {
@@ -51,6 +56,7 @@ export async function bootLukerBackend(opts: {
     enableIPv4: true,
     enableIPv6: false,
     enableKeepAlive: true,
+    enableCorsProxy: true,
     globalExtensionsPath: '/app/public/scripts/extensions/third-party',
     serverPluginsPath: '/app/plugins',
     backupsPath: '/app/backups',
@@ -62,15 +68,31 @@ export async function bootLukerBackend(opts: {
   };
   (globalThis as any).COMMAND_LINE_ARGS = cliArgs;
 
-  setGlobalExtensionsDirectory(cliArgs.globalExtensionsPath);
-  setServerPluginsDirectory(cliArgs.serverPluginsPath);
-  setBackupsDirectory(cliArgs.backupsPath);
+  // Dynamic imports ensure VFS overlay & configPath are initialized BEFORE upstream modules evaluate getConfigValue()
+  const constantsMod = await import('../../../.upstream/src/constants.js');
+  const configInitMod = await import('../../../.upstream/src/config-init.js');
 
-  initConfig(cliArgs.configPath);
+  constantsMod.setGlobalExtensionsDirectory(cliArgs.globalExtensionsPath);
+  constantsMod.setServerPluginsDirectory(cliArgs.serverPluginsPath);
+  constantsMod.setBackupsDirectory(cliArgs.backupsPath);
 
-  const usersMod = await import('../../../.upstream/src/users.js');
-  const storageMod = await import('../../../.upstream/src/storage/index.js');
-  const createAppMod = await import('../../../.upstream/src/server/create-app.js');
+  configInitMod.initConfig(cliArgs.configPath);
+
+  const [
+    usersMod,
+    storageMod,
+    contentManagerMod,
+    createAppMod,
+    privateEndpointsMod,
+    corsProxyMod,
+  ] = await Promise.all([
+    import('../../../.upstream/src/users.js'),
+    import('../../../.upstream/src/storage/index.js'),
+    import('../../../.upstream/src/endpoints/content-manager.js'),
+    import('../../../.upstream/src/server/create-app.js'),
+    import('../../../.upstream/src/server/private-endpoints.js'),
+    import('../../../.upstream/src/middleware/corsProxy.js'),
+  ]);
 
   await usersMod.initUserStorage(dataRoot);
   usersMod.ensurePublicDirectoriesExist();
@@ -79,11 +101,102 @@ export async function bootLukerBackend(opts: {
   } as any);
   usersMod.getUserDirectories('default-user');
 
+  // Seed upstream default content (user-default.png, settings.json, themes, presets, etc.)
+  try {
+    const directories = await usersMod.getUserDirectoriesList();
+    await contentManagerMod.checkForNewContent(directories);
+  } catch (err) {
+    console.warn('[PureLuker] Initial content seeding warning:', err);
+  }
+
+  // Guarantee default user avatar exists inside default-user/User Avatars/ for /thumbnail?type=persona
+  const defaultUserAvatarDst = '/app/data/default-user/User Avatars/user-default.png';
+  if (!vfs.existsSync(defaultUserAvatarDst)) {
+    const seedAvatar = vfs.existsSync('/app/default/content/user-default.png')
+      ? '/app/default/content/user-default.png'
+      : vfs.existsSync('/app/public/img/user-default.png')
+        ? '/app/public/img/user-default.png'
+        : null;
+    if (seedAvatar) {
+      vfs.mkdirSync('/app/data/default-user/User Avatars', { recursive: true });
+      vfs.writeFileSync(defaultUserAvatarDst, vfs.readFileSync(seedAvatar));
+    }
+  }
+
+  const corsProxyMiddleware = corsProxyMod.default;
   const { app, apply404Middleware } = await createAppMod.createServerApp({
     cliArgs: cliArgs as any,
     dataRoot,
     configureLanListener: false,
     mountPrivateEndpoints: true,
+    setupPrivateEndpointsImpl: (targetApp: any) => {
+      // Compatibility alias for extensions (e.g. LittleWhiteBox) probing /cors/<url>
+      targetApp.all('/cors/:url(*)', (req: any, res: any, next: any) => {
+        if (!req.params?.url && typeof req.originalUrl === 'string') {
+          req.params = { ...(req.params || {}), url: req.originalUrl.replace(/^\/cors\//, '') };
+        }
+        return corsProxyMiddleware(req, res, next);
+      });
+
+      // Browser-native CORS guard & GitHub REST/Raw installer when running on static hosting without a CORS proxy
+      targetApp.post('/api/extensions/install', async (req: any, res: any, next: any) => {
+        if (hasCorsTransportAvailable()) {
+          return next();
+        }
+        const rawUrl = String(req.body?.url || '').trim();
+        if (!rawUrl) {
+          return next();
+        }
+        const parsedGh = parseGitHubRepoUrl(rawUrl);
+        if (!parsedGh) {
+          try {
+            const u = new URL(rawUrl);
+            if (u.hostname === '127.0.0.1' || u.hostname === 'localhost' || u.hostname === '::1') {
+              return next();
+            }
+          } catch {}
+          return res.status(422).json({
+            error: '当前为纯静态网页直连模式，目标 Git 仓库不支持浏览器 CORS；请配置远程 CORS 代理、安装浏览器扩展桥或使用 GitHub 仓库链接。',
+            code: 'CORS_PROXY_REQUIRED',
+          });
+        }
+
+        try {
+          const isGlobal = Boolean(req.body?.global);
+          const branch = typeof req.body?.branch === 'string' ? req.body.branch.trim() : undefined;
+          const shouldReplace = req.body?.replace === true;
+          const basePath = isGlobal ? constantsMod.PUBLIC_DIRECTORIES.globalExtensions : req.user.directories.extensions;
+          const dirName = parsedGh.repo;
+          const extPath = path.join(basePath, dirName);
+
+          if (vfs.existsSync(extPath) && !shouldReplace) {
+            return res.status(409).send(`Directory already exists at ${extPath}`);
+          }
+          if (vfs.existsSync(extPath)) {
+            vfs.rmSync(extPath, { recursive: true, force: true });
+          }
+          vfs.mkdirSync(basePath, { recursive: true });
+
+          const result = await installGitHubExtensionViaCorsApi({
+            url: rawUrl,
+            targetDir: extPath,
+            branch,
+          });
+          return res.send({
+            version: result.version,
+            author: result.author,
+            display_name: result.display_name,
+            extensionPath: extPath,
+            folderName: path.basename(extPath),
+          });
+        } catch (err: any) {
+          const status = Number(err?.statusCode) || 502;
+          return res.status(status).send(err?.message || 'GitHub extension install failed');
+        }
+      });
+
+      privateEndpointsMod.setupPrivateEndpoints(targetApp);
+    },
   });
   app.set('etag', false);
   const pluginReports = await loadBrowserServerPlugins(app as any, cliArgs.serverPluginsPath);

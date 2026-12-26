@@ -33,9 +33,30 @@ interface HostBridgeLike {
   webview?: { isSupported?: () => boolean };
 }
 
+export interface RemoteProxyTransport {
+  isActive: () => boolean;
+  fetchResponse: (
+    url: string,
+    init: { method?: string; headers?: Record<string, string>; body?: string | Uint8Array; signal?: AbortSignal },
+  ) => Promise<Response>;
+}
+
 const HOST_BRIDGE_WRAPPER_TAG = Symbol.for('pureluker.smartFetchWrapper');
+const rawNativeFetch: typeof fetch | null =
+  typeof globalThis.fetch === 'function' ? globalThis.fetch.bind(globalThis) : null;
 let savedExternalBridge: HostBridgeLike | null = null;
+let remoteProxyTransport: RemoteProxyTransport | null = null;
 let requestCounter = 0;
+
+export function setRemoteProxyTransport(provider: RemoteProxyTransport | null): void {
+  remoteProxyTransport = provider;
+}
+
+function getDirectFetch(): typeof fetch {
+  if (rawNativeFetch) return rawNativeFetch;
+  if (typeof globalThis.fetch === 'function') return globalThis.fetch.bind(globalThis);
+  throw new Error('No fetch implementation available');
+}
 
 function nextRequestId(): string {
   requestCounter += 1;
@@ -112,7 +133,7 @@ function getTauriInvoke(): ((cmd: string, args: Record<string, unknown>) => Prom
   return null;
 }
 
-function getConfiguredProxy(init?: SmartFetchInit): { proxyUrl: string; proxyKey: string } {
+export function getConfiguredProxy(init?: SmartFetchInit): { proxyUrl: string; proxyKey: string } {
   const proxyUrl =
     init?.proxyUrl ||
     (typeof localStorage !== 'undefined' ? localStorage.getItem('pureluker_cors_proxy_url') || '' : '');
@@ -120,6 +141,20 @@ function getConfiguredProxy(init?: SmartFetchInit): { proxyUrl: string; proxyKey
     init?.proxyKey ||
     (typeof localStorage !== 'undefined' ? localStorage.getItem('pureluker_cors_proxy_key') || '' : '');
   return { proxyUrl, proxyKey };
+}
+
+export function setConfiguredProxy(proxyUrl: string, proxyKey: string): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const cleanUrl = proxyUrl.trim();
+    const cleanKey = proxyKey.trim();
+    if (cleanUrl) localStorage.setItem('pureluker_cors_proxy_url', cleanUrl);
+    else localStorage.removeItem('pureluker_cors_proxy_url');
+    if (cleanKey) localStorage.setItem('pureluker_cors_proxy_key', cleanKey);
+    else localStorage.removeItem('pureluker_cors_proxy_key');
+  } catch {
+    // ignore storage errors
+  }
 }
 
 function headersObjToPlain(h: unknown): Record<string, string> {
@@ -147,6 +182,7 @@ export function detectActiveCorsTransport(): {
   if (getTauriInvoke()) return { cors: true, transport: 'host-native' };
   if (g.PureLukerHarmonyProxy?.forward) return { cors: true, transport: 'host-native' };
   if (resolveQueryProxy()) return { cors: true, transport: 'stateless-proxy' };
+  if (remoteProxyTransport?.isActive()) return { cors: true, transport: 'remote-proxy' };
   const ext = getExternalBridge();
   if (ext) {
     const extCaps = typeof ext.capabilities === 'function' ? ext.capabilities() : null;
@@ -206,7 +242,7 @@ export async function smartFetch(url: string, init: SmartFetchInit = {}): Promis
   // 1d. VS Code extension loopback token proxy
   const qProxy = resolveQueryProxy();
   if (qProxy) {
-    const res = await fetch(qProxy.url, {
+    const res = await getDirectFetch()(qProxy.url, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -216,6 +252,17 @@ export async function smartFetch(url: string, init: SmartFetchInit = {}): Promis
       signal: init.signal,
     });
     return makeResp(res.status, headersObjToPlain(res.headers), new Uint8Array(await res.arrayBuffer()), 'vscode-proxy');
+  }
+
+  // 1e. Connected PT/PL v1 remote backend proxy
+  if (remoteProxyTransport?.isActive()) {
+    const rawRes = await remoteProxyTransport.fetchResponse(url, {
+      method,
+      headers,
+      body: method === 'GET' || method === 'HEAD' ? undefined : (isBinaryBody ? (init.body as Uint8Array) : bodyStr),
+      signal: init.signal,
+    });
+    return makeResp(rawRes.status, headersObjToPlain(rawRes.headers), new Uint8Array(await rawRes.arrayBuffer()), 'remote-proxy');
   }
 
   // 2. External Browser Extension / Userscript CORS Bridge (never recurse into our own wrapper)
@@ -234,7 +281,7 @@ export async function smartFetch(url: string, init: SmartFetchInit = {}): Promis
   const { proxyUrl, proxyKey } = getConfiguredProxy(init);
   if (proxyUrl) {
     const endpoint = proxyUrl.endsWith('/v1/proxy') ? proxyUrl : `${proxyUrl.replace(/\/+$/, '')}/v1/proxy`;
-    const res = await fetch(endpoint, {
+    const res = await getDirectFetch()(endpoint, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -246,8 +293,8 @@ export async function smartFetch(url: string, init: SmartFetchInit = {}): Promis
     return makeResp(res.status, headersObjToPlain(res.headers), new Uint8Array(await res.arrayBuffer()), 'remote-proxy');
   }
 
-  // 4. Direct browser fetch
-  const res = await fetch(url, {
+  // 4. Direct browser fetch (bypassing any frontend/extension monkey-patches)
+  const res = await getDirectFetch()(url, {
     method,
     headers,
     body: method === 'GET' || method === 'HEAD' ? undefined : (init.body as BodyInit | undefined),
@@ -363,10 +410,18 @@ export async function smartFetchResponse(url: string, init: SmartFetchInit = {})
   // Direct / proxy / extension-bridge streaming pass-through without buffering
   const qProxy = resolveQueryProxy();
   if (qProxy) {
-    return await fetch(qProxy.url, {
+    return await getDirectFetch()(qProxy.url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(qProxy.key ? { 'X-PureLuker-Proxy-Key': qProxy.key } : {}) },
       body: JSON.stringify({ url, method, headers, body: bodyStr, bodyBase64 }),
+      signal: init.signal,
+    });
+  }
+  if (remoteProxyTransport?.isActive()) {
+    return await remoteProxyTransport.fetchResponse(url, {
+      method,
+      headers,
+      body: method === 'GET' || method === 'HEAD' ? undefined : (init.body instanceof Uint8Array ? init.body : bodyStr),
       signal: init.signal,
     });
   }
@@ -382,7 +437,7 @@ export async function smartFetchResponse(url: string, init: SmartFetchInit = {})
   const { proxyUrl, proxyKey } = getConfiguredProxy(init);
   if (proxyUrl) {
     const endpoint = proxyUrl.endsWith('/v1/proxy') ? proxyUrl : `${proxyUrl.replace(/\/+$/, '')}/v1/proxy`;
-    return await fetch(endpoint, {
+    return await getDirectFetch()(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(proxyKey ? { 'X-PureLuker-Proxy-Key': proxyKey } : {}) },
       body: JSON.stringify({ url, method, headers, body: bodyStr, bodyBase64 }),
@@ -400,7 +455,7 @@ export async function smartFetchResponse(url: string, init: SmartFetchInit = {})
     return new Response(noBody ? null : (sfRes.bodyBytes as BodyInit), { status: sfRes.status || 200, headers: outHeaders });
   }
 
-  return await fetch(url, {
+  return await getDirectFetch()(url, {
     method,
     headers,
     body: method === 'GET' || method === 'HEAD' ? undefined : (init.body as BodyInit | undefined),

@@ -8,6 +8,12 @@ import type { RemoteBackendClient } from './remote-backend-client.js';
 import type { NativeBackendClient } from './native-backend-client.js';
 import type { HostSyncApi } from './host-sync.js';
 import { tLocale } from './i18n.js';
+import {
+  detectActiveCorsTransport,
+  getConfiguredProxy,
+  installGlobalSmartFetch,
+  setConfiguredProxy,
+} from './smart-fetch.js';
 
 const UI_ROOT_ID = 'pureluker_generation_transport';
 const STYLE_ID = 'pureluker_generation_transport_style';
@@ -196,6 +202,16 @@ export function installTransportUi(
 
       <div class="pl-transport-panel" id="pl_sync_panel">
         <div class="pl-transport-row">
+          <span class="pl-transport-label">${tLocale('跨域代理 / 宿主桥', 'CORS Proxy / Bridge')}</span>
+          <span id="pl_cors_status" class="pl-transport-status" role="status" aria-live="polite"></span>
+        </div>
+        <div class="pl-transport-row">
+          <input id="pl_cors_proxy_url" class="text_pole" type="url" inputmode="url" autocomplete="off" style="flex:1 1 180px;min-width:140px;" placeholder="${tLocale('无状态 CORS 代理 URL (如 http://127.0.0.1:8787)', 'Stateless CORS Proxy URL (e.g. http://127.0.0.1:8787)')}" />
+          <input id="pl_cors_proxy_key" class="text_pole" type="password" autocomplete="off" style="flex:0 1 130px;min-width:90px;" placeholder="${tLocale('可选密钥', 'Optional Key')}" />
+          <button id="pl_cors_save" class="menu_button" type="button">${tLocale('保存代理', 'Save Proxy')}</button>
+          <button id="pl_cors_clear" class="menu_button" type="button">${tLocale('清除', 'Clear')}</button>
+        </div>
+        <div class="pl-transport-row">
           <span class="pl-transport-label">${tLocale('数据快照 / 宿主同步', 'Snapshot / Host Sync')}</span>
           <button id="pl_sync_export" class="menu_button" type="button">${tLocale('导出快照', 'Export')}</button>
           <button id="pl_sync_import_btn" class="menu_button" type="button">${tLocale('导入快照', 'Import')}</button>
@@ -268,6 +284,37 @@ export function installTransportUi(
       void nativeClient.connect().catch(() => undefined);
     });
 
+    const corsStatus = section.querySelector<HTMLElement>('#pl_cors_status')!;
+    const corsProxyUrl = section.querySelector<HTMLInputElement>('#pl_cors_proxy_url')!;
+    const corsProxyKey = section.querySelector<HTMLInputElement>('#pl_cors_proxy_key')!;
+    const corsSaveBtn = section.querySelector<HTMLButtonElement>('#pl_cors_save')!;
+    const corsClearBtn = section.querySelector<HTMLButtonElement>('#pl_cors_clear')!;
+
+    const refreshCorsBadge = () => {
+      const info = detectActiveCorsTransport();
+      corsStatus.dataset.status = info.cors ? 'connected' : 'disconnected';
+      corsStatus.textContent = info.cors
+        ? `${tLocale('跨域就绪', 'CORS Ready')}: ${info.transport}`
+        : `${tLocale('仅直连', 'Direct Fetch Only')} (${info.transport})`;
+    };
+    const savedProxy = getConfiguredProxy();
+    corsProxyUrl.value = savedProxy.proxyUrl;
+    corsProxyKey.value = savedProxy.proxyKey;
+    refreshCorsBadge();
+
+    corsSaveBtn.addEventListener('click', () => {
+      setConfiguredProxy(corsProxyUrl.value, corsProxyKey.value);
+      installGlobalSmartFetch();
+      refreshCorsBadge();
+    });
+    corsClearBtn.addEventListener('click', () => {
+      corsProxyUrl.value = '';
+      corsProxyKey.value = '';
+      setConfiguredProxy('', '');
+      installGlobalSmartFetch();
+      refreshCorsBadge();
+    });
+
     unsubscribe = state.subscribe((snap) => {
       if (modeSelect.value !== snap.mode) modeSelect.value = snap.mode;
       if (remoteUrl.value !== snap.remote.url) remoteUrl.value = snap.remote.url;
@@ -292,6 +339,7 @@ export function installTransportUi(
       );
 
       renderPanels(snap);
+      refreshCorsBadge();
     });
 
     const syncExportBtn = section.querySelector<HTMLButtonElement>('#pl_sync_export')!;

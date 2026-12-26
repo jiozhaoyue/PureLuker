@@ -18,6 +18,7 @@ permissions:
 jobs:
   build-harmony:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -58,3 +59,4 @@ jobs:
           name: harmony-package
           path: out/*
           if-no-files-found: error
+          retention-days: 7

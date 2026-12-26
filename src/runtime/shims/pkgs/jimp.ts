@@ -51,6 +51,15 @@ export class JimpImage {
   flip(): this { return this; }
   quality(q: number): this { this._quality = q; return this; }
 
+  clone(): JimpImage {
+    const copy = new JimpImage(new Uint8Array(this._rawBytes), this.bitmap.width, this.bitmap.height, this._mime);
+    copy._targetW = this._targetW;
+    copy._targetH = this._targetH;
+    copy._mode = this._mode;
+    copy._quality = this._quality;
+    return copy;
+  }
+
   async getBuffer(mime = 'image/png', opts?: { quality?: number }): Promise<Buffer> {
     const outMime = mime || this._mime || 'image/png';
     const q = (opts?.quality ?? this._quality) / 100;

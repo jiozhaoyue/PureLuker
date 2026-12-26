@@ -2,9 +2,15 @@ import { GenerationTransportState } from './transport-state.js';
 import { RemoteBackendClient } from './remote-backend-client.js';
 import { NativeBackendClient } from './native-backend-client.js';
 import { installTransportUi } from './transport-ui.js';
-import { installGlobalSmartFetch, smartFetchResponse } from './smart-fetch.js';
+import {
+  installGlobalSmartFetch,
+  smartFetchResponse,
+  detectActiveCorsTransport,
+  setRemoteProxyTransport,
+} from './smart-fetch.js';
 import { installMultiWebViewGlue } from './multi-webview.js';
 import { installDynamicBranding } from './branding.js';
+import { installUpdateCenterAdapter } from './update-center-adapter.js';
 import { createHostSyncApi, type VfsSyncHandle } from './host-sync.js';
 import { createWebPlatformApi } from './web-platform.js';
 import {
@@ -28,6 +34,29 @@ interface BootedBackendLike {
 
 const g = globalThis as Record<string, unknown>;
 g.JS_SHA256_NO_NODE_JS = true;
+// LAN HTTP origins lack crypto.randomUUID while keeping getRandomValues; polyfill safely for upstream/extensions.
+if (
+  typeof globalThis.crypto === 'object' &&
+  globalThis.crypto &&
+  typeof globalThis.crypto.randomUUID !== 'function' &&
+  typeof globalThis.crypto.getRandomValues === 'function'
+) {
+  try {
+    Object.defineProperty(globalThis.crypto, 'randomUUID', {
+      configurable: true,
+      value(): `${string}-${string}-${string}-${string}-${string}` {
+        const b = new Uint8Array(16);
+        globalThis.crypto.getRandomValues(b);
+        b[6] = (b[6] & 0x0f) | 0x40;
+        b[8] = (b[8] & 0x3f) | 0x80;
+        const hex = Array.from(b, (v) => v.toString(16).padStart(2, '0')).join('');
+        return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}` as `${string}-${string}-${string}-${string}-${string}`;
+      },
+    });
+  } catch {
+    // ignore non-configurable host crypto objects
+  }
+}
 const currentScriptSrc =
   typeof document !== 'undefined' ? (document.currentScript as HTMLScriptElement | null)?.src : null;
 const ASSET_BASE_URL = resolveAssetBaseUrl(currentScriptSrc, globalThis.location?.href || '');
@@ -149,8 +178,35 @@ if (HOST_MODE !== 'host') {
   const nativeClient = new NativeBackendClient(nativeFetch, transportState);
   const appVersion = typeof __PURELUKER_VERSION__ !== 'undefined' ? __PURELUKER_VERSION__ : '0.0.1';
 
-  // Wire upstream backend's outbound node-fetch to remote PT/PL v1 proxy or unified smartFetch
-  // (Tauri / HarmonyOS / VS Code loopback proxy / external CORS extension bridge / stateless proxy / direct).
+  const toBase64 = (bytes: Uint8Array): string => {
+    let bin = '';
+    const step = 0x8000;
+    for (let i = 0; i < bytes.length; i += step) {
+      bin += String.fromCharCode(...bytes.subarray(i, i + step));
+    }
+    return btoa(bin);
+  };
+
+  setRemoteProxyTransport({
+    isActive: () => transportState.mode === 'remote' && Boolean(transportState.getConnectedRemote()),
+    fetchResponse: async (targetUrl, init) => {
+      const method = (init.method || 'GET').toUpperCase();
+      const bodyStr = typeof init.body === 'string' ? init.body : null;
+      const bodyBase64 = init.body instanceof Uint8Array ? toBase64(init.body) : undefined;
+      return await remoteClient.sendProxy(targetUrl, {
+        method,
+        headers: init.headers,
+        body: method === 'GET' || method === 'HEAD' ? null : bodyStr,
+        ...(bodyBase64 !== undefined ? { bodyBase64 } : {}),
+        signal: init.signal,
+      });
+    },
+  });
+  transportState.subscribe(() => installGlobalSmartFetch());
+  installGlobalSmartFetch();
+
+  // Wire upstream backend's outbound node-fetch to unified smartFetchResponse
+  // (Tauri / HarmonyOS / VS Code loopback proxy / PT-PL v1 remote / extension CORS bridge / stateless proxy / direct).
   g.__PURELUKER_OUTBOUND_FETCH__ = async (url: string, init?: RequestInit): Promise<Response> => {
     void webPlatform.acquireWakeLock();
     try {
@@ -159,22 +215,6 @@ if (HOST_MODE !== 'host') {
       const plainHeaders: Record<string, string> = {};
       if (init?.headers) {
         new Headers(init.headers).forEach((v, k) => { plainHeaders[k] = v; });
-      }
-      if (transportState.mode === 'remote' && transportState.getConnectedRemote()) {
-        let bodyStr: string | null = null;
-        if (method !== 'GET' && method !== 'HEAD' && init?.body != null) {
-          if (typeof init.body === 'string') bodyStr = init.body;
-          else if (init.body instanceof URLSearchParams) bodyStr = init.body.toString();
-          else if (init.body instanceof Uint8Array) bodyStr = new TextDecoder().decode(init.body);
-          else if (init.body instanceof ArrayBuffer) bodyStr = new TextDecoder().decode(new Uint8Array(init.body));
-          else bodyStr = String(init.body);
-        }
-        return await remoteClient.sendProxy(targetUrl, {
-          method: method === 'GET' ? 'GET' : 'POST',
-          headers: plainHeaders,
-          body: bodyStr,
-          signal: init?.signal ?? undefined,
-        });
       }
       let body: string | Uint8Array | undefined;
       if (method !== 'GET' && method !== 'HEAD' && init?.body != null) {
@@ -200,7 +240,7 @@ if (HOST_MODE !== 'host') {
     /^\/(?:scripts|lib|css|img|webfonts|locales|presets|sounds|assets|data|default-user|docs)\/|^\/(?:lib\.core\.bundle\.js|lib\.optional\.bundle\.js|codemirror\.bundle\.js|script\.js|lib\.js|init\.js|style\.css|pureluker-backend\.js|pureluker-overlay\.json)$/;
 
   const BACKEND_API_RE =
-    /^\/(?:api\/|csrf-token$|version$|thumbnail$|proxy(?:\/|$)|user\/|characters\/|User(?:%20| )Avatars\/|backgrounds\/|chats\/|worlds\/|scripts\/extensions\/third-party\/)/;
+    /^\/(?:api\/|csrf-token$|version$|thumbnail$|proxy(?:\/|$)|cors(?:\/|$)|user\/|characters\/|User(?:%20| )Avatars\/|backgrounds\/|chats\/|worlds\/|scripts\/extensions\/third-party\/)/;
 
   function canHandlePath(pathname: string): boolean {
     return BACKEND_API_RE.test(pathname);
@@ -290,14 +330,15 @@ if (HOST_MODE !== 'host') {
 
     const backend = await getBackend();
     const res = await backend.handleRequest(req);
-    // For non-/api/ GET media/static requests (e.g. /backgrounds/__transparent.png),
-    // fall back to static host / singlefile VFS when not present in writable VFS.
+    // Only fall back to static host for host-bundled static directories (backgrounds & third-party extensions),
+    // never bounce user-data VFS routes (/user/, /User Avatars/, /thumbnail, /characters/, /chats/, /worlds/)
+    // back to the static CDN where they produce bogus root-level 404s.
+    const isStaticFallbackCandidate =
+      apiPath.startsWith('/backgrounds/') || apiPath.startsWith('/scripts/extensions/third-party/');
     if (
       res.status === 404 &&
       req.method === 'GET' &&
-      !apiPath.startsWith('/api/') &&
-      apiPath !== '/csrf-token' &&
-      apiPath !== '/version' &&
+      isStaticFallbackCandidate &&
       fallbackNative
     ) {
       return fallbackNative();
@@ -305,6 +346,7 @@ if (HOST_MODE !== 'host') {
     return res;
   }
 
+  g.__PURELUKER_DETECT_CORS__ = () => detectActiveCorsTransport();
   g.__PURELUKER_BACKEND__ = { getBackend };
   g.__PURELUKER_TRANSPORT__ = {
     state: transportState,
@@ -332,28 +374,30 @@ if (HOST_MODE !== 'host') {
   ): Promise<Response> {
     const urlStr =
       typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    let parsed: URL | null = null;
     try {
-      const parsed = new URL(urlStr, globalThis.location?.href || 'https://pureluker.local/');
-      if (isSameOriginUrl(parsed)) {
-        const apiPath = normalizeApiPath(parsed.pathname);
-        if (canHandlePath(apiPath)) {
-          const canonicalUrl = `${resolveCanonicalOrigin(parsed)}${apiPath}${parsed.search}`;
-          const req =
-            input instanceof Request
-              ? new Request(canonicalUrl, input)
-              : new Request(canonicalUrl, init);
-          const rewritten = rewriteStaticUrlIfNeeded(parsed);
-          return await dispatchApiRequest(apiPath, parsed.search, req, () =>
-            nativeFetch(rewritten || input, init),
-          );
-        }
-        const rewrittenStatic = rewriteStaticUrlIfNeeded(parsed);
-        if (rewrittenStatic) {
-          return nativeFetch(rewrittenStatic, init);
-        }
-      }
+      parsed = new URL(urlStr, globalThis.location?.href || 'https://pureluker.local/');
     } catch {
-      // Pass through non-standard URLs
+      parsed = null;
+    }
+
+    if (parsed && isSameOriginUrl(parsed)) {
+      const apiPath = normalizeApiPath(parsed.pathname);
+      if (canHandlePath(apiPath)) {
+        const canonicalUrl = `${resolveCanonicalOrigin(parsed)}${apiPath}${parsed.search}`;
+        const req =
+          input instanceof Request
+            ? new Request(canonicalUrl, input)
+            : new Request(canonicalUrl, init);
+        const rewritten = rewriteStaticUrlIfNeeded(parsed);
+        return await dispatchApiRequest(apiPath, parsed.search, req, () =>
+          nativeFetch(rewritten || input, init),
+        );
+      }
+      const rewrittenStatic = rewriteStaticUrlIfNeeded(parsed);
+      if (rewrittenStatic) {
+        return nativeFetch(rewrittenStatic, init);
+      }
     }
     return nativeFetch(input, init);
   };
@@ -363,10 +407,27 @@ if (HOST_MODE !== 'host') {
       __plMethod?: string;
       __plUrl?: string;
       __plHeaders?: Record<string, string>;
+      __plResHeaders?: Headers;
     }
     const origOpen = XMLHttpRequest.prototype.open;
     const origSend = XMLHttpRequest.prototype.send;
     const origSetHeader = XMLHttpRequest.prototype.setRequestHeader;
+    const origGetHeader = XMLHttpRequest.prototype.getResponseHeader;
+    const origGetAllHeaders = XMLHttpRequest.prototype.getAllResponseHeaders;
+
+    XMLHttpRequest.prototype.getResponseHeader = function getResponseHeader(this: PatchedXHR, name: string): string | null {
+      if (this.__plResHeaders) return this.__plResHeaders.get(name);
+      return origGetHeader.call(this, name);
+    };
+
+    XMLHttpRequest.prototype.getAllResponseHeaders = function getAllResponseHeaders(this: PatchedXHR): string {
+      if (this.__plResHeaders) {
+        const lines: string[] = [];
+        this.__plResHeaders.forEach((v, k) => lines.push(`${k}: ${v}`));
+        return lines.join('\r\n');
+      }
+      return origGetAllHeaders.call(this);
+    };
 
     XMLHttpRequest.prototype.setRequestHeader = function setRequestHeader(
       this: PatchedXHR,
@@ -436,8 +497,11 @@ if (HOST_MODE !== 'host') {
                   responseText = txt;
                   payload = txt;
                 }
+                this.__plResHeaders = res.headers;
                 Object.defineProperty(this, 'readyState', { value: 4, configurable: true });
                 Object.defineProperty(this, 'status', { value: res.status, configurable: true });
+                Object.defineProperty(this, 'statusText', { value: res.statusText || '', configurable: true });
+                Object.defineProperty(this, 'responseURL', { value: canonicalUrl, configurable: true });
                 if (rType === '' || rType === 'text') {
                   Object.defineProperty(this, 'responseText', { value: responseText, configurable: true });
                 }
@@ -537,36 +601,145 @@ if (HOST_MODE !== 'host') {
     globalThis.WebSocket = PatchedWebSocket;
   }
 
-  // Resolve dynamic VFS media <img src="/thumbnail?..."> / "/characters/..." to blob: URLs
+  // Resolve dynamic VFS media <img src="/thumbnail?..."> / "/characters/..." synchronously before browser network fetch
   function installVfsMediaObserver(): void {
     if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return;
+    const TRANSPARENT_PIXEL = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
     const blobCache = new Map<string, string>();
+    const pendingCache = new Map<string, Promise<string | null>>();
     const VFS_MEDIA_RE = /^\/(?:thumbnail(?:\?|$)|characters\/|User(?:%20| )Avatars\/|user\/)/;
-    const resolveImg = (img: HTMLImageElement) => {
-      const rawSrc = img.getAttribute('src');
-      if (!rawSrc || rawSrc.startsWith('blob:') || rawSrc.startsWith('data:')) return;
+
+    const extractVfsMediaKey = (rawSrc: string | null | undefined): { apiPath: string; search: string; key: string } | null => {
+      if (!rawSrc || rawSrc.startsWith('blob:') || rawSrc.startsWith('data:')) return null;
       try {
         const parsed = new URL(rawSrc, globalThis.location?.href || 'https://pureluker.local/');
-        if (!isSameOriginUrl(parsed)) return;
+        if (!isSameOriginUrl(parsed)) return null;
         const apiPath = normalizeApiPath(parsed.pathname);
         const key = `${apiPath}${parsed.search}`;
-        if (!VFS_MEDIA_RE.test(key)) return;
-        const cached = blobCache.get(key);
-        if (cached) {
-          img.src = cached;
+        if (!VFS_MEDIA_RE.test(key)) return null;
+        return { apiPath, search: parsed.search, key };
+      } catch {
+        return null;
+      }
+    };
+
+    const resolveKeyToBlob = (hit: { apiPath: string; search: string; key: string }): Promise<string | null> => {
+      const cached = blobCache.get(hit.key);
+      if (cached) return Promise.resolve(cached);
+      const existing = pendingCache.get(hit.key);
+      if (existing) return existing;
+      const p = dispatchApiRequest(hit.apiPath, hit.search, new Request(`https://pureluker.local${hit.key}`))
+        .then((res) => (res.ok ? res.blob() : null))
+        .then((blob) => {
+          if (!blob) return null;
+          const url = URL.createObjectURL(blob);
+          blobCache.set(hit.key, url);
+          return url;
+        })
+        .catch(() => null)
+        .finally(() => pendingCache.delete(hit.key));
+      pendingCache.set(hit.key, p);
+      return p;
+    };
+
+    const imgSrcDesc = typeof HTMLImageElement !== 'undefined'
+      ? Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src')
+      : undefined;
+    const setNativeImgSrc = (img: HTMLImageElement, val: string) => {
+      if (imgSrcDesc?.set) imgSrcDesc.set.call(img, val);
+      else img.setAttribute('src', val);
+    };
+
+    const resolveImg = (img: HTMLImageElement, overrideRaw?: string | null) => {
+      const rawSrc = overrideRaw ?? img.getAttribute('data-pl-vfs-src') ?? img.getAttribute('src');
+      const hit = extractVfsMediaKey(rawSrc);
+      if (!hit) return;
+      img.removeAttribute('data-pl-vfs-src');
+      const cached = blobCache.get(hit.key);
+      if (cached) {
+        setNativeImgSrc(img, cached);
+        return;
+      }
+      img.dataset.plPendingVfs = hit.key;
+      setNativeImgSrc(img, TRANSPARENT_PIXEL);
+      void resolveKeyToBlob(hit).then((url) => {
+        if (url && img.dataset.plPendingVfs === hit.key) {
+          setNativeImgSrc(img, url);
+        }
+      });
+    };
+
+    if (imgSrcDesc?.set && imgSrcDesc.get) {
+      Object.defineProperty(HTMLImageElement.prototype, 'src', {
+        configurable: true,
+        enumerable: imgSrcDesc.enumerable,
+        get() {
+          return imgSrcDesc.get!.call(this);
+        },
+        set(val: string) {
+          const hit = extractVfsMediaKey(String(val ?? ''));
+          if (hit) {
+            resolveImg(this, String(val));
+            return;
+          }
+          delete (this as HTMLImageElement).dataset?.plPendingVfs;
+          imgSrcDesc.set!.call(this, val);
+        },
+      });
+    }
+
+    const origSetAttr = Element.prototype.setAttribute;
+    Element.prototype.setAttribute = function setAttribute(name: string, value: string) {
+      if (this.tagName === 'IMG' && String(name).toLowerCase() === 'src') {
+        const hit = extractVfsMediaKey(String(value ?? ''));
+        if (hit) {
+          resolveImg(this as HTMLImageElement, String(value));
           return;
         }
-        void dispatchApiRequest(apiPath, parsed.search, new Request(`https://pureluker.local${key}`))
-          .then((res) => (res.ok ? res.blob() : null))
-          .then((blob) => {
-            if (!blob) return;
-            const url = URL.createObjectURL(blob);
-            blobCache.set(key, url);
-            img.src = url;
-          })
-          .catch(() => {});
-      } catch {}
+      }
+      return origSetAttr.call(this, name, value);
     };
+
+    const rewriteVfsImgHtml = (html: string): string => {
+      if (typeof html !== 'string' || !/(?:thumbnail|characters\/|User(?:%20| )Avatars\/|\/user\/)/i.test(html)) {
+        return html;
+      }
+      return html.replace(
+        /(<img\b[^>]*?\s)src=(["'])([^"']+)\2/gi,
+        (full, pre, _q, srcVal) => {
+          const hit = extractVfsMediaKey(srcVal);
+          if (!hit) return full;
+          return `${pre}src="${TRANSPARENT_PIXEL}" data-pl-vfs-src="${srcVal.replace(/"/g, '&quot;')}"`;
+        },
+      );
+    };
+
+    const innerHtmlDesc = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML');
+    if (innerHtmlDesc?.set && innerHtmlDesc.get) {
+      Object.defineProperty(Element.prototype, 'innerHTML', {
+        configurable: true,
+        enumerable: innerHtmlDesc.enumerable,
+        get() {
+          return innerHtmlDesc.get!.call(this);
+        },
+        set(val: string) {
+          innerHtmlDesc.set!.call(this, rewriteVfsImgHtml(val));
+          if (this instanceof Element) {
+            this.querySelectorAll<HTMLImageElement>('img[data-pl-vfs-src]').forEach((img) => resolveImg(img));
+          }
+        },
+      });
+    }
+
+    const origCreateFrag = typeof Range !== 'undefined' ? Range.prototype.createContextualFragment : null;
+    if (origCreateFrag) {
+      Range.prototype.createContextualFragment = function createContextualFragment(html: string) {
+        const frag = origCreateFrag.call(this, rewriteVfsImgHtml(html));
+        frag.querySelectorAll<HTMLImageElement>('img[data-pl-vfs-src]').forEach((img) => resolveImg(img));
+        return frag;
+      };
+    }
+
     const obs = new MutationObserver((muts) => {
       for (const m of muts) {
         if (m.type === 'attributes' && m.target instanceof HTMLImageElement) {
@@ -574,12 +747,12 @@ if (HOST_MODE !== 'host') {
         } else if (m.type === 'childList') {
           m.addedNodes.forEach((node) => {
             if (node instanceof HTMLImageElement) resolveImg(node);
-            else if (node instanceof Element) node.querySelectorAll('img').forEach(resolveImg);
+            else if (node instanceof Element) node.querySelectorAll('img').forEach((img) => resolveImg(img));
           });
         }
       }
     });
-    obs.observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['src'] });
+    obs.observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['src', 'data-pl-vfs-src'] });
   }
 
   if (typeof document !== 'undefined') {
@@ -587,6 +760,7 @@ if (HOST_MODE !== 'host') {
       installDynamicBranding();
       installGlobalSmartFetch();
       installTransportUi(transportState, remoteClient, nativeClient);
+      installUpdateCenterAdapter();
       installVfsMediaObserver();
       void webPlatform.requestPersistentStorage();
       void webPlatform.registerOfflineServiceWorker();

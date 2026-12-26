@@ -2,16 +2,24 @@ name: Sync Upstreams (Auto-Verify & Fast-Forward)
 
 on:
   schedule:
-    - cron: '0 6 * * *'
+    # Off-peak UTC 06:17 daily
+    - cron: '17 6 * * *'
   workflow_dispatch:
+
+concurrency:
+  group: sync-upstreams
+  cancel-in-progress: false
 
 permissions:
   contents: write
+  pull-requests: write
   issues: write
 
 jobs:
   sync:
+    name: Sync (${{ matrix.target }})
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       max-parallel: 1
@@ -25,15 +33,29 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - name: Install dependencies (with retry)
+        run: |
+          for i in 1 2 3; do
+            npm ci && break
+            [ "$i" -eq 3 ] && exit 1
+            sleep $((i * 5))
+          done
       - name: Check upstream release branch (${{ matrix.target }})
         id: check
+        env:
+          TARGET: ${{ matrix.target }}
         run: |
-          REPO=$(node -e "import('./scripts/targets.mjs').then(m => console.log(m.loadTarget('${{ matrix.target }}').repository))")
-          BRANCH=$(node -e "import('./scripts/targets.mjs').then(m => console.log(m.loadTarget('${{ matrix.target }}').branch))")
-          LOCK=$(node -e "import('./scripts/targets.mjs').then(m => console.log(m.loadTarget('${{ matrix.target }}').lockFile))")
-          MANIFEST=$(node -e "import('./scripts/targets.mjs').then(m => console.log(m.loadTarget('${{ matrix.target }}').manifestFile))")
-          LATEST=$(git ls-remote "https://github.com/${REPO}.git" "refs/heads/${BRANCH}" | awk '{print $1}')
+          set -euo pipefail
+          REPO=$(node -e "import('./scripts/targets.mjs').then(m => console.log(m.loadTarget(process.env.TARGET).repository))")
+          BRANCH=$(node -e "import('./scripts/targets.mjs').then(m => console.log(m.loadTarget(process.env.TARGET).branch))")
+          LOCK=$(node -e "import('./scripts/targets.mjs').then(m => console.log(m.loadTarget(process.env.TARGET).lockFile))")
+          MANIFEST=$(node -e "import('./scripts/targets.mjs').then(m => console.log(m.loadTarget(process.env.TARGET).manifestFile))")
+          LATEST=""
+          for i in 1 2 3; do
+            LATEST=$(git ls-remote "https://github.com/${REPO}.git" "refs/heads/${BRANCH}" | awk '{print $1}') && [ -n "$LATEST" ] && break
+            [ "$i" -eq 3 ] && { echo "::error::Failed to resolve remote SHA for ${REPO}@${BRANCH}"; exit 1; }
+            sleep $((i * 5))
+          done
           CURRENT=""
           if [ -f "$LOCK" ]; then CURRENT=$(node -p "require('./$LOCK').commit || ''"); fi
           {
@@ -48,11 +70,13 @@ jobs:
         id: verify
         if: steps.check.outputs.changed == 'true'
         env:
+          TARGET: ${{ matrix.target }}
           LATEST: ${{ steps.check.outputs.latest }}
           LOCK: ${{ steps.check.outputs.lock }}
           REPO: ${{ steps.check.outputs.repo }}
           BRANCH: ${{ steps.check.outputs.branch }}
         run: |
+          set -euo pipefail
           node -e "
             const fs = require('fs');
             const path = require('path');
@@ -65,48 +89,57 @@ jobs:
             prev.verifiedAt = new Date().toISOString();
             fs.writeFileSync(lockPath, JSON.stringify(prev, null, 2) + '\n');
           "
-          node scripts/fetch-upstream.mjs --target=${{ matrix.target }}
-          UPSTREAM_DIR=$(node -e "import('./scripts/targets.mjs').then(m => console.log(m.loadTarget('${{ matrix.target }}').upstreamDirAbs))")
+          for i in 1 2 3; do node scripts/fetch-upstream.mjs --target="$TARGET" && break; [ "$i" -eq 3 ] && exit 1; sleep $((i * 5)); done
+          UPSTREAM_DIR=$(node -e "import('./scripts/targets.mjs').then(m => console.log(m.loadTarget(process.env.TARGET).upstreamDirAbs))")
           if [ -f "$UPSTREAM_DIR/package-lock.json" ]; then
             (cd "$UPSTREAM_DIR" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
           fi
           npm run typecheck
-          node scripts/scan-contracts.mjs --target=${{ matrix.target }} --update
-          node scripts/build.mjs --target=${{ matrix.target }}
-          if [ "${{ matrix.target }}" = "luker" ]; then
-            node scripts/build-singlefile.mjs --flavor=lite
-            npm run check:glue
+          node scripts/scan-contracts.mjs --target="$TARGET" --update
+          node scripts/build.mjs --target="$TARGET"
+          node scripts/build-singlefile.mjs --target="$TARGET" --flavor=lite
+          node scripts/check-glue-budget.mjs --target="$TARGET" --strict
+          if [ "$TARGET" = "luker" ]; then
             npm test
           fi
-          node scripts/e2e-verify.mjs --target=${{ matrix.target }}
-      - name: Auto-commit verified sync to main (${{ matrix.target }})
+          node scripts/e2e-verify.mjs --target="$TARGET" --modes=subpath-https,root-http,singlefile-http,singlefile-file
+      - name: Auto-commit verified sync to main (fallback to PR if protected)
         if: steps.check.outputs.changed == 'true' && success()
         env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ matrix.target }}
           LATEST: ${{ steps.check.outputs.latest }}
           LOCK: ${{ steps.check.outputs.lock }}
           MANIFEST: ${{ steps.check.outputs.manifest }}
           REPO: ${{ steps.check.outputs.repo }}
         run: |
+          set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add "$LOCK" "$MANIFEST"
-          if [ "${{ matrix.target }}" = "luker" ]; then git add docs-site/index.html docs-site/index_cn.html; fi
+          if [ "$TARGET" = "luker" ]; then git add docs-site/index.html docs-site/index_cn.html; fi
           if git diff --cached --quiet; then
             echo "No changes to commit."
             exit 0
           fi
           git pull --rebase origin main
           git commit -m "chore(upstream): sync ${REPO} to ${LATEST:0:8}"
-          git push origin main
+          if ! git push origin main; then
+            PR_BRANCH="chore/sync-${TARGET}-${LATEST:0:8}"
+            git checkout -B "$PR_BRANCH"
+            git push --force origin "$PR_BRANCH"
+            gh pr create --base main --head "$PR_BRANCH" --title "chore(upstream): sync ${REPO} to ${LATEST:0:8}" --body "Automated verification passed for \`${REPO}\` commit \`${LATEST}\`, but direct push to \`main\` was blocked." || true
+          fi
       - name: Open or update failure alert issue (main left untouched)
         if: steps.check.outputs.changed == 'true' && failure()
         env:
           GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ matrix.target }}
           REPO: ${{ steps.check.outputs.repo }}
           LATEST: ${{ steps.check.outputs.latest }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          TITLE="Upstream sync failed: ${{ matrix.target }}"
+          TITLE="Upstream sync failed: ${TARGET}"
           BODY="Automated verification failed for \`${REPO}\` commit \`${LATEST}\`. \`main\` was left untouched.\n\nRun: ${RUN_URL}"
           EXISTING="$(gh issue list --state open --search "in:title \"${TITLE}\"" --json number --jq '.[0].number // empty')"
           if [ -n "$EXISTING" ]; then

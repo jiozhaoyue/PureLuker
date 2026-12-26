@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import express from 'express';
 import { vfs } from '../src/runtime/vfs/index.js';
+import { createExpressBridge } from '../src/runtime/bridge/express-bridge.js';
 import { loadBrowserServerPlugins } from '../src/runtime/plugins/browser-plugin-loader.js';
 
 describe('Browser pure-JS server plugin loader', () => {
@@ -59,15 +61,14 @@ describe('Browser pure-JS server plugin loader', () => {
       }
     `);
 
-    const mounted: Array<{ path: string; router: any }> = [];
-    const mockApp = { use: (p: string, r: any) => mounted.push({ path: p, router: r }) };
-    const reports = await loadBrowserServerPlugins(mockApp, dir);
+    const app = express();
+    const reports = await loadBrowserServerPlugins(app, dir);
     const report = reports.find((r) => r.id === 'hello-esm');
-    // In Node/Vitest without express installed locally, expressRouter may be unavailable -> skip strict mount assertion if so
-    if (report?.status === 'loaded') {
-      expect(mounted.some((m) => m.path === '/api/plugins/hello-esm')).toBe(true);
-    } else {
-      expect(['error', 'loaded']).toContain(report?.status);
-    }
+    expect(report?.status).toBe('loaded');
+
+    const bridge = createExpressBridge(app as any);
+    const pingRes = await bridge.handleRequest(new Request('http://127.0.0.1/api/plugins/hello-esm/ping'));
+    expect(pingRes.status).toBe(200);
+    expect(await pingRes.json()).toEqual({ pong: true });
   });
 });

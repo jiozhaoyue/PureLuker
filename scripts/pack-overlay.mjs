@@ -6,6 +6,9 @@ export function buildUpstreamOverlay(upstreamDirAbs, targetId = 'luker') {
   const files = {};
   const req = createRequire(path.join(upstreamDirAbs, 'package.json'));
   const yaml = req('yaml');
+  const rootDir = path.resolve(upstreamDirAbs, '..');
+  const rootPkgPath = path.join(rootDir, 'package.json');
+  const rootPkg = fs.existsSync(rootPkgPath) ? JSON.parse(fs.readFileSync(rootPkgPath, 'utf8')) : null;
 
   function addFile(vfsPath, absPath) {
     if (!fs.existsSync(absPath) || !fs.statSync(absPath).isFile()) return;
@@ -26,13 +29,32 @@ export function buildUpstreamOverlay(upstreamDirAbs, targetId = 'luker') {
     }
   }
 
-  addFile('/app/package.json', path.join(upstreamDirAbs, 'package.json'));
-  walkDir(path.join(upstreamDirAbs, 'default'), '/app/default', (vfsP) => !vfsP.startsWith('/app/default/content/backgrounds/') && !vfsP.startsWith('/app/default/content/Seraphina/'));
+  const upstreamPkgPath = path.join(upstreamDirAbs, 'package.json');
+  if (fs.existsSync(upstreamPkgPath)) {
+    const pkgData = JSON.parse(fs.readFileSync(upstreamPkgPath, 'utf8'));
+    if (targetId === 'luker') {
+      pkgData.repository = {
+        type: 'git',
+        url: 'https://github.com/jiozhaoyue/PureLuker.git',
+      };
+      if (rootPkg?.version) {
+        pkgData.purelukerVersion = rootPkg.version;
+      }
+    }
+    files['/app/package.json'] = Buffer.from(JSON.stringify(pkgData, null, 2), 'utf8').toString('base64');
+  }
+
+  walkDir(
+    path.join(upstreamDirAbs, 'default'),
+    '/app/default',
+    (vfsP) => !vfsP.startsWith('/app/default/content/backgrounds/') && !vfsP.startsWith('/app/default/content/Seraphina/'),
+  );
   walkDir(
     path.join(upstreamDirAbs, 'public', 'scripts', 'extensions'),
     '/app/public/scripts/extensions',
     (vfsP) => vfsP.endsWith('/manifest.json'),
   );
+  walkDir(path.join(upstreamDirAbs, 'public', 'img'), '/app/public/img');
 
   // Merge browser-safe overrides into default/config.yaml cleanly without duplicate keys
   const defaultCfgPath = path.join(upstreamDirAbs, 'default', 'config.yaml');
@@ -42,7 +64,8 @@ export function buildUpstreamOverlay(upstreamDirAbs, targetId = 'luker') {
   cfg.basicAuthMode = false;
   cfg.enableUserAccounts = false;
   cfg.disableCsrfProtection = true;
-  cfg.skipContentCheck = true;
+  cfg.enableCorsProxy = true;
+  cfg.skipContentCheck = false;
   cfg.performance = { ...(cfg.performance || {}), lazyLoadCharacters: false, useDiskCache: false };
   cfg.browserLaunch = { ...(cfg.browserLaunch || {}), enabled: false };
   cfg.extensions = {
@@ -53,9 +76,6 @@ export function buildUpstreamOverlay(upstreamDirAbs, targetId = 'luker') {
   };
   cfg.requestProxy = { ...(cfg.requestProxy || {}), enabled: false };
   files['/app/config.yaml'] = Buffer.from(yaml.stringify(cfg), 'utf8').toString('base64');
-
-  addFile('/app/public/img/ai4.png', path.join(upstreamDirAbs, 'public', 'img', 'ai4.png'));
-  addFile('/app/public/img/five.png', path.join(upstreamDirAbs, 'public', 'img', 'five.png'));
 
   return files;
 }
