@@ -70,6 +70,7 @@ Import your characters, world info, presets, and chats directly through Luker's 
 - Docs: <https://jiozhaoyue.github.io/PureLuker/docs/>
 - Releases: <https://github.com/jiozhaoyue/PureLuker/releases>
 - Packaging & Registries: [packaging/README.md](./packaging/README.md)
+- Compatibility Matrix: [docs/CompatibilityMatrix.md](./docs/CompatibilityMatrix.md)
 - Release Guide: [RELEASING.md](./RELEASING.md)
 - Upstream Luker: <https://github.com/funnycups/Luker>
 - Based on SillyTavern: <https://github.com/SillyTavern/SillyTavern>

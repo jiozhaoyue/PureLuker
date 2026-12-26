@@ -70,6 +70,7 @@ PureLuker 与 Luker 及 [SillyTavern](https://github.com/SillyTavern/SillyTavern
 - 中文文档：<https://jiozhaoyue.github.io/PureLuker/docs/index_cn.html>
 - 版本发布：<https://github.com/jiozhaoyue/PureLuker/releases>
 - 社区分发包：[packaging/README.md](./packaging/README.md)
+- 兼容与产物矩阵：[docs/CompatibilityMatrix.md](./docs/CompatibilityMatrix.md)
 - 发版说明：[RELEASING_cn.md](./RELEASING_cn.md)
 - 上游项目 Luker：<https://github.com/funnycups/Luker>
 - 底层基础 SillyTavern：<https://github.com/SillyTavern/SillyTavern>
