@@ -19,7 +19,8 @@
     "tauri": "npx --yes @tauri-apps/cli@2",
     "build:singlefile": "node scripts/build-singlefile.mjs",
     "build:browser-extras": "node scripts/build-browser-extras.mjs",
-    "check:workflow-dag": "node scripts/check-workflow-dag.mjs"
+    "check:workflow-dag": "node scripts/check-workflow-dag.mjs",
+    "verify:deployments": "node scripts/verify-deployments.mjs"
   },
   "dependencies": {
     "@noble/hashes": "^2.5.1",
