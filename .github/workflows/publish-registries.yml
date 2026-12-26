@@ -44,6 +44,7 @@ jobs:
           cp proxy/node/server.mjs packages/pureluker-cli/proxy/server.mjs
           cp LICENSE packages/pureluker-cli/LICENSE
           cp dist/web/THIRD_PARTY_NOTICES.txt packages/pureluker-cli/THIRD_PARTY_NOTICES.txt
+          mkdir -p out
           (cd packages/pureluker-cli && npm pack --pack-destination ../../out)
           ls -lh out/*.tgz
       - name: Publish to npm when NPM_TOKEN is configured
