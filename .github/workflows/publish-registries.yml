@@ -57,8 +57,9 @@ jobs:
             echo "NPM_TOKEN not configured; tarball staged and verified only."
             exit 0
           fi
+          PKG_VER="$(node -p "require('./packages/pureluker-cli/package.json').version")"
           TAG_FLAG=""
-          if [ "$IS_PRERELEASE" = "true" ]; then TAG_FLAG="--tag next"; fi
+          if [ "$IS_PRERELEASE" = "true" ] || [[ "$PKG_VER" == *-* ]]; then TAG_FLAG="--tag next"; fi
           # shellcheck disable=SC2086
           (cd packages/pureluker-cli && npm publish --access public --provenance $TAG_FLAG)
       - uses: actions/upload-artifact@v4

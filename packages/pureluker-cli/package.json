@@ -5,7 +5,7 @@
   "license": "AGPL-3.0-only",
   "type": "module",
   "bin": {
-    "pureluker": "./bin/pureluker.mjs"
+    "pureluker": "bin/pureluker.mjs"
   },
   "files": [
     "bin",
@@ -17,7 +17,7 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/jiozhaoyue/PureLuker.git"
+    "url": "git+https://github.com/jiozhaoyue/PureLuker.git"
   },
   "homepage": "https://jiozhaoyue.github.io/PureLuker/",
   "bugs": {
