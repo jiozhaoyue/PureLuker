@@ -43,7 +43,7 @@ PureLuker 与 Luker 及 [SillyTavern](https://github.com/SillyTavern/SillyTavern
 
 ### 跨域代理与原生后端按需切换
 
-当外部 API 或 Git 仓库受浏览器 CORS 限制时，可配置无状态 CORS 代理或安装配套浏览器扩展桥。需要接入本地或远程服务器时，直接在**用户设置 → PureLuker 运行时与数据**中切换至原生 Luker / SillyTavern 后端。
+当外部 API 或 Git 仓库受浏览器 CORS 限制时，可使用零留存、零后端信息暴露的 [Cloudflare Worker 无状态 HTTPS/SSE 中转网关](./proxy/cloudflare-worker/README_cn.md)（不落盘、零日志、空体错误码、响应头严格白名单、强制上游 HTTPS）或安装配套浏览器扩展桥。需要接入本地或远程服务器时，直接在**用户设置 → PureLuker 运行时与数据**中切换至原生 Luker / SillyTavern 后端。
 
 ### 本地快照与同源宿主同步
 
@@ -71,6 +71,7 @@ PureLuker 与 Luker 及 [SillyTavern](https://github.com/SillyTavern/SillyTavern
 - 版本发布：<https://github.com/jiozhaoyue/PureLuker/releases>
 - 社区分发包：[packaging/README.md](./packaging/README.md)
 - 兼容与产物矩阵：[docs/CompatibilityMatrix.md](./docs/CompatibilityMatrix.md)
+- 零留存无状态中转网关（Cloudflare Worker）：[proxy/cloudflare-worker/README_cn.md](./proxy/cloudflare-worker/README_cn.md)
 - 发版说明：[RELEASING_cn.md](./RELEASING_cn.md)
 - 上游项目 Luker：<https://github.com/funnycups/Luker>
 - 底层基础 SillyTavern：<https://github.com/SillyTavern/SillyTavern>

@@ -43,7 +43,7 @@ Keeps Luker's Workbench, Memory Graph, Multi-Agent Orchestrator, CardApp Studio,
 
 ### Flexible CORS & Native Backend Switch
 
-When an upstream API or Git host blocks browser CORS, configure a stateless CORS proxy or install the companion browser extension bridge. Need a full server? Switch to any running Luker or SillyTavern backend right from **User Settings → PureLuker Runtime & Data**.
+When an upstream API or Git host blocks browser CORS, use the zero-retention, zero-disclosure [Cloudflare Worker stateless HTTPS/SSE relay](./proxy/cloudflare-worker/README.md) (no storage, no logs, empty-body errors, strict header allowlist, HTTPS-only upstream) or install the companion browser extension bridge. Need a full server? Switch to any running Luker or SillyTavern backend right from **User Settings → PureLuker Runtime & Data**.
 
 ### Local Snapshots & Same-Origin Host Sync
 
@@ -71,6 +71,7 @@ Import your characters, world info, presets, and chats directly through Luker's 
 - Releases: <https://github.com/jiozhaoyue/PureLuker/releases>
 - Packaging & Registries: [packaging/README.md](./packaging/README.md)
 - Compatibility Matrix: [docs/CompatibilityMatrix.md](./docs/CompatibilityMatrix.md)
+- Zero-Retention Stateless Relay (Cloudflare Worker): [proxy/cloudflare-worker/README.md](./proxy/cloudflare-worker/README.md)
 - Release Guide: [RELEASING.md](./RELEASING.md)
 - Upstream Luker: <https://github.com/funnycups/Luker>
 - Based on SillyTavern: <https://github.com/SillyTavern/SillyTavern>

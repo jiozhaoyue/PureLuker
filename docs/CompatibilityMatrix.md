@@ -63,3 +63,16 @@ PureLuker 仓库采用 **PureLuker（PL，`target=luker`，上游 `funnycups/Luk
 - **用户扩展**（默认，`global: false`）：写入 `/app/data/<user>/extensions/<ext>/`。
 - **全局扩展**（`global: true`）：写入 `/app/public/scripts/extensions/third-party/<ext>/`。
 - **PL / PT 共同保障**：Service Worker（`sw.js`）拦截 `/scripts/extensions/third-party/*` 时按序查找用户扩展目录、全局扩展目录及任意用户 handle 目录，并在扩展安装完成后强制 `await vfs.flush()`，确保用户扩展与全局扩展均可正常加载。
+
+---
+
+## 6. 零留存无状态中转网关（Cloudflare Workers）与隐私/加密边界
+
+当纯前端载体（Web / PWA / Single-File HTML / 受限 WebView / Mini App）遇到未放行 CORS 的上游接口时，可使用仓库内置的通用无状态中转网关 `proxy/cloudflare-worker/`（详见 [中文文档](../proxy/cloudflare-worker/README_cn.md) / [English](../proxy/cloudflare-worker/README.md)）：
+
+| 维度 | 实现口径 |
+| --- | --- |
+| **零留存（不保存任何数据）** | 不绑定 KV / D1 / R2 / Durable Objects / Cache API；`observability.enabled = false`、`logpush = false`、零 `console.*`、`cf.cacheTtl = 0`、`Cache-Control: no-store`，纯内存流式透传用完即焚 |
+| **零后端信息暴露** | `GET /v1/health` 返回 `204` 空体；所有异常统一返回零字节空体状态码；响应头仅放行 `content-type` / `retry-after` 白名单；转发前剥离 `cf-*` / `x-forwarded-*` / `x-real-ip` / `cookie` / `origin` / `referer` |
+| **双段加密与物理边界** | 客户端 ↔ Worker（TLS 1.3）且 Worker ↔ 上游强制 `https://`；自有同步数据可客户端 `AES-256-GCM` 真端到端加密；第三方 LLM API 因协议要求在内存瞬时拆封转发，若需零第三方内存过手请用桌面端/浏览器扩展直连或自托管至个人 Cloudflare 账号 |
+| **安全护栏与自托管** | 内置 SSRF 内网/元数据拦截、`10 MiB` 请求体上限、`120 s` 超时、`redirect: "manual"`；默认 Fail-Closed，支持 `PROXY_KEY`、通用 `JWT_JWKS_URL`、`ALLOWED_HOSTS`、`ALLOWED_ORIGIN` 与秒级回滚 |

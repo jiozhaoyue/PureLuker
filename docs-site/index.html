@@ -166,6 +166,7 @@
       <h3><span data-lang="zh">全景兼容矩阵</span><span data-lang="en">Compatibility Matrices</span></h3>
       <a href="#distribution-matrix"><span data-lang="zh">载体 × 渠道 × 能力 × 跨域</span><span data-lang="en">Form Factor × Channel × CORS</span></a>
       <a href="#cors-matrix"><span data-lang="zh">跨域（CORS）方案对照</span><span data-lang="en">CORS &amp; Transport Options</span></a>
+      <a href="#stateless-gateway-privacy"><span data-lang="zh">零留存中转网关与隐私加密</span><span data-lang="en">Zero-Retention Relay &amp; Privacy</span></a>
       <a href="#backend-matrix"><span data-lang="zh">前后端与 Headless 后端</span><span data-lang="en">Frontend × Backend &amp; Headless</span></a>
       <a href="#singlefile-matrix"><span data-lang="zh">Single-File 协议边界</span><span data-lang="en">Single-File Protocol Limits</span></a>
       <a href="#mobile-keepalive"><span data-lang="zh">移动端与保活边界</span><span data-lang="en">Mobile &amp; Keep-Alive</span></a>
@@ -372,6 +373,39 @@
                 <td><span class="badge b-warn"><span data-lang="zh">后端放行或配合桥</span><span data-lang="en">Via Backend CORS or Bridge</span></span></td>
                 <td><span class="badge b-ok"><span data-lang="zh">完整支持</span><span data-lang="en">Full</span></span></td>
                 <td><span data-lang="zh">复用完整宿主机能力（Git 扩展安装、服务器端插件、远程磁盘持久存储）</span><span data-lang="en">Full host capabilities (Git extension installs, server plugins, remote disk storage)</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="stateless-gateway-privacy">
+        <h2><span data-lang="zh">零留存无状态中转网关（Cloudflare Workers）与隐私加密边界</span><span data-lang="en">Zero-Retention Stateless Relay (Cloudflare Workers) &amp; Privacy Boundaries</span></h2>
+        <p><span data-lang="zh">针对纯前端（Web / PWA / Single-File HTML / 受限 WebView / Mini App）无法直连的跨域与流式接口，仓库提供独立通用无状态中转网关 <code>proxy/cloudflare-worker/</code>，坚持零存储、零日志、零后端信息暴露。</span><span data-lang="en">For CORS-blocked or streaming endpoints in browser, PWA, Single-File HTML, and sandboxed WebView environments, the repository ships a platform-agnostic stateless relay under <code>proxy/cloudflare-worker/</code> designed for zero persistence, zero logging, and zero backend disclosure.</span></p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th><span data-lang="zh">安全与隐私层</span><span data-lang="en">Security &amp; Privacy Layer</span></th>
+                <th><span data-lang="zh">实际保证与硬限制</span><span data-lang="en">Enforced Guarantees &amp; Hard Limits</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong><span data-lang="zh">零留存纯中转</span><span data-lang="en">Zero-Retention Relay</span></strong></td>
+                <td><span data-lang="zh">零 KV / D1 / R2 / Durable Objects / Cache 绑定；<code>observability.enabled = false</code>、<code>logpush = false</code>、代码零 <code>console.*</code>、上游 <code>cacheTtl: 0</code> 与 <code>Cache-Control: no-store</code>，纯内存流式直通，请求结束即销毁。</span><span data-lang="en">No KV, D1, R2, Durable Objects, or Cache API bindings; <code>observability.enabled = false</code>, <code>logpush = false</code>, zero <code>console.*</code> calls, <code>cacheTtl: 0</code>, and <code>Cache-Control: no-store</code>. Streams pass through volatile memory only.</span></td>
+              </tr>
+              <tr>
+                <td><strong><span data-lang="zh">零后端信息暴露</span><span data-lang="en">Zero Backend Disclosure</span></strong></td>
+                <td><span data-lang="zh"><code>GET /v1/health</code> 仅返回 <code>204</code> 空体；全部异常返回零字节空体状态码；响应头仅放行 <code>content-type</code> 与 <code>retry-after</code> 白名单；转发前剥离 <code>cf-*</code>、<code>x-forwarded-*</code>、<code>x-real-ip</code>、<code>cookie</code>、<code>origin</code>、<code>referer</code>。</span><span data-lang="en"><code>GET /v1/health</code> returns empty <code>204</code>; all errors return empty-body status codes with zero stack traces or error details; response headers use a strict allowlist (<code>content-type</code>, <code>retry-after</code>); caller IP, origin, and cookies are scrubbed before forwarding.</span></td>
+              </tr>
+              <tr>
+                <td><strong><span data-lang="zh">加密传输与物理边界</span><span data-lang="en">Encryption &amp; E2EE Boundary</span></strong></td>
+                <td><span data-lang="zh">双段强制 HTTPS（TLS 1.3），默认拒绝明文 <code>http://</code>。自有同步数据可在客户端以 WebCrypto <code>AES-256-GCM</code> 实现真端到端加密；第三方 LLM API 因协议需标准 HTTPS JSON，中转层会在内存瞬时拆封转发，若需零第三方过手请用桌面端/浏览器扩展直连或自托管个人 Worker。</span><span data-lang="en">Dual-leg HTTPS (TLS 1.3) enforced; plaintext <code>http://</code> rejected by default. User-owned sync payloads can use client-side WebCrypto <code>AES-256-GCM</code> for true E2EE; third-party LLM APIs require standard HTTPS JSON (memory-only TLS termination at relay)—use Desktop/Extension direct mode or self-host your own Worker to eliminate any shared relay.</span></td>
+              </tr>
+              <tr>
+                <td><strong><span data-lang="zh">防滥用与自托管</span><span data-lang="en">Anti-Abuse &amp; Self-Hosting</span></strong></td>
+                <td><span data-lang="zh">内置 SSRF 拦截（内网/回环/元数据）、<code>10 MiB</code> 请求体上限、<code>120 s</code> 超时；默认 Fail-Closed，支持 <code>PROXY_KEY</code>、通用 <code>JWT_JWKS_URL</code>、<code>ALLOWED_HOSTS</code>、<code>ALLOWED_ORIGIN</code> 及 <code>workers_dev = false</code> 自定义域名部署。</span><span data-lang="en">Built-in SSRF protection (loopback, RFC1918, ULA, metadata), <code>10 MiB</code> body cap, <code>120 s</code> timeout; fail-closed by default with optional <code>PROXY_KEY</code>, generic <code>JWT_JWKS_URL</code>, <code>ALLOWED_HOSTS</code>, <code>ALLOWED_ORIGIN</code>, and custom-domain (<code>workers_dev = false</code>) deployment.</span></td>
               </tr>
             </tbody>
           </table>
