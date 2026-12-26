@@ -1,0 +1,12 @@
+name = "pureluker-mapp-gateway"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+workers_dev = true
+
+# Optional vars (never commit secrets; set PROXY_KEY via Worker/GitHub Secrets):
+[vars]
+# ALLOWED_ORIGIN = "*"
+# ALLOWED_HOSTS = "api.openai.com,api.anthropic.com,generativelanguage.googleapis.com,api.deepseek.com,openrouter.ai"
+# JWT_JWKS_URL = "https://example.com/.well-known/jwks.json"
+# JWT_ISSUER = "https://example.com"
+# JWT_AUDIENCE = "https://your-worker.workers.dev"

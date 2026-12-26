@@ -1,0 +1,78 @@
+name: Build Discourse Mini App (app.zip)
+
+on:
+  workflow_call:
+    inputs:
+      target:
+        description: "Target flavor (luker or sillytavern)"
+        required: true
+        type: string
+      version:
+        description: "Package version label"
+        required: false
+        default: "0.1.0"
+        type: string
+      gateway_url:
+        description: "Public HTTPS proxy endpoint URL"
+        required: false
+        default: "https://pureluker-mapp-gateway.jiozhaoyue.workers.dev/v1/proxy"
+        type: string
+      reuse_singlefile:
+        description: "Download singlefile Lite artifact instead of rebuilding"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  pack-mapp:
+    name: Mapp app.zip (})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Download Luker singlefile artifact
+        if: }
+        uses: actions/download-artifact@v4
+        with:
+          name: release-web-assets
+          path: dist
+      - name: Download PureTavern singlefile artifact
+        if: }
+        uses: actions/download-artifact@v4
+        with:
+          name: release-web-assets-sillytavern
+          path: dist
+      - name: Build singlefile Lite when not reused
+        if: }
+        run: |
+          node scripts/fetch-upstream.mjs --target=}
+          node scripts/build.mjs --target=}
+          node scripts/build-singlefile.mjs --target=}
+      - name: Build & validate mapp app.zip
+        env:
+          MAPP_GATEWAY_URL: }
+        run: |
+          node scripts/build-mapp.mjs --target=}
+          test -f dist/mapp-}/app.zip
+          ls -lh dist/*-mapp-app.zip dist/mapp-}/app.zip
+      - name: Upload mapp artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mapp-}
+          path: |
+            dist/*-mapp-app.zip
+            dist/mapp-}/app.zip
+            dist/mapp-}/package.json
+          if-no-files-found: error
+          retention-days: 14

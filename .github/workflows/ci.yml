@@ -114,6 +114,24 @@ jobs:
     with:
       version: ci-check
 
+  mapp-luker:
+    name: Mapp app.zip Check (Luker)
+    needs: fast-checks
+    uses: ./.github/workflows/_mapp.yml
+    with:
+      target: luker
+      version: ci-check
+      reuse_singlefile: false
+
+  mapp-sillytavern:
+    name: Mapp app.zip Check (PureTavern)
+    needs: fast-checks
+    uses: ./.github/workflows/_mapp.yml
+    with:
+      target: sillytavern
+      version: ci-check
+      reuse_singlefile: false
+
   rust-tauri-check:
     name: Rust Shell Check (${{ matrix.name }})
     needs: fast-checks

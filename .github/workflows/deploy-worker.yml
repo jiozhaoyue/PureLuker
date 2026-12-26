@@ -1,0 +1,52 @@
+name: Deploy Stateless Worker Gateway (Cloudflare)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "proxy/cloudflare-worker/**"
+      - ".github/workflows/deploy-worker.yml"
+  workflow_dispatch:
+    inputs:
+      rollback_version_id:
+        description: "Optional Worker version ID to roll back to (leave empty to deploy current HEAD)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-worker-gateway
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: proxy/cloudflare-worker
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify worker syntax
+        run: node --check worker.js
+
+      - name: Roll back Worker (if version ID provided)
+        if: }
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: }
+          accountId: }
+          workingDirectory: proxy/cloudflare-worker
+          command: rollback }
+
+      - name: Deploy Worker via Wrangler
+        if: }
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: }
+          accountId: }
+          workingDirectory: proxy/cloudflare-worker
+          command: deploy

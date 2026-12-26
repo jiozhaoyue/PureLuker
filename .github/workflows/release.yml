@@ -136,8 +136,24 @@ jobs:
       version: ${{ needs.prepare.outputs.version }}
       reuse_web_dist: true
 
+  mapp-luker:
+    needs: [prepare, web-bundle]
+    uses: ./.github/workflows/_mapp.yml
+    with:
+      target: luker
+      version: }
+      reuse_singlefile: true
+
+  mapp-sillytavern:
+    needs: [prepare, web-bundle-st]
+    uses: ./.github/workflows/_mapp.yml
+    with:
+      target: sillytavern
+      version: }
+      reuse_singlefile: true
+
   publish-release:
-    needs: [prepare, web-bundle, web-bundle-st, docker, desktop, desktop-st, mobile, mobile-st, vscode, browser-ext, harmony]
+    needs: [prepare, web-bundle, web-bundle-st, docker, desktop, desktop-st, mobile, mobile-st, vscode, browser-ext, harmony, mapp-luker, mapp-sillytavern]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -184,6 +200,18 @@ jobs:
         with:
           name: harmony-package
           path: release-assets
+      - uses: actions/download-artifact@v4
+        with:
+          name: mapp-luker
+          path: /tmp/mapp-luker
+      - uses: actions/download-artifact@v4
+        with:
+          name: mapp-sillytavern
+          path: /tmp/mapp-sillytavern
+      - name: Stage mapp release assets
+        run: |
+          cp -f /tmp/mapp-luker/*-mapp-app.zip release-assets/
+          cp -f /tmp/mapp-sillytavern/*-mapp-app.zip release-assets/
       - name: Generate SHA256SUMS.txt
         run: |
           (cd release-assets && sha256sum ./* > SHA256SUMS.txt)
