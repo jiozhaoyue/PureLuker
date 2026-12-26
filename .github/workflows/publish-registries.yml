@@ -47,16 +47,13 @@ jobs:
           mkdir -p out
           (cd packages/pureluker-cli && npm pack --pack-destination ../../out)
           ls -lh out/*.tgz
-      - name: Publish to npm when NPM_TOKEN is configured
+      - name: Publish to npm via Trusted Publishing (OIDC)
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           IS_PRERELEASE: ${{ github.event.release.prerelease || false }}
         run: |
           set -euo pipefail
-          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
-            echo "NPM_TOKEN not configured; tarball staged and verified only."
-            exit 0
-          fi
+          npm install -g npm@latest >/dev/null 2>&1 || true
+          npm --version
           PKG_VER="$(node -p "require('./packages/pureluker-cli/package.json').version")"
           TAG_FLAG=""
           if [ "$IS_PRERELEASE" = "true" ] || [[ "$PKG_VER" == *-* ]]; then TAG_FLAG="--tag next"; fi
