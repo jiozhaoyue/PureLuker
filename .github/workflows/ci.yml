@@ -206,4 +206,6 @@ jobs:
             [ -f "src-tauri/icons/$icon" ] || cp "assets/icons/apple-icon-512x512.png" "src-tauri/icons/$icon"
           done
       - name: Check ${{ matrix.name }} Rust target
-        run: cargo check --manifest-path src-tauri/Cargo.toml --target ${{ matrix.target }}
+        env:
+          RUST_TARGET: ${{ matrix.target }}
+        run: cargo check --manifest-path src-tauri/Cargo.toml --target "$RUST_TARGET"

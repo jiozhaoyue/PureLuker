@@ -44,7 +44,7 @@ jobs:
           VER: ${{ inputs.version || 'dev' }}
         run: |
           mkdir -p apps/harmony/entry/src/main/resources/rawfile out
-          cp -r dist/web apps/harmony/entry/src/main/resources/rawfile/web
+          cp -R dist/web apps/harmony/entry/src/main/resources/rawfile/web
           if command -v hvigorw >/dev/null 2>&1; then
             (cd apps/harmony && hvigorw assembleHap --mode module -p product=default -p buildMode=release --no-daemon)
             HAP="$(find apps/harmony/entry/build -name '*.hap' | head -n 1)"

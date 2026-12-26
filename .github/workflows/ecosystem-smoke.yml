@@ -93,7 +93,7 @@ jobs:
           EXT_FILTER: ${{ github.event.inputs.ext_filter || '' }}
         run: |
           set -euo pipefail
-          if [ -n "$EXT_FILTER" ] && ! echo ",$EXT_FILTER," | grep -q ",$EXT_NAME,"; then
+          if [ -n "$EXT_FILTER" ] && [[ ",$EXT_FILTER," != *",$EXT_NAME,"* ]]; then
             echo "Skipping $EXT_NAME (filtered out by ext_filter=$EXT_FILTER)"
             exit 0
           fi
@@ -101,7 +101,7 @@ jobs:
           rm -rf "$EXT_ROOT" && mkdir -p "$EXT_ROOT"
           for i in 1 2 3; do
             git clone --depth 1 "$EXT_REPO" "$EXT_ROOT/$EXT_NAME" && break
-            rm -rf "$EXT_ROOT/$EXT_NAME"
+            rm -rf "${EXT_ROOT:?}/${EXT_NAME:?}"
             [ "$i" -eq 3 ] && exit 1
             sleep $((i * 5))
           done

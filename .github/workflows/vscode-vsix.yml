@@ -49,10 +49,10 @@ jobs:
           PRE: ${{ inputs.prerelease || false }}
         run: |
           mkdir -p apps/vscode-extension/media out
-          cp -r dist/web apps/vscode-extension/media/web
-          FLAGS="--no-dependencies"
-          if [ "$PRE" = "true" ]; then FLAGS="$FLAGS --pre-release"; fi
-          (cd apps/vscode-extension && npm ci --no-audit --no-fund && npm run compile && npx --yes @vscode/vsce package $FLAGS -o "../../out/PureLuker-${VER}.vsix")
+          cp -R dist/web apps/vscode-extension/media/web
+          FLAGS=(--no-dependencies)
+          if [ "$PRE" = "true" ]; then FLAGS+=(--pre-release); fi
+          (cd apps/vscode-extension && npm ci --no-audit --no-fund && npm run compile && npx --yes @vscode/vsce package "${FLAGS[@]}" -o "../../out/PureLuker-${VER}.vsix")
           ls -lh out
       - uses: actions/upload-artifact@v4
         with:

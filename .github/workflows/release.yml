@@ -138,7 +138,7 @@ jobs:
           path: release-assets
       - name: Generate SHA256SUMS.txt
         run: |
-          (cd release-assets && sha256sum * > SHA256SUMS.txt)
+          (cd release-assets && sha256sum ./* > SHA256SUMS.txt)
           ls -lh release-assets
       - name: Attest build provenance (SLSA / Sigstore)
         uses: actions/attest-build-provenance@v2

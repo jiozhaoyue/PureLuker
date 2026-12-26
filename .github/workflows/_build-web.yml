@@ -74,9 +74,11 @@ jobs:
           UP_REL=$(node -e "import('./scripts/targets.mjs').then(m => console.log(m.loadTarget(process.env.TARGET).upstreamDir))")
           OUT_REL=$(node -e "import('./scripts/targets.mjs').then(m => console.log(m.loadTarget(process.env.TARGET).outDir))")
           LOCK_REL=$(node -e "import('./scripts/targets.mjs').then(m => console.log(m.loadTarget(process.env.TARGET).lockFile))")
-          echo "upstream_rel=$UP_REL" >> "$GITHUB_OUTPUT"
-          echo "out_rel=$OUT_REL" >> "$GITHUB_OUTPUT"
-          echo "lock_rel=$LOCK_REL" >> "$GITHUB_OUTPUT"
+          {
+            echo "upstream_rel=$UP_REL"
+            echo "out_rel=$OUT_REL"
+            echo "lock_rel=$LOCK_REL"
+          } >> "$GITHUB_OUTPUT"
       - name: Install dependencies (with retry)
         run: |
           for i in 1 2 3; do

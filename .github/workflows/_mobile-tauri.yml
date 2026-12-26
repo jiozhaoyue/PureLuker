@@ -42,14 +42,16 @@ jobs:
       - name: Setup Android SDK & NDK
         run: |
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          SDKMANAGER="$(ls -1 "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -n 1)"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -path '*/bin/sdkmanager' -type f | sort -V | tail -n 1)"
           yes | "$SDKMANAGER" --licenses >/dev/null || true
           "$SDKMANAGER" "ndk;27.2.12479018"
-          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "NDK_HOME=$SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
-          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+          {
+            echo "ANDROID_HOME=$SDK_ROOT"
+            echo "ANDROID_SDK_ROOT=$SDK_ROOT"
+            echo "NDK_HOME=$SDK_ROOT/ndk/27.2.12479018"
+            echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/27.2.12479018"
+          } >> "$GITHUB_ENV"
+          dirname "$SDKMANAGER" >> "$GITHUB_PATH"
       - name: Generate icons & init Tauri Android project
         run: |
           npx --yes @tauri-apps/cli@2 icon assets/icons/apple-icon-512x512.png -o src-tauri/icons
@@ -121,7 +123,7 @@ jobs:
             fi
             STAGE="$(mktemp -d)"
             mkdir -p "$STAGE/Payload"
-            cp -r "$APP" "$STAGE/Payload/"
+            cp -R "$APP" "$STAGE/Payload/"
             (cd "$STAGE" && zip -rq "$OLDPWD/out/PureLuker-${VER}-ios-unsigned.ipa" Payload)
           fi
           ls -lh out
