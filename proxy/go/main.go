@@ -8,7 +8,9 @@ import (
 	"encoding/json"
 	"io"
 	"log"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -37,6 +39,19 @@ func envOr(k, fallback string) string {
 	return fallback
 }
 
+func isBlockedPrivateTarget(u *url.URL) bool {
+	host := strings.ToLower(u.Hostname())
+	if host == "" || host == "localhost" || strings.HasSuffix(host, ".local") {
+		return true
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() {
+			return true
+		}
+	}
+	return false
+}
+
 func setCors(w http.ResponseWriter, origin string) {
 	w.Header().Set("Access-Control-Allow-Origin", origin)
 	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
@@ -56,6 +71,7 @@ func main() {
 	port := envOr("PORT", "8787")
 	proxyKey := os.Getenv("PURELUKER_PROXY_KEY")
 	allowOrigin := envOr("CORS_ALLOW_ORIGIN", "*")
+	allowPrivate := os.Getenv("ALLOW_PRIVATE_UPSTREAM") == "1"
 
 	client := &http.Client{Timeout: 0}
 
@@ -100,8 +116,13 @@ func main() {
 		if rawSpec.Request != nil {
 			spec = *rawSpec.Request
 		}
-		if !strings.HasPrefix(strings.ToLower(spec.URL), "http://") && !strings.HasPrefix(strings.ToLower(spec.URL), "https://") {
+		targetURL, parseErr := url.Parse(spec.URL)
+		if parseErr != nil || (targetURL.Scheme != "http" && targetURL.Scheme != "https") || targetURL.Host == "" {
 			writeJSON(w, allowOrigin, http.StatusBadRequest, map[string]string{"error": "url must be http(s)"})
+			return
+		}
+		if proxyKey == "" && !allowPrivate && isBlockedPrivateTarget(targetURL) {
+			writeJSON(w, allowOrigin, http.StatusForbidden, map[string]string{"error": "private/loopback upstream targets require PURELUKER_PROXY_KEY or ALLOW_PRIVATE_UPSTREAM=1"})
 			return
 		}
 		method := strings.ToUpper(spec.Method)
@@ -122,9 +143,9 @@ func main() {
 				bodyReader = strings.NewReader(spec.Body)
 			}
 		}
-		upReq, err := http.NewRequestWithContext(r.Context(), method, spec.URL, bodyReader)
+		upReq, err := http.NewRequestWithContext(r.Context(), method, targetURL.String(), bodyReader)
 		if err != nil {
-			writeJSON(w, allowOrigin, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			writeJSON(w, allowOrigin, http.StatusBadRequest, map[string]string{"error": "invalid upstream request"})
 			return
 		}
 		for k, v := range spec.Headers {
@@ -135,7 +156,8 @@ func main() {
 
 		resp, err := client.Do(upReq)
 		if err != nil {
-			writeJSON(w, allowOrigin, http.StatusBadGateway, map[string]string{"error": "Upstream failed: " + err.Error()})
+			log.Printf("upstream error: %v", err)
+			writeJSON(w, allowOrigin, http.StatusBadGateway, map[string]string{"error": "upstream request failed"})
 			return
 		}
 		defer resp.Body.Close()
