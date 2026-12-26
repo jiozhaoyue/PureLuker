@@ -1,68 +1,86 @@
+<a name="readme-top"></a>
+
+<div align="center">
+
 # PureLuker
 
 **English** | [简体中文](./README_cn.md)
 
-> Pure frontend, backend-free static **Web/PWA, Full Single-File HTML, and thin multi-platform shell** (Desktop Tauri / VS Code / Android / iOS / HarmonyOS NEXT) for [`funnycups/Luker`](https://github.com/funnycups/Luker). Zero upstream source and zero `dist/` artifacts in git; AGPL-3.0-only.
->
-> **纯前端、免后端**的 [`funnycups/Luker`](https://github.com/funnycups/Luker) 静态 Web/PWA、全量单体 HTML 与全平台薄壳（桌面 Tauri / VS Code / Android / iOS / 鸿蒙 HarmonyOS NEXT）。仓库零上游源码、零 `dist/` 产物，AGPL-3.0-only。
+[![GitHub Stars](https://img.shields.io/github/stars/jiozhaoyue/PureLuker.svg?style=flat)](https://github.com/jiozhaoyue/PureLuker/stargazers)
+[![GitHub Forks](https://img.shields.io/github/forks/jiozhaoyue/PureLuker.svg?style=flat)](https://github.com/jiozhaoyue/PureLuker/forks)
+[![GitHub Issues](https://img.shields.io/github/issues/jiozhaoyue/PureLuker.svg?style=flat)](https://github.com/jiozhaoyue/PureLuker/issues)
+[![License](https://img.shields.io/github/license/jiozhaoyue/PureLuker.svg?style=flat)](./LICENSE)
+[![Web App](https://img.shields.io/badge/web-PureLuker-orange?style=flat)](https://jiozhaoyue.github.io/PureLuker/)
+[![Docs](https://img.shields.io/badge/docs-PureLuker-blue?style=flat)](https://jiozhaoyue.github.io/PureLuker/docs/)
+[![Releases](https://img.shields.io/badge/download-Releases-3ddc84?style=flat)](https://github.com/jiozhaoyue/PureLuker/releases)
 
-> **Important (浏览器扩展 Users)**
-> To use third-party Chrome/Edge/Firefox browser extensions, you **must run PureLuker in a real browser** (local static server, Docker static edition, Single-File HTML over HTTP, GitHub Pages, or Cloudflare Pages). Desktop/mobile WebViews cannot load browser extensions.
+</div>
 
-- **Web App (PureLuker)**: https://jiozhaoyue.github.io/PureLuker/
-- **Docs Site**: https://jiozhaoyue.github.io/PureLuker/docs/ ([中文文档站](https://jiozhaoyue.github.io/PureLuker/docs/index_cn.html))
-- **Releases (Stable / Prerelease)**: https://github.com/jiozhaoyue/PureLuker/releases
-- **Docker Images**: `ghcr.io/jiozhaoyue/pureluker` (`:latest`, `:rc`/`:beta`/`:alpha`, `:dev`)
-- **Release Rules**: [RELEASING.md](./RELEASING.md) | [RELEASING_cn.md](./RELEASING_cn.md)
-- **Community Packaging**: [packaging/README.md](./packaging/README.md) (npm / Open VSX / VS Code Marketplace / AUR / Homebrew / Scoop / WinGet / AltStore / Obtainium)
-- **Host Contract**: [docs/FrontendHostContract.md](./docs/FrontendHostContract.md)
-- **Roadmap / Plan**: [PLAN.md](./PLAN.md)
+---
 
-## Quick Start
+PureLuker runs [Luker](https://github.com/funnycups/Luker) directly in your browser with zero backend server.
 
-### Linux / macOS
-```bash
-git clone https://github.com/jiozhaoyue/PureLuker.git
-cd PureLuker
-./start.sh               # Install deps, fetch upstream Luker, build & serve http://127.0.0.1:8080/
-./UpdateAndStart.sh      # Pull latest + rebuild + start
-```
+- Open a URL or a single HTML file and start chatting — no Node.js install, no terminal, no server maintenance
+- Full IndexedDB virtual filesystem keeps characters, chats, world info, presets, and third-party extensions locally on your device
+- Native Luker UI and API connections work out of the box, with optional switch to a running Luker / SillyTavern backend in User Settings
+- Available as a static Web/PWA, Single-File HTML, Docker image, and thin wrappers for Desktop, VS Code, Android, iOS, and HarmonyOS
 
-### Windows
-```bat
-Start.bat
-UpdateAndStart.bat
-```
+### What is PureLuker
 
-### Full Single-File HTML (Dynamic CI Pack, Zero Stripping)
-```bash
-npm run build
-npm run build:singlefile # Outputs dist/PureLuker-<ver>-singlefile.html (all dist/web assets embedded via gzip VFS)
-```
-Deploy that single `.html` file on any HTTP/HTTPS server (Nginx, Caddy, GitHub Pages, Cloudflare Pages). Built-in extensions, CORS third-party frontend JS extensions, and browser extensions all work over HTTP.
+PureLuker is a pure-frontend runtime and multi-platform shell for [funnycups/Luker](https://github.com/funnycups/Luker). It compiles Luker's server logic into an in-browser runtime backed by IndexedDB and a Service Worker, so everything runs client-side without deploying a backend.
 
-### Stateless CORS Proxy (`proxy/`)
-For API endpoints that block browser CORS, run the zero-dependency Node.js or single-file Go forwarder in [`proxy/`](./proxy/):
-```bash
-PURELUKER_PROXY_KEY="your-secret" node proxy/node/server.mjs
-# or
-PURELUKER_PROXY_KEY="your-secret" go run proxy/go/main.go
-```
+PureLuker stays **100% data-compatible** with both Luker and [SillyTavern](https://github.com/SillyTavern/SillyTavern). Character cards, world info, presets, chats, and snapshots move cleanly between PureLuker and native backends.
 
-## Four Standard Transport Modes
-1. **Frontend Direct (default)**: Local IndexedDB storage + standard `/v1/chat/completions` CORS fetch.
-2. **Remote Proxy (`PT/PL v1`)**: Stateless HTTP/SSE forwarder (`GET /v1/health`, `POST /v1/proxy`) with access key.
-3. **Native Backend (`ST / Luker`)**: Direct `/api/*` passthrough to an existing SillyTavern/Luker server.
-4. **Same-Origin Host Parasitic (`host`)**: Inject `pure-shim.js` on an existing host with zero-intercept passthrough and one-click `host-sync`.
+## Highlights
 
-## Artifact Integrity & Provenance Verification
-Every GitHub Release ships `SHA256SUMS.txt` and GitHub SLSA Build Provenance Attestations (`actions/attest-build-provenance@v2`):
+### Zero-Backend Web / PWA & Single-File HTML
 
-```bash
-sha256sum -c SHA256SUMS.txt --ignore-missing
-gh attestation verify PureLuker-<ver>-web.zip --repo jiozhaoyue/PureLuker
-gh attestation verify PureLuker-<ver>-singlefile.html --repo jiozhaoyue/PureLuker
-```
+Visit [jiozhaoyue.github.io/PureLuker](https://jiozhaoyue.github.io/PureLuker/) directly in any modern browser, install it as an offline-capable PWA, or download the standalone Single-File HTML from [Releases](https://github.com/jiozhaoyue/PureLuker/releases) for self-hosting on any static file server.
 
-## License
-`AGPL-3.0-only` (matching upstream `funnycups/Luker`). Full unmodified GNU AGPLv3 text is in [LICENSE](./LICENSE); attribution, upstream locks, and corresponding source offer are in [THIRD_PARTY_NOTICES.txt](./THIRD_PARTY_NOTICES.txt).
+### Full Luker Compatibility
+
+Keeps Luker's Workbench, Memory Graph, Multi-Agent Orchestrator, CardApp Studio, Preset Assistant, and native OpenAI-compatible API settings untouched. Third-party GitHub extensions install directly into the browser virtual filesystem.
+
+### Flexible CORS & Native Backend Switch
+
+When an upstream API or Git host blocks browser CORS, configure a stateless CORS proxy or install the companion browser extension bridge. Need a full server? Switch to any running Luker or SillyTavern backend right from **User Settings → PureLuker Runtime & Data**.
+
+### Local Snapshots & Same-Origin Host Sync
+
+Export or import your entire IndexedDB workspace as a JSON snapshot anytime, or pull and push data with a same-origin Luker / SillyTavern host.
+
+### Multi-Platform Thin Shells
+
+Shipped as static Web/PWA, Docker static image (`ghcr.io/jiozhaoyue/pureluker`), Desktop (Tauri), VS Code extension, and mobile wrappers (Android / iOS / HarmonyOS). Note: third-party Chrome/Edge/Firefox browser extensions require running PureLuker in a real browser rather than an embedded WebView.
+
+## Getting Started
+
+- **Web App (Instant)** — Open [jiozhaoyue.github.io/PureLuker](https://jiozhaoyue.github.io/PureLuker/) in your browser.
+- **Releases (Single-File HTML / Desktop / Mobile / Browser Extension)** — Download from [GitHub Releases](https://github.com/jiozhaoyue/PureLuker/releases).
+- **Docker** — `docker compose up` using `docker-compose.yml` or pull `ghcr.io/jiozhaoyue/pureluker:latest`.
+- **Build Locally** — `git clone https://github.com/jiozhaoyue/PureLuker.git && cd PureLuker && ./start.sh` (Windows: `Start.bat`).
+
+## From Luker or SillyTavern?
+
+Import your characters, world info, presets, and chats directly through Luker's native import flows or via **User Settings → PureLuker Runtime & Data → Import**. If you host PureLuker alongside an existing Luker/SillyTavern instance on the same origin, use **Pull Host / Push Host** to sync. **Back up your data before migrating.**
+
+## Resources
+
+- Web App: <https://jiozhaoyue.github.io/PureLuker/>
+- Docs: <https://jiozhaoyue.github.io/PureLuker/docs/>
+- Releases: <https://github.com/jiozhaoyue/PureLuker/releases>
+- Packaging & Registries: [packaging/README.md](./packaging/README.md)
+- Release Guide: [RELEASING.md](./RELEASING.md)
+- Upstream Luker: <https://github.com/funnycups/Luker>
+- Based on SillyTavern: <https://github.com/SillyTavern/SillyTavern>
+
+## Community & Feedback
+
+- Bug reports and feature requests: [GitHub Issues](https://github.com/jiozhaoyue/PureLuker/issues)
+
+## License and Credits
+
+Licensed under **AGPL-3.0-only**. See [LICENSE](./LICENSE) and [THIRD_PARTY_NOTICES.txt](./THIRD_PARTY_NOTICES.txt) for details.
+
+- Upstream runtime & UI by **[Luker](https://github.com/funnycups/Luker)**
+- Built on **[SillyTavern](https://github.com/SillyTavern/SillyTavern)** by Cohee, RossAscends, Wolfsblvt, and contributors

@@ -1,68 +1,86 @@
+<a name="readme-top"></a>
+
+<div align="center">
+
 # PureLuker
 
 [English](./README.md) | **简体中文**
 
-> **纯前端、免后端**的 [`funnycups/Luker`](https://github.com/funnycups/Luker) 静态 Web/PWA、全量动态单体 HTML 与全平台薄壳（桌面 Tauri / VS Code / Android / iOS / 鸿蒙 HarmonyOS NEXT）。仓库零上游源码、零 `dist/` 产物，AGPL-3.0-only。
->
-> Pure frontend, backend-free static **Web/PWA, Full Single-File HTML, and thin multi-platform shell** for [`funnycups/Luker`](https://github.com/funnycups/Luker).
+[![GitHub Stars](https://img.shields.io/github/stars/jiozhaoyue/PureLuker.svg?style=flat)](https://github.com/jiozhaoyue/PureLuker/stargazers)
+[![GitHub Forks](https://img.shields.io/github/forks/jiozhaoyue/PureLuker.svg?style=flat)](https://github.com/jiozhaoyue/PureLuker/forks)
+[![GitHub Issues](https://img.shields.io/github/issues/jiozhaoyue/PureLuker.svg?style=flat)](https://github.com/jiozhaoyue/PureLuker/issues)
+[![License](https://img.shields.io/github/license/jiozhaoyue/PureLuker.svg?style=flat)](./LICENSE)
+[![在线体验](https://img.shields.io/badge/在线体验-PureLuker-orange?style=flat)](https://jiozhaoyue.github.io/PureLuker/)
+[![文档站](https://img.shields.io/badge/文档-PureLuker-blue?style=flat)](https://jiozhaoyue.github.io/PureLuker/docs/index_cn.html)
+[![下载发布版](https://img.shields.io/badge/下载-Releases-3ddc84?style=flat)](https://github.com/jiozhaoyue/PureLuker/releases)
 
-> **重要提醒（浏览器扩展 必读）**
-> 如需配合 第三方 Chrome/Edge/Firefox 浏览器扩展使用，**必须通过真实浏览器运行纯前端版**（本地静态服 / Docker 静态版 / HTTP 单体 HTML / GitHub Pages / Cloudflare Pages）。桌面版与移动端 WebView 无法安装浏览器扩展。
+</div>
 
-- **在线 Web 版**: https://jiozhaoyue.github.io/PureLuker/
-- **文档站**: https://jiozhaoyue.github.io/PureLuker/docs/index_cn.html ([English Docs](https://jiozhaoyue.github.io/PureLuker/docs/))
-- **Release 下载（正式版 / 预览版）**: https://github.com/jiozhaoyue/PureLuker/releases
-- **Docker 镜像**: `ghcr.io/jiozhaoyue/pureluker`（`:latest`、`:rc`/`:beta`/`:alpha`、`:dev`）
-- **发版规则**: [RELEASING_cn.md](./RELEASING_cn.md) | [RELEASING.md](./RELEASING.md)
-- **社区分发清单**: [packaging/README.md](./packaging/README.md)（npm / Open VSX / VS Code Marketplace / AUR / Homebrew / Scoop / WinGet / AltStore / Obtainium）
-- **宿主契约**: [docs/FrontendHostContract.md](./docs/FrontendHostContract.md)
-- **演进计划**: [PLAN.md](./PLAN.md)
+---
+
+PureLuker 让你在浏览器里免后端直接运行 [Luker](https://github.com/funnycups/Luker)。
+
+- 打开网页或单个 HTML 文件即可开聊，无需安装 Node.js、无需终端、无需维护后端服务
+- 内置 IndexedDB 虚拟文件系统，角色卡、聊天记录、世界书、预设与第三方扩展全部本地持久化
+- 完整保留 Luker 原生界面与 API 连接方式，可在「用户设置」中随时切换连接原生 Luker / SillyTavern 后端
+- 提供静态 Web/PWA、单体 HTML、Docker 镜像及桌面、VS Code、Android、iOS、鸿蒙多端薄壳
+
+## PureLuker 是什么
+
+PureLuker 是 [funnycups/Luker](https://github.com/funnycups/Luker) 的纯前端运行时与全平台薄壳。它将 Luker 的服务端逻辑编译运行于浏览器内部，依托 IndexedDB 与 Service Worker 完成本地读写，实现真正的零后端部署。
+
+PureLuker 与 Luker 及 [SillyTavern](https://github.com/SillyTavern/SillyTavern) 保持**双向 100% 数据兼容**，角色卡、世界书、预设与聊天记录均可无损迁移。
+
+## 核心亮点
+
+### 零后端 Web / PWA 与单体 HTML
+
+在任意现代浏览器中直接打开 [jiozhaoyue.github.io/PureLuker](https://jiozhaoyue.github.io/PureLuker/) 即可使用，支持安装为离线 PWA；也可在 [Releases](https://github.com/jiozhaoyue/PureLuker/releases) 下载全量单体 HTML，放到任意静态空间或本地 HTTP 服务即可运行。
+
+### 完整保留 Luker 原生体验
+
+原生保留工作台、记忆图谱、多智能体编排、角色卡工作台、预设助手及原生 OpenAI 兼容 API 配置。支持直接在纯前端环境安装与加载 GitHub 第三方扩展。
+
+### 跨域代理与原生后端按需切换
+
+当外部 API 或 Git 仓库受浏览器 CORS 限制时，可配置无状态 CORS 代理或安装配套浏览器扩展桥。需要接入本地或远程服务器时，直接在**用户设置 → PureLuker 运行时与数据**中切换至原生 Luker / SillyTavern 后端。
+
+### 本地快照与同源宿主同步
+
+随时将完整本地数据导出或导入为 JSON 快照；与宿主同源部署时，支持一键同源拉取与同源回灌。
+
+### 多平台薄壳分发
+
+覆盖静态 Web/PWA、Docker 镜像（`ghcr.io/jiozhaoyue/pureluker`）、桌面端（Tauri）、VS Code 扩展及移动端（Android / iOS / 鸿蒙）。注：如需配合第三方 Chrome/Edge/Firefox 浏览器扩展使用，请在真实浏览器中运行 PureLuker（桌面/移动端 WebView 不支持加载浏览器扩展）。
 
 ## 快速开始
 
-### Linux / macOS
-```bash
-git clone https://github.com/jiozhaoyue/PureLuker.git
-cd PureLuker
-./start.sh               # 首次自动安装依赖、拉取上游 Luker、构建并启动 http://127.0.0.1:8080/
-./UpdateAndStart.sh      # 一键更新源码 + 重构 + 启动
-```
+- **网页直连（即开即用）** — 直接访问 [jiozhaoyue.github.io/PureLuker](https://jiozhaoyue.github.io/PureLuker/)。
+- **下载成品（单体 HTML / 桌面 / 移动 / 浏览器扩展）** — 前往 [GitHub Releases](https://github.com/jiozhaoyue/PureLuker/releases) 下载。
+- **Docker** — 使用仓库根目录 `docker-compose.yml` 执行 `docker compose up`，或直接拉取 `ghcr.io/jiozhaoyue/pureluker:latest`。
+- **本地构建运行** — `git clone https://github.com/jiozhaoyue/PureLuker.git && cd PureLuker && ./start.sh`（Windows 运行 `Start.bat`）。
 
-### Windows
-```bat
-Start.bat
-UpdateAndStart.bat
-```
+## 从 Luker 或 SillyTavern 迁移？
 
-### 全量动态单体 HTML（纯 CI、零剔除、零手动映射表）
-```bash
-npm run build
-npm run build:singlefile # 动态遍历 dist/web 全量打包输出 dist/PureLuker-<ver>-singlefile.html
-```
-直接丢进任意 HTTP/HTTPS 静态服务器即可运行；内置前端扩展、CORS 第三方前端 JS 扩展及浏览器扩展均正常工作。
+可通过 Luker 原生导入功能直接导入角色卡、世界书、预设与聊天记录，或在**用户设置 → PureLuker 运行时与数据**导入快照；同源部署场景下可直接点击「同源拉取 / 同源回灌」。**迁移前请先做好备份。**
 
-### 极简无状态 CORS 远程代理（`proxy/`）
-遇到未开放 CORS 的中转站时，一行命令启动零依赖 Node.js 或单文件 Go 转发器（不落盘任何密钥或对话）：
-```bash
-PURELUKER_PROXY_KEY="你的随机密钥" node proxy/node/server.mjs
-# 或
-PURELUKER_PROXY_KEY="你的随机密钥" go run proxy/go/main.go
-```
+## 相关资源
 
-## 四种标准传输模式
-1. **纯前端直连（默认）**：本地 IndexedDB 存储 + 标准 `/v1/chat/completions` CORS 直连。
-2. **远程代理（`PT/PL v1`）**：带访问 Key 的无状态 HTTP/SSE 转发（`GET /v1/health`、`POST /v1/proxy`）。
-3. **原生后端（`ST / Luker`）**：将 `/api/*` 透传给已有 SillyTavern/Luker 服务端。
-4. **同源宿主寄生（`host`）**：在现有宿主注入 `pure-shim.js`，支持零拦截直通与一键 `host-sync` 迁移。
+- 在线地址：<https://jiozhaoyue.github.io/PureLuker/>
+- 中文文档：<https://jiozhaoyue.github.io/PureLuker/docs/index_cn.html>
+- 版本发布：<https://github.com/jiozhaoyue/PureLuker/releases>
+- 社区分发包：[packaging/README.md](./packaging/README.md)
+- 发版说明：[RELEASING_cn.md](./RELEASING_cn.md)
+- 上游项目 Luker：<https://github.com/funnycups/Luker>
+- 底层基础 SillyTavern：<https://github.com/SillyTavern/SillyTavern>
 
-## 产物完整性校验与 SLSA 构建溯源
-每次 Release 均提供 `SHA256SUMS.txt` 与 GitHub SLSA 构建来源证明（`actions/attest-build-provenance@v2`）：
+## 社区与反馈
 
-```bash
-sha256sum -c SHA256SUMS.txt --ignore-missing
-gh attestation verify PureLuker-<ver>-web.zip --repo jiozhaoyue/PureLuker
-gh attestation verify PureLuker-<ver>-singlefile.html --repo jiozhaoyue/PureLuker
-```
+- 问题反馈与功能建议：[GitHub Issues](https://github.com/jiozhaoyue/PureLuker/issues)
 
-## 开源协议
-`AGPL-3.0-only`（与上游 `funnycups/Luker` 保持一致）。完整未修改 GNU AGPLv3 正文见 [LICENSE](./LICENSE)，上游署名、锁定 commit 与源码提供说明见 [THIRD_PARTY_NOTICES.txt](./THIRD_PARTY_NOTICES.txt)。
+## 许可证与致谢
+
+本项目采用 **AGPL-3.0-only** 许可证发布，详见 [LICENSE](./LICENSE) 与 [THIRD_PARTY_NOTICES.txt](./THIRD_PARTY_NOTICES.txt)。
+
+- 上游核心与界面来自 **[Luker](https://github.com/funnycups/Luker)**
+- 底层基于 **[SillyTavern](https://github.com/SillyTavern/SillyTavern)**（Cohee、RossAscends、Wolfsblvt 及全体贡献者）

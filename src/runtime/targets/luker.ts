@@ -182,6 +182,7 @@ export async function bootLukerBackend(opts: {
             targetDir: extPath,
             branch,
           });
+          await vfs.flush();
           return res.send({
             version: result.version,
             author: result.author,

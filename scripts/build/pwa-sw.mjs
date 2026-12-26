@@ -84,6 +84,42 @@ async function readVfsExtensionFile(vfsKey) {
   });
 }
 
+async function resolveVfsExtensionFile(relExt) {
+  let normalized = String(relExt || ''); while (normalized.startsWith('/')) normalized = normalized.slice(1);
+  if (!normalized || normalized.includes('..')) return null;
+  const directCandidates = [
+    '/app/data/default-user/extensions/' + normalized,
+    '/app/public/scripts/extensions/third-party/' + normalized,
+  ];
+  for (const key of directCandidates) {
+    const hit = await readVfsExtensionFile(key);
+    if (hit && hit.kind === 'file' && hit.bytes) return hit;
+  }
+  const db = await openVfsDb();
+  if (!db.objectStoreNames.contains('vfs')) return null;
+  const suffix = '/extensions/' + normalized;
+  return await new Promise((resolve) => {
+    try {
+      const tx = db.transaction('vfs', 'readonly');
+      const store = tx.objectStore('vfs');
+      const keysReq = store.getAllKeys();
+      keysReq.onerror = () => resolve(null);
+      keysReq.onsuccess = () => {
+        const keys = Array.isArray(keysReq.result) ? keysReq.result : [];
+        const matchKey = keys.find(
+          (k) => typeof k === 'string' && k.startsWith('/app/data/') && k.endsWith(suffix),
+        );
+        if (!matchKey) return resolve(null);
+        const getReq = store.get(matchKey);
+        getReq.onerror = () => resolve(null);
+        getReq.onsuccess = () => resolve(getReq.result || null);
+      };
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
 function trackBackgroundWrite(event, promise) {
   if (event && typeof event.waitUntil === 'function') {
     event.waitUntil(promise);
@@ -132,7 +168,6 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.includes('/scripts/extensions/third-party/')) {
     const marker = '/scripts/extensions/third-party/';
     const relExt = decodeURIComponent(url.pathname.slice(url.pathname.indexOf(marker) + marker.length));
-    const vfsKey = '/app/public/scripts/extensions/third-party/' + relExt;
     const extMime = {
       '.js': 'application/javascript; charset=utf-8',
       '.mjs': 'application/javascript; charset=utf-8',
@@ -152,7 +187,7 @@ self.addEventListener('fetch', (event) => {
     const dotIdx = relExt.lastIndexOf('.');
     const ctGuess = (dotIdx >= 0 && extMime[relExt.slice(dotIdx).toLowerCase()]) || 'application/octet-stream';
     event.respondWith(
-      readVfsExtensionFile(vfsKey)
+      resolveVfsExtensionFile(relExt)
         .then((rec) => {
           if (!rec || rec.kind !== 'file' || !rec.bytes) {
             return fetchWithRetry(req);

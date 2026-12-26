@@ -15,9 +15,8 @@ import {
   setConfiguredProxy,
 } from './smart-fetch.js';
 
-const UI_ROOT_ID = 'pureluker_generation_transport';
-const STYLE_ID = 'pureluker_generation_transport_style';
-const ANCHOR_SELECTORS = ['#connection_profiles', '#chat_completion_source', '#main_api'];
+const UI_ROOT_ID = 'pureluker_runtime_settings';
+const STYLE_ID = 'pureluker_runtime_settings_style';
 
 function installStyle(): HTMLStyleElement {
   const existing = document.getElementById(STYLE_ID) as HTMLStyleElement | null;
@@ -25,84 +24,77 @@ function installStyle(): HTMLStyleElement {
   const style = document.createElement('style');
   style.id = STYLE_ID;
   style.textContent = `
-    #${UI_ROOT_ID} {
-      margin: 6px 0 8px;
-      padding: 8px 10px;
-      border-radius: 8px;
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      background: rgba(18, 20, 26, 0.78);
+    #${UI_ROOT_ID} .pl-us-form {
       display: flex;
       flex-direction: column;
       gap: 6px;
-      font-size: 12px;
-      color: #e6e8ee;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: rgba(0, 0, 0, 0.22);
+      border: 1px solid rgba(255, 255, 255, 0.08);
     }
-    #${UI_ROOT_ID} .pl-transport-row {
+    #${UI_ROOT_ID} .pl-us-form[hidden] {
+      display: none;
+    }
+    #${UI_ROOT_ID} .pl-us-inline {
       display: flex;
       align-items: center;
       gap: 6px;
       flex-wrap: wrap;
     }
-    #${UI_ROOT_ID} .pl-transport-label {
-      font-weight: 600;
-      white-space: nowrap;
-      color: #d4d8e2;
-    }
-    #${UI_ROOT_ID} select,
-    #${UI_ROOT_ID} input {
-      min-width: 0;
-      flex: 1 1 140px;
-    }
-    #${UI_ROOT_ID} .pl-transport-panel {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      padding-top: 6px;
-      border-top: 1px solid rgba(255, 255, 255, 0.08);
-    }
-    #${UI_ROOT_ID} .pl-transport-field {
+    #${UI_ROOT_ID} .pl-us-field {
       display: flex;
       align-items: center;
       gap: 6px;
+      width: 100%;
     }
-    #${UI_ROOT_ID} .pl-transport-field > span {
-      width: 42px;
-      color: #9aa3b2;
-      flex-shrink: 0;
+    #${UI_ROOT_ID} .pl-us-field > span {
+      min-width: 52px;
+      font-size: 12px;
+      opacity: 0.85;
     }
-    #${UI_ROOT_ID} .pl-transport-status {
+    #${UI_ROOT_ID} .pl-us-field > input {
+      flex: 1 1 auto;
+      min-width: 0;
+      margin: 0;
+    }
+    #${UI_ROOT_ID} .pl-us-status {
       font-size: 11px;
-      color: #9aa3b2;
+      opacity: 0.82;
     }
-    #${UI_ROOT_ID} .pl-transport-status[data-status="connected"] {
-      color: #4ade80;
+    #${UI_ROOT_ID} .pl-us-status[data-status="connected"] {
+      color: #6ee7b7;
+      opacity: 1;
     }
-    #${UI_ROOT_ID} .pl-transport-status[data-status="error"] {
-      color: #f87171;
+    #${UI_ROOT_ID} .pl-us-status[data-status="error"] {
+      color: #fca5a5;
+      opacity: 1;
     }
-    #${UI_ROOT_ID} .pl-transport-hint {
-      font-size: 11px;
-      color: #9aa3b2;
-      line-height: 1.45;
-    }
-    #${UI_ROOT_ID} .pl-transport-docs {
+    #${UI_ROOT_ID} .pl-us-docs {
       margin-left: auto;
-      font-size: 11px;
-      color: #93c5fd;
-      text-decoration: none;
-    }
-    #${UI_ROOT_ID} .pl-transport-docs:hover {
+      font-size: 12px;
       text-decoration: underline;
+      opacity: 0.85;
     }
   `;
   document.head.appendChild(style);
   return style;
 }
 
-function findAnchor(): HTMLElement | null {
-  for (const sel of ANCHOR_SELECTORS) {
-    const el = document.querySelector<HTMLElement>(sel);
-    if (el?.parentElement) return el.parentElement;
+function findMountTarget(): { parent: HTMLElement; afterNode: Element | null } | null {
+  const endpointRow = document.getElementById('luker_endpoint_settings_row');
+  const endpointCard = endpointRow?.closest('.luker-us-card');
+  if (endpointCard?.parentElement) {
+    return { parent: endpointCard.parentElement, afterNode: endpointCard };
+  }
+  const usContent = document.getElementById('user-settings-block-content');
+  if (usContent) {
+    const firstCard = usContent.querySelector('.luker-us-card');
+    return { parent: firstCard?.parentElement || usContent, afterNode: firstCard || null };
+  }
+  const usBlock = document.getElementById('user-settings-block');
+  if (usBlock) {
+    return { parent: usBlock, afterNode: null };
   }
   return null;
 }
@@ -120,13 +112,13 @@ function renderStatus(status: BackendConnectionStatus, okLabel: string, err: str
   }
 }
 
-function isMode(v: string): v is GenerationTransportMode {
-  return v === 'frontend' || v === 'remote' || v === 'native';
+function isSelectableMode(v: string): v is GenerationTransportMode {
+  return v === 'frontend' || v === 'native';
 }
 
 export function installTransportUi(
   state: GenerationTransportState,
-  remoteClient: RemoteBackendClient,
+  _remoteClient: RemoteBackendClient,
   nativeClient: NativeBackendClient,
 ): () => void {
   if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') {
@@ -148,133 +140,125 @@ export function installTransportUi(
     if (root && !root.isConnected) unmount();
     if (root) return;
 
-    const anchor = findAnchor();
-    if (!anchor) return;
+    const target = findMountTarget();
+    if (!target) return;
 
-    const section = document.createElement('section');
-    section.id = UI_ROOT_ID;
-    section.innerHTML = `
-      <div class="pl-transport-row">
-        <label class="pl-transport-label" for="pl_transport_mode">${tLocale('传输模式', 'Transport')}</label>
-        <select id="pl_transport_mode" class="text_pole">
-          <option value="frontend">${tLocale('纯前端直连 (IndexedDB + 标准 API)', 'Pure Frontend (IndexedDB + Standard API)')}</option>
-          <option value="remote">${tLocale('远程代理 (PT/PL v1)', 'Remote Proxy (PT/PL v1)')}</option>
-          <option value="native">${tLocale('原生后端直连 (ST / Luker)', 'Native Backend (ST / Luker)')}</option>
-        </select>
-        <button id="pl_config_toggle" class="menu_button" type="button" hidden>${tLocale('配置', 'Config')}</button>
-        <a class="pl-transport-docs" href="./docs/" target="_blank" rel="noopener">${tLocale('文档', 'Docs')}</a>
+    const wvApi = (globalThis as any).__HOST_BRIDGE__?.webview;
+    const hasWebViewBridge = Boolean(wvApi && typeof wvApi.setEnabled === 'function');
+
+    const multiWvHtml = hasWebViewBridge
+      ? `<label for="pl_multi_wv_toggle" class="checkbox_label luker-us-row" data-us-item data-us-keywords="webview multi host 多窗口">
+        <span class="luker-us-row-text">
+          <span class="luker-us-row-title">${tLocale('多 WebView 原语', 'Multi-WebView Primitives')}</span>
+          <span class="luker-us-row-desc">${tLocale('默认关闭，按需启动并在空闲时自动释放。', 'Off by default; starts on demand with idle cleanup.')}</span>
+        </span>
+        <input id="pl_multi_wv_toggle" type="checkbox" class="luker-us-switch" />
+      </label>`
+      : '';
+
+    const card = document.createElement('div');
+    card.id = UI_ROOT_ID;
+    card.className = 'luker-us-card';
+    card.innerHTML = `
+      <div class="pl-us-inline">
+        <h5 class="luker-us-card-title" style="margin:0;">${tLocale('PureLuker 运行时与数据', 'PureLuker Runtime & Data')}</h5>
+        <a class="pl-us-docs" href="./docs/" target="_blank" rel="noopener">${tLocale('文档', 'Docs')}</a>
       </div>
-      <label class="pl-transport-row pl-transport-hint" style="cursor:pointer;">
-        <input id="pl_multi_wv_toggle" type="checkbox" style="flex:0 0 auto;width:auto;" />
-        <span>${tLocale('启用多 WebView 原语（默认关闭，按需启动并空闲自动释放）', 'Enable multi-WebView primitives (off by default, on-demand with idle cleanup)')}</span>
-      </label>
 
-      <form id="pl_remote_panel" class="pl-transport-panel" hidden>
-        <label class="pl-transport-field" for="pl_remote_url">
-          <span>URL</span>
-          <input id="pl_remote_url" class="text_pole" type="url" inputmode="url" autocomplete="off" placeholder="http://127.0.0.1:8000" />
-        </label>
-        <label class="pl-transport-field" for="pl_remote_key">
-          <span>Key</span>
-          <input id="pl_remote_key" class="text_pole" type="password" autocomplete="off" placeholder="${tLocale('远程代理访问密钥', 'Remote Proxy Access Key')}" />
-        </label>
-        <div class="pl-transport-row">
-          <button id="pl_remote_connect" class="menu_button" type="submit">${tLocale('连接代理', 'Connect Proxy')}</button>
-          <span id="pl_remote_status" class="pl-transport-status" role="status" aria-live="polite">${tLocale('未连接', 'Disconnected')}</span>
+      <div class="luker-us-row luker-us-row--control" data-us-item data-us-keywords="backend runtime native server pureluker 后端 运行模式 原生后端">
+        <div class="luker-us-row-text">
+          <span class="luker-us-row-title">${tLocale('运行模式', 'Runtime Mode')}</span>
+          <span class="luker-us-row-desc">${tLocale('切换本地纯前端存储或连接运行中的 Luker / SillyTavern 原生后端。', 'Switch between local browser storage or a running Luker / SillyTavern backend.')}</span>
         </div>
-      </form>
+        <div class="luker-us-row-control pl-us-inline">
+          <select id="pl_transport_mode" class="text_pole margin0 widthNatural">
+            <option value="frontend">${tLocale('纯前端直连 (IndexedDB)', 'Pure Frontend (IndexedDB)')}</option>
+            <option value="native">${tLocale('原生后端直连 (ST / Luker)', 'Native Backend (ST / Luker)')}</option>
+          </select>
+          <button id="pl_config_toggle" class="menu_button margin0" type="button" hidden>${tLocale('配置', 'Config')}</button>
+        </div>
+      </div>
 
-      <form id="pl_native_panel" class="pl-transport-panel" hidden>
-        <label class="pl-transport-field" for="pl_native_url">
+      <form id="pl_native_panel" class="pl-us-form" hidden>
+        <label class="pl-us-field" for="pl_native_url">
           <span>URL</span>
           <input id="pl_native_url" class="text_pole" type="url" inputmode="url" autocomplete="off" placeholder="http://127.0.0.1:8000" />
         </label>
-        <label class="pl-transport-field" for="pl_native_token">
+        <label class="pl-us-field" for="pl_native_token">
           <span>Token</span>
           <input id="pl_native_token" class="text_pole" type="password" autocomplete="off" placeholder="${tLocale('可选 Bearer Token', 'Optional Bearer Token')}" />
         </label>
-        <div class="pl-transport-row">
-          <button id="pl_native_connect" class="menu_button" type="submit">${tLocale('连接后端', 'Connect Backend')}</button>
-          <span id="pl_native_status" class="pl-transport-status" role="status" aria-live="polite">${tLocale('未连接', 'Disconnected')}</span>
+        <div class="pl-us-inline">
+          <button id="pl_native_connect" class="menu_button margin0" type="submit">${tLocale('连接后端', 'Connect Backend')}</button>
+          <span id="pl_native_status" class="pl-us-status" role="status" aria-live="polite">${tLocale('未连接', 'Disconnected')}</span>
         </div>
-        <div class="pl-transport-hint">${tLocale('将 API 请求直接转发至运行中的 SillyTavern / Luker 后端（需允许 CORS）。', 'Forward API requests directly to a running SillyTavern / Luker backend (CORS required).')}</div>
       </form>
 
-      <div class="pl-transport-panel" id="pl_sync_panel">
-        <div class="pl-transport-row">
-          <span class="pl-transport-label">${tLocale('跨域代理 / 宿主桥', 'CORS Proxy / Bridge')}</span>
-          <span id="pl_cors_status" class="pl-transport-status" role="status" aria-live="polite"></span>
+      ${multiWvHtml}
+
+      <div class="luker-us-row" data-us-item data-us-keywords="cors proxy bridge 跨域 代理 宿主桥" style="flex-direction:column;align-items:stretch;">
+        <div class="pl-us-inline">
+          <span class="luker-us-row-title">${tLocale('跨域代理 / 宿主桥', 'CORS Proxy / Bridge')}</span>
+          <span id="pl_cors_status" class="pl-us-status" role="status" aria-live="polite" style="margin-left:auto;"></span>
         </div>
-        <div class="pl-transport-row">
-          <input id="pl_cors_proxy_url" class="text_pole" type="url" inputmode="url" autocomplete="off" style="flex:1 1 180px;min-width:140px;" placeholder="${tLocale('无状态 CORS 代理 URL (如 http://127.0.0.1:8787)', 'Stateless CORS Proxy URL (e.g. http://127.0.0.1:8787)')}" />
-          <input id="pl_cors_proxy_key" class="text_pole" type="password" autocomplete="off" style="flex:0 1 130px;min-width:90px;" placeholder="${tLocale('可选密钥', 'Optional Key')}" />
-          <button id="pl_cors_save" class="menu_button" type="button">${tLocale('保存代理', 'Save Proxy')}</button>
-          <button id="pl_cors_clear" class="menu_button" type="button">${tLocale('清除', 'Clear')}</button>
+        <form id="pl_cors_form" class="pl-us-inline" style="margin-top:6px;">
+          <input id="pl_cors_proxy_url" class="text_pole margin0" type="url" inputmode="url" autocomplete="off" style="flex:1 1 180px;min-width:140px;" placeholder="${tLocale('无状态 CORS 代理 URL (如 http://127.0.0.1:8787)', 'Stateless CORS Proxy URL (e.g. http://127.0.0.1:8787)')}" />
+          <input id="pl_cors_proxy_key" class="text_pole margin0" type="password" autocomplete="off" style="flex:0 1 130px;min-width:90px;" placeholder="${tLocale('可选密钥', 'Optional Key')}" />
+          <button id="pl_cors_save" class="menu_button margin0" type="submit">${tLocale('保存', 'Save')}</button>
+          <button id="pl_cors_clear" class="menu_button margin0" type="button">${tLocale('清除', 'Clear')}</button>
+        </form>
+      </div>
+
+      <div class="luker-us-row" data-us-item data-us-keywords="snapshot export import sync host 快照 导出 导入 同步 宿主" style="flex-direction:column;align-items:stretch;">
+        <div class="pl-us-inline">
+          <span class="luker-us-row-title">${tLocale('数据快照 / 宿主同步', 'Snapshot / Host Sync')}</span>
         </div>
-        <div class="pl-transport-row">
-          <span class="pl-transport-label">${tLocale('数据快照 / 宿主同步', 'Snapshot / Host Sync')}</span>
-          <button id="pl_sync_export" class="menu_button" type="button">${tLocale('导出快照', 'Export')}</button>
-          <button id="pl_sync_import_btn" class="menu_button" type="button">${tLocale('导入快照', 'Import')}</button>
+        <div class="pl-us-inline" style="margin-top:6px;">
+          <button id="pl_sync_export" class="menu_button margin0" type="button">${tLocale('导出快照', 'Export')}</button>
+          <button id="pl_sync_import_btn" class="menu_button margin0" type="button">${tLocale('导入快照', 'Import')}</button>
           <input id="pl_sync_import_file" type="file" accept="application/json,.json" hidden />
-          <button id="pl_sync_pull" class="menu_button" type="button">${tLocale('同源拉取', 'Pull Host')}</button>
-          <button id="pl_sync_push" class="menu_button" type="button">${tLocale('同源回灌', 'Push Host')}</button>
-          <button id="pl_host_toggle" class="menu_button" type="button">${tLocale('切换宿主/纯前端', 'Switch Mode')}</button>
+          <button id="pl_sync_pull" class="menu_button margin0" type="button">${tLocale('同源拉取', 'Pull Host')}</button>
+          <button id="pl_sync_push" class="menu_button margin0" type="button">${tLocale('同源回灌', 'Push Host')}</button>
+          <button id="pl_host_toggle" class="menu_button margin0" type="button">${tLocale('切换宿主/纯前端', 'Switch Mode')}</button>
         </div>
-        <span id="pl_sync_status" class="pl-transport-status" role="status" aria-live="polite"></span>
+        <span id="pl_sync_status" class="pl-us-status" role="status" aria-live="polite" style="margin-top:4px;"></span>
       </div>
     `;
 
-    const modeSelect = section.querySelector<HTMLSelectElement>('#pl_transport_mode')!;
-    const multiWvToggle = section.querySelector<HTMLInputElement>('#pl_multi_wv_toggle');
-    if (multiWvToggle) {
-      const wvApi = (globalThis as any).__HOST_BRIDGE__?.webview;
-      multiWvToggle.checked = Boolean(wvApi?.isEnabled?.());
+    const modeSelect = card.querySelector<HTMLSelectElement>('#pl_transport_mode')!;
+    const multiWvToggle = card.querySelector<HTMLInputElement>('#pl_multi_wv_toggle');
+    if (multiWvToggle && hasWebViewBridge) {
+      multiWvToggle.checked = Boolean(wvApi.isEnabled?.());
       multiWvToggle.addEventListener('change', () => {
-        void wvApi?.setEnabled?.(multiWvToggle.checked);
+        void wvApi.setEnabled(multiWvToggle.checked);
       });
     }
-    const toggleBtn = section.querySelector<HTMLButtonElement>('#pl_config_toggle')!;
-    const remotePanel = section.querySelector<HTMLFormElement>('#pl_remote_panel')!;
-    const remoteUrl = section.querySelector<HTMLInputElement>('#pl_remote_url')!;
-    const remoteKey = section.querySelector<HTMLInputElement>('#pl_remote_key')!;
-    const remoteConnect = section.querySelector<HTMLButtonElement>('#pl_remote_connect')!;
-    const remoteStatus = section.querySelector<HTMLElement>('#pl_remote_status')!;
-
-    const nativePanel = section.querySelector<HTMLFormElement>('#pl_native_panel')!;
-    const nativeUrl = section.querySelector<HTMLInputElement>('#pl_native_url')!;
-    const nativeToken = section.querySelector<HTMLInputElement>('#pl_native_token')!;
-    const nativeConnect = section.querySelector<HTMLButtonElement>('#pl_native_connect')!;
-    const nativeStatus = section.querySelector<HTMLElement>('#pl_native_status')!;
+    const toggleBtn = card.querySelector<HTMLButtonElement>('#pl_config_toggle')!;
+    const nativePanel = card.querySelector<HTMLFormElement>('#pl_native_panel')!;
+    const nativeUrl = card.querySelector<HTMLInputElement>('#pl_native_url')!;
+    const nativeToken = card.querySelector<HTMLInputElement>('#pl_native_token')!;
+    const nativeConnect = card.querySelector<HTMLButtonElement>('#pl_native_connect')!;
+    const nativeStatus = card.querySelector<HTMLElement>('#pl_native_status')!;
 
     let panelExpanded = false;
-
-    const syncRemote = () => state.updateRemoteConfig(remoteUrl.value, remoteKey.value);
     const syncNative = () => state.updateNativeConfig(nativeUrl.value, nativeToken.value);
 
     const renderPanels = (snap: GenerationTransportSnapshot) => {
-      const needsPanel = snap.mode !== 'frontend';
+      const needsPanel = snap.mode === 'native';
       toggleBtn.hidden = !needsPanel;
       if (!needsPanel) panelExpanded = false;
-      remotePanel.hidden = !(panelExpanded && snap.mode === 'remote');
       nativePanel.hidden = !(panelExpanded && snap.mode === 'native');
     };
 
     modeSelect.addEventListener('change', () => {
-      if (isMode(modeSelect.value)) {
-        panelExpanded = modeSelect.value !== 'frontend';
+      if (isSelectableMode(modeSelect.value)) {
+        panelExpanded = modeSelect.value === 'native';
         state.setMode(modeSelect.value);
       }
     });
     toggleBtn.addEventListener('click', () => {
       panelExpanded = !panelExpanded;
       renderPanels(state.snapshot);
-    });
-    remoteUrl.addEventListener('input', syncRemote);
-    remoteKey.addEventListener('input', syncRemote);
-    remotePanel.addEventListener('submit', (e) => {
-      e.preventDefault();
-      syncRemote();
-      void remoteClient.connect().catch(() => undefined);
     });
     nativeUrl.addEventListener('input', syncNative);
     nativeToken.addEventListener('input', syncNative);
@@ -284,11 +268,11 @@ export function installTransportUi(
       void nativeClient.connect().catch(() => undefined);
     });
 
-    const corsStatus = section.querySelector<HTMLElement>('#pl_cors_status')!;
-    const corsProxyUrl = section.querySelector<HTMLInputElement>('#pl_cors_proxy_url')!;
-    const corsProxyKey = section.querySelector<HTMLInputElement>('#pl_cors_proxy_key')!;
-    const corsSaveBtn = section.querySelector<HTMLButtonElement>('#pl_cors_save')!;
-    const corsClearBtn = section.querySelector<HTMLButtonElement>('#pl_cors_clear')!;
+    const corsForm = card.querySelector<HTMLFormElement>('#pl_cors_form')!;
+    const corsStatus = card.querySelector<HTMLElement>('#pl_cors_status')!;
+    const corsProxyUrl = card.querySelector<HTMLInputElement>('#pl_cors_proxy_url')!;
+    const corsProxyKey = card.querySelector<HTMLInputElement>('#pl_cors_proxy_key')!;
+    const corsClearBtn = card.querySelector<HTMLButtonElement>('#pl_cors_clear')!;
 
     const refreshCorsBadge = () => {
       const info = detectActiveCorsTransport();
@@ -302,7 +286,8 @@ export function installTransportUi(
     corsProxyKey.value = savedProxy.proxyKey;
     refreshCorsBadge();
 
-    corsSaveBtn.addEventListener('click', () => {
+    corsForm.addEventListener('submit', (e) => {
+      e.preventDefault();
       setConfiguredProxy(corsProxyUrl.value, corsProxyKey.value);
       installGlobalSmartFetch();
       refreshCorsBadge();
@@ -316,19 +301,10 @@ export function installTransportUi(
     });
 
     unsubscribe = state.subscribe((snap) => {
-      if (modeSelect.value !== snap.mode) modeSelect.value = snap.mode;
-      if (remoteUrl.value !== snap.remote.url) remoteUrl.value = snap.remote.url;
-      if (remoteKey.value !== snap.remote.key) remoteKey.value = snap.remote.key;
+      const displayMode = snap.mode === 'native' ? 'native' : 'frontend';
+      if (modeSelect.value !== displayMode) modeSelect.value = displayMode;
       if (nativeUrl.value !== snap.native.url) nativeUrl.value = snap.native.url;
       if (nativeToken.value !== snap.native.token) nativeToken.value = snap.native.token;
-
-      remoteConnect.disabled = snap.remote.status === 'connecting';
-      remoteStatus.dataset.status = snap.remote.status;
-      remoteStatus.textContent = renderStatus(
-        snap.remote.status,
-        `${tLocale('已连接', 'Connected')} (${snap.remote.protocol || 'v1'})`,
-        snap.remote.error,
-      );
 
       nativeConnect.disabled = snap.native.status === 'connecting';
       nativeStatus.dataset.status = snap.native.status;
@@ -342,13 +318,13 @@ export function installTransportUi(
       refreshCorsBadge();
     });
 
-    const syncExportBtn = section.querySelector<HTMLButtonElement>('#pl_sync_export')!;
-    const syncImportBtn = section.querySelector<HTMLButtonElement>('#pl_sync_import_btn')!;
-    const syncImportFile = section.querySelector<HTMLInputElement>('#pl_sync_import_file')!;
-    const syncPullBtn = section.querySelector<HTMLButtonElement>('#pl_sync_pull')!;
-    const syncPushBtn = section.querySelector<HTMLButtonElement>('#pl_sync_push')!;
-    const hostToggleBtn = section.querySelector<HTMLButtonElement>('#pl_host_toggle')!;
-    const syncStatusEl = section.querySelector<HTMLElement>('#pl_sync_status')!;
+    const syncExportBtn = card.querySelector<HTMLButtonElement>('#pl_sync_export')!;
+    const syncImportBtn = card.querySelector<HTMLButtonElement>('#pl_sync_import_btn')!;
+    const syncImportFile = card.querySelector<HTMLInputElement>('#pl_sync_import_file')!;
+    const syncPullBtn = card.querySelector<HTMLButtonElement>('#pl_sync_pull')!;
+    const syncPushBtn = card.querySelector<HTMLButtonElement>('#pl_sync_push')!;
+    const hostToggleBtn = card.querySelector<HTMLButtonElement>('#pl_host_toggle')!;
+    const syncStatusEl = card.querySelector<HTMLElement>('#pl_sync_status')!;
 
     type HostGlobal = {
       toggle?: () => void;
@@ -421,8 +397,12 @@ export function installTransportUi(
       getHostApi()?.toggle?.();
     });
 
-    anchor.before(section);
-    root = section;
+    if (target.afterNode) {
+      target.afterNode.after(card);
+    } else {
+      target.parent.appendChild(card);
+    }
+    root = card;
   };
 
   const observer = new MutationObserver(apply);
