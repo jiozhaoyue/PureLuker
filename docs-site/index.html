@@ -146,6 +146,7 @@
       <nav class="nav-links">
         <a href="#distribution-matrix"><span data-lang="zh">全景矩阵</span><span data-lang="en">Full Matrix</span></a>
         <a href="#cors-matrix"><span data-lang="zh">跨域方案</span><span data-lang="en">CORS Guide</span></a>
+        <a href="#stateless-gateway-privacy"><span data-lang="zh">网关隐私</span><span data-lang="en">Gateway Privacy</span></a>
         <a href="#backend-matrix"><span data-lang="zh">前后端与 Headless</span><span data-lang="en">Backends &amp; Headless</span></a>
         <a href="#modes"><span data-lang="zh">运行模式</span><span data-lang="en">Modes</span></a>
         <a href="#unavailable-features"><span data-lang="zh">能力清单</span><span data-lang="en">Capabilities</span></a>
@@ -166,7 +167,7 @@
       <h3><span data-lang="zh">全景兼容矩阵</span><span data-lang="en">Compatibility Matrices</span></h3>
       <a href="#distribution-matrix"><span data-lang="zh">载体 × 渠道 × 能力 × 跨域</span><span data-lang="en">Form Factor × Channel × CORS</span></a>
       <a href="#cors-matrix"><span data-lang="zh">跨域（CORS）方案对照</span><span data-lang="en">CORS &amp; Transport Options</span></a>
-      <a href="#stateless-gateway-privacy"><span data-lang="zh">零留存中转网关与隐私加密</span><span data-lang="en">Zero-Retention Relay &amp; Privacy</span></a>
+      <a href="#stateless-gateway-privacy"><span data-lang="zh">无状态网关、零留存与 E2EE 边界</span><span data-lang="en">Stateless Gateway, Zero-Retention &amp; E2EE</span></a>
       <a href="#backend-matrix"><span data-lang="zh">前后端与 Headless 后端</span><span data-lang="en">Frontend × Backend &amp; Headless</span></a>
       <a href="#singlefile-matrix"><span data-lang="zh">Single-File 协议边界</span><span data-lang="en">Single-File Protocol Limits</span></a>
       <a href="#mobile-keepalive"><span data-lang="zh">移动端与保活边界</span><span data-lang="en">Mobile &amp; Keep-Alive</span></a>
@@ -320,6 +321,16 @@
                 <td><span data-lang="zh">跟随浏览器常驻运行</span><span data-lang="en">Runs persistently alongside the browser</span></td>
                 <td>GitHub Releases / Userscript URL</td>
               </tr>
+              <tr>
+                <td><strong><span data-lang="zh">Discourse Mini App</span><span data-lang="en">Discourse Mini App</span></strong><br/><span class="muted"><code>app.zip</code></span></td>
+                <td>GitHub Releases (<code>pureluker-mapp-*.zip</code> / <code>puretavern-mapp-*.zip</code>, <span data-lang="zh">含滚动 <code>dev</code> 预发布</span><span data-lang="en">including rolling <code>dev</code> prerelease</span>)</td>
+                <td><span data-lang="zh">双轨独立打包（PL / PT），纯胶水零自写业务层</span><span data-lang="en">Dual-track separate zips (PL / PT), pure-glue zero business code</span></td>
+                <td><span class="badge b-ok"><span data-lang="zh">完整</span><span data-lang="en">Full</span></span><br/><span data-lang="zh">浏览器 IndexedDB 独立持久化</span><span data-lang="en">Browser IndexedDB persistence</span></td>
+                <td><span class="badge b-ok"><span data-lang="zh">无状态网关破 CORS</span><span data-lang="en">Stateless Gateway</span></span><br/><span data-lang="zh">默认对接无状态 Cloudflare Worker 网关（零后端暴露 / 零留存），支持自建替换</span><span data-lang="en">Pre-wired to stateless Cloudflare Worker gateway (zero-disclosure / zero-retention), self-hostable</span></td>
+                <td><span data-lang="zh">内置 ST 扩展完整；iframe 沙箱内不可直接安装 Chrome/Edge 扩展</span><span data-lang="en">Full ST extensions; browser extensions unavailable inside iframe sandbox</span></td>
+                <td><span data-lang="zh">离线静态资源包随宿主下发；后台受宿主页面生命周期管理</span><span data-lang="en">Offline static bundle served by host; lifecycle follows host page</span></td>
+                <td><code>SHA256SUMS.txt</code> + SLSA</td>
+              </tr>
             </tbody>
           </table>
         </div>
@@ -380,36 +391,14 @@
       </section>
 
       <section id="stateless-gateway-privacy">
-        <h2><span data-lang="zh">零留存无状态中转网关（Cloudflare Workers）与隐私加密边界</span><span data-lang="en">Zero-Retention Stateless Relay (Cloudflare Workers) &amp; Privacy Boundaries</span></h2>
-        <p><span data-lang="zh">针对纯前端（Web / PWA / Single-File HTML / 受限 WebView / Mini App）无法直连的跨域与流式接口，仓库提供独立通用无状态中转网关 <code>proxy/cloudflare-worker/</code>，坚持零存储、零日志、零后端信息暴露。</span><span data-lang="en">For CORS-blocked or streaming endpoints in browser, PWA, Single-File HTML, and sandboxed WebView environments, the repository ships a platform-agnostic stateless relay under <code>proxy/cloudflare-worker/</code> designed for zero persistence, zero logging, and zero backend disclosure.</span></p>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th><span data-lang="zh">安全与隐私层</span><span data-lang="en">Security &amp; Privacy Layer</span></th>
-                <th><span data-lang="zh">实际保证与硬限制</span><span data-lang="en">Enforced Guarantees &amp; Hard Limits</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td><strong><span data-lang="zh">零留存纯中转</span><span data-lang="en">Zero-Retention Relay</span></strong></td>
-                <td><span data-lang="zh">零 KV / D1 / R2 / Durable Objects / Cache 绑定；<code>observability.enabled = false</code>、<code>logpush = false</code>、代码零 <code>console.*</code>、上游 <code>cacheTtl: 0</code> 与 <code>Cache-Control: no-store</code>，纯内存流式直通，请求结束即销毁。</span><span data-lang="en">No KV, D1, R2, Durable Objects, or Cache API bindings; <code>observability.enabled = false</code>, <code>logpush = false</code>, zero <code>console.*</code> calls, <code>cacheTtl: 0</code>, and <code>Cache-Control: no-store</code>. Streams pass through volatile memory only.</span></td>
-              </tr>
-              <tr>
-                <td><strong><span data-lang="zh">零后端信息暴露</span><span data-lang="en">Zero Backend Disclosure</span></strong></td>
-                <td><span data-lang="zh"><code>GET /v1/health</code> 仅返回 <code>204</code> 空体；全部异常返回零字节空体状态码；响应头仅放行 <code>content-type</code> 与 <code>retry-after</code> 白名单；转发前剥离 <code>cf-*</code>、<code>x-forwarded-*</code>、<code>x-real-ip</code>、<code>cookie</code>、<code>origin</code>、<code>referer</code>。</span><span data-lang="en"><code>GET /v1/health</code> returns empty <code>204</code>; all errors return empty-body status codes with zero stack traces or error details; response headers use a strict allowlist (<code>content-type</code>, <code>retry-after</code>); caller IP, origin, and cookies are scrubbed before forwarding.</span></td>
-              </tr>
-              <tr>
-                <td><strong><span data-lang="zh">加密传输与物理边界</span><span data-lang="en">Encryption &amp; E2EE Boundary</span></strong></td>
-                <td><span data-lang="zh">双段强制 HTTPS（TLS 1.3），默认拒绝明文 <code>http://</code>。自有同步数据可在客户端以 WebCrypto <code>AES-256-GCM</code> 实现真端到端加密；第三方 LLM API 因协议需标准 HTTPS JSON，中转层会在内存瞬时拆封转发，若需零第三方过手请用桌面端/浏览器扩展直连或自托管个人 Worker。</span><span data-lang="en">Dual-leg HTTPS (TLS 1.3) enforced; plaintext <code>http://</code> rejected by default. User-owned sync payloads can use client-side WebCrypto <code>AES-256-GCM</code> for true E2EE; third-party LLM APIs require standard HTTPS JSON (memory-only TLS termination at relay)—use Desktop/Extension direct mode or self-host your own Worker to eliminate any shared relay.</span></td>
-              </tr>
-              <tr>
-                <td><strong><span data-lang="zh">防滥用与自托管</span><span data-lang="en">Anti-Abuse &amp; Self-Hosting</span></strong></td>
-                <td><span data-lang="zh">内置 SSRF 拦截（内网/回环/元数据）、<code>10 MiB</code> 请求体上限、<code>120 s</code> 超时；默认 Fail-Closed，支持 <code>PROXY_KEY</code>、通用 <code>JWT_JWKS_URL</code>、<code>ALLOWED_HOSTS</code>、<code>ALLOWED_ORIGIN</code> 及 <code>workers_dev = false</code> 自定义域名部署。</span><span data-lang="en">Built-in SSRF protection (loopback, RFC1918, ULA, metadata), <code>10 MiB</code> body cap, <code>120 s</code> timeout; fail-closed by default with optional <code>PROXY_KEY</code>, generic <code>JWT_JWKS_URL</code>, <code>ALLOWED_HOSTS</code>, <code>ALLOWED_ORIGIN</code>, and custom-domain (<code>workers_dev = false</code>) deployment.</span></td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+        <h2><span data-lang="zh">无状态 Cloudflare Worker 网关：零后端暴露、零留存与 E2EE 隐私边界</span><span data-lang="en">Stateless Cloudflare Worker Gateway: Zero-Disclosure, Zero-Retention &amp; E2EE Boundaries</span></h2>
+        <div class="callout"><span data-lang="zh"><strong>核心承诺</strong>：<code>proxy/cloudflare-worker/</code> 是纯内存流式中转网关，<strong>零存储绑定（无 KV / D1 / R2 / Durable Objects / Queues / Cache API）</strong>、<strong>零观测日志（<code>observability.enabled = false</code>、<code>logpush = false</code>）</strong>、<strong>零后端指纹暴露</strong>（<code>GET /v1/health</code> 恒返 <code>204</code> 空体，所有 4xx/5xx 均返空体，仅放行 <code>content-type</code> 与 <code>retry-after</code> 两个上游响应头）。</span><span data-lang="en"><strong>Core Guarantees</strong>: <code>proxy/cloudflare-worker/</code> is a pure in-memory streaming relay with <strong>zero storage bindings (no KV, D1, R2, Durable Objects, Queues, or Cache API)</strong>, <strong>zero logging (<code>observability.enabled = false</code>, <code>logpush = false</code>)</strong>, and <strong>zero backend disclosure</strong> (<code>GET /v1/health</code> always returns <code>204</code> empty body; all 4xx/5xx errors return empty bodies; only <code>content-type</code> and <code>retry-after</code> response headers are forwarded).</span></div>
+        <div class="table-wrap"><table><thead><tr><th><span data-lang="zh">安全与隐私维度</span><span data-lang="en">Security &amp; Privacy Dimension</span></th><th><span data-lang="zh">硬性实现机制</span><span data-lang="en">Enforced Mechanism</span></th><th><span data-lang="zh">边界说明</span><span data-lang="en">Honest Boundary</span></th></tr></thead><tbody>
+          <tr><td><strong><span data-lang="zh">零后端信息暴露</span><span data-lang="en">Zero Backend Disclosure</span></strong></td><td><span data-lang="zh">拒绝非 <code>https://</code> 上游与内网/环回地址；剥离 <code>cf-*</code> / <code>x-forwarded-*</code> / <code>origin</code> / <code>referer</code> / <code>cookie</code>；错误响应与健康检查全部空体</span><span data-lang="en">HTTPS-only public upstream enforcement; strips <code>cf-*</code>, <code>x-forwarded-*</code>, <code>origin</code>, <code>referer</code>, and <code>cookie</code>; empty bodies on health and all errors</span></td><td><span data-lang="zh">防 SSRF、防上游 <code>Server</code>/<code>X-Powered-By</code> 指纹与调用者 IP 泄漏</span><span data-lang="en">Prevents SSRF, upstream server-header fingerprinting, and caller IP leakage</span></td></tr>
+          <tr><td><strong><span data-lang="zh">零数据留存（纯流式中转）</span><span data-lang="en">Zero Data Retention (Streaming Relay)</span></strong></td><td><span data-lang="zh">请求与 SSE 响应流经边缘内存即弃；无任何持久化存储或日志落盘；单请求上限 10 MiB / 120 s</span><span data-lang="en">Request and SSE streams pass through volatile edge memory only; zero persistent storage or logs; 10 MiB / 120 s hard cap</span></td><td><span data-lang="zh">任何人使用均不保存对话内容、API Key 或目标地址</span><span data-lang="en">No chat content, API keys, or target URLs are ever stored for any user</span></td></tr>
+          <tr><td><strong><span data-lang="zh">TLS 与端到端加密（E2EE）物理边界</span><span data-lang="en">TLS vs. End-to-End Encryption (E2EE) Boundary</span></strong></td><td><span data-lang="zh">浏览器 ↔ Worker 与 Worker ↔ 上游全程 HTTPS/TLS；如需连中转节点也无法看到明文，请用纯前端直连、浏览器扩展桥、Tauri 原生壳或自建私有 Worker</span><span data-lang="en">HTTPS/TLS on both Browser ↔ Worker and Worker ↔ Upstream hops; for true zero-intermediary E2EE, use Direct CORS, Browser Extension Bridge, Tauri native shell, or self-host the Worker</span></td><td><span data-lang="zh">第三方 LLM API（OpenAI/Gemini 等）要求标准 HTTPS JSON，代理转发时必须在边缘解密 TLS 后重新加密转发，因此公共中转无法对标准第三方 API 做真 E2EE</span><span data-lang="en">Standard third-party LLM APIs require plain HTTPS JSON, so any HTTP relay must terminate TLS at the edge; true E2EE requires eliminating third-party relays</span></td></tr>
+          <tr><td><strong><span data-lang="zh">公共中转与一键自建</span><span data-lang="en">Public Relay &amp; Self-Hosting</span></strong></td><td><span data-lang="zh">公共默认端点：<code>https://pureluker-mapp-gateway.jiozhaoyue.workers.dev</code>；自建仅需在 <code>proxy/cloudflare-worker/</code> 执行 <code>npx wrangler deploy</code></span><span data-lang="en">Public relay: <code>https://pureluker-mapp-gateway.jiozhaoyue.workers.dev</code>; self-host in one command via <code>npx wrangler deploy</code> inside <code>proxy/cloudflare-worker/</code></span></td><td><span data-lang="zh">支持通过 <code>ALLOWED_ORIGINS</code> 锁定私有来源域名</span><span data-lang="en">Supports origin allowlisting via <code>ALLOWED_ORIGINS</code> for private deployments</span></td></tr>
+        </tbody></table></div>
       </section>
 
       <section id="backend-matrix">
@@ -653,6 +642,7 @@ Model   : gemini-2.5-pro / gemini-2.5-flash</pre>
           <li><strong><span data-lang="zh">预览版（Prerelease）</span><span data-lang="en">Prerelease</span></strong>: <span data-lang="zh"><code>vX.Y.Z-{alpha,beta,rc}.N</code> Tag，不覆盖 <code>:latest</code>。</span><span data-lang="en"><code>vX.Y.Z-{alpha,beta,rc}.N</code> tags publish prereleases without overwriting <code>:latest</code>.</span></li>
           <li><strong><span data-lang="zh">开发版（Dev）</span><span data-lang="en">Dev</span></strong>: <span data-lang="zh"><code>main</code> 分支持续更新 GitHub Pages（<code>/</code> 与 <code>/st/</code>）及 Docker <code>:dev</code>。</span><span data-lang="en"><code>main</code> pushes update GitHub Pages (<code>/</code> &amp; <code>/st/</code>) and Docker <code>:dev</code>.</span></li>
           <li><strong><span data-lang="zh">快速启动</span><span data-lang="en">Quick Start</span></strong>: <code>./start.sh</code> / <code>Start.bat</code> · <code>docker compose --profile proxy up -d</code> · <code>npx @jiozhaoyue/pureluker</code></li>
+          <li><strong><span data-lang="zh">在线镜像与文档入口</span><span data-lang="en">Live Mirrors &amp; Docs</span></strong>: <a href="https://jiozhaoyue.github.io/PureLuker/" target="_blank" rel="noopener">GitHub Pages</a> · <a href="https://pureluker.pages.dev/" target="_blank" rel="noopener">Cloudflare Pages</a> · <a href="https://pureluker.vercel.app/" target="_blank" rel="noopener">Vercel</a> · <a href="https://pureluker-mirror.netlify.app/" target="_blank" rel="noopener">Netlify</a>（<span data-lang="zh">文档路径均为 <code>/docs/</code></span><span data-lang="en">all serve docs at <code>/docs/</code></span>）</li>
         </ul>
       </section>
     </main>

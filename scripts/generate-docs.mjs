@@ -257,6 +257,7 @@ export async function generateDocsSite() {
       <nav class="nav-links">
         <a href="#distribution-matrix">${bi('全景矩阵', 'Full Matrix')}</a>
         <a href="#cors-matrix">${bi('跨域方案', 'CORS Guide')}</a>
+        <a href="#stateless-gateway-privacy">${bi('网关隐私', 'Gateway Privacy')}</a>
         <a href="#backend-matrix">${bi('前后端与 Headless', 'Backends &amp; Headless')}</a>
         <a href="#modes">${bi('运行模式', 'Modes')}</a>
         <a href="#unavailable-features">${bi('能力清单', 'Capabilities')}</a>
@@ -277,6 +278,7 @@ export async function generateDocsSite() {
       <h3>${bi('全景兼容矩阵', 'Compatibility Matrices')}</h3>
       <a href="#distribution-matrix">${bi('载体 × 渠道 × 能力 × 跨域', 'Form Factor × Channel × CORS')}</a>
       <a href="#cors-matrix">${bi('跨域（CORS）方案对照', 'CORS &amp; Transport Options')}</a>
+      <a href="#stateless-gateway-privacy">${bi('无状态网关、零留存与 E2EE 边界', 'Stateless Gateway, Zero-Retention &amp; E2EE')}</a>
       <a href="#backend-matrix">${bi('前后端与 Headless 后端', 'Frontend × Backend &amp; Headless')}</a>
       <a href="#singlefile-matrix">${bi('Single-File 协议边界', 'Single-File Protocol Limits')}</a>
       <a href="#mobile-keepalive">${bi('移动端与保活边界', 'Mobile &amp; Keep-Alive')}</a>
@@ -439,6 +441,16 @@ export async function generateDocsSite() {
                 <td>${bi('跟随浏览器常驻运行', 'Runs persistently alongside the browser')}</td>
                 <td>GitHub Releases / Userscript URL</td>
               </tr>
+              <tr>
+                <td><strong>${bi('Discourse Mini App', 'Discourse Mini App')}</strong><br/><span class="muted"><code>app.zip</code></span></td>
+                <td>GitHub Releases (<code>pureluker-mapp-*.zip</code> / <code>puretavern-mapp-*.zip</code>, ${bi('含滚动 <code>dev</code> 预发布', 'including rolling <code>dev</code> prerelease')})</td>
+                <td>${bi('双轨独立打包（PL / PT），纯胶水零自写业务层', 'Dual-track separate zips (PL / PT), pure-glue zero business code')}</td>
+                <td><span class="badge b-ok">${bi('完整', 'Full')}</span><br/>${bi('浏览器 IndexedDB 独立持久化', 'Browser IndexedDB persistence')}</td>
+                <td><span class="badge b-ok">${bi('无状态网关破 CORS', 'Stateless Gateway')}</span><br/>${bi('默认对接无状态 Cloudflare Worker 网关（零后端暴露 / 零留存），支持自建替换', 'Pre-wired to stateless Cloudflare Worker gateway (zero-disclosure / zero-retention), self-hostable')}</td>
+                <td>${bi('内置 ST 扩展完整；iframe 沙箱内不可直接安装 Chrome/Edge 扩展', 'Full ST extensions; browser extensions unavailable inside iframe sandbox')}</td>
+                <td>${bi('离线静态资源包随宿主下发；后台受宿主页面生命周期管理', 'Offline static bundle served by host; lifecycle follows host page')}</td>
+                <td><code>SHA256SUMS.txt</code> + SLSA</td>
+              </tr>
             </tbody>
           </table>
         </div>
@@ -496,6 +508,17 @@ export async function generateDocsSite() {
             </tbody>
           </table>
         </div>
+      </section>
+
+      <section id="stateless-gateway-privacy">
+        <h2>${bi('无状态 Cloudflare Worker 网关：零后端暴露、零留存与 E2EE 隐私边界', 'Stateless Cloudflare Worker Gateway: Zero-Disclosure, Zero-Retention &amp; E2EE Boundaries')}</h2>
+        <div class="callout">${bi('<strong>核心承诺</strong>：<code>proxy/cloudflare-worker/</code> 是纯内存流式中转网关，<strong>零存储绑定（无 KV / D1 / R2 / Durable Objects / Queues / Cache API）</strong>、<strong>零观测日志（<code>observability.enabled = false</code>、<code>logpush = false</code>）</strong>、<strong>零后端指纹暴露</strong>（<code>GET /v1/health</code> 恒返 <code>204</code> 空体，所有 4xx/5xx 均返空体，仅放行 <code>content-type</code> 与 <code>retry-after</code> 两个上游响应头）。', '<strong>Core Guarantees</strong>: <code>proxy/cloudflare-worker/</code> is a pure in-memory streaming relay with <strong>zero storage bindings (no KV, D1, R2, Durable Objects, Queues, or Cache API)</strong>, <strong>zero logging (<code>observability.enabled = false</code>, <code>logpush = false</code>)</strong>, and <strong>zero backend disclosure</strong> (<code>GET /v1/health</code> always returns <code>204</code> empty body; all 4xx/5xx errors return empty bodies; only <code>content-type</code> and <code>retry-after</code> response headers are forwarded).')}</div>
+        <div class="table-wrap"><table><thead><tr><th>${bi('安全与隐私维度', 'Security &amp; Privacy Dimension')}</th><th>${bi('硬性实现机制', 'Enforced Mechanism')}</th><th>${bi('边界说明', 'Honest Boundary')}</th></tr></thead><tbody>
+          <tr><td><strong>${bi('零后端信息暴露', 'Zero Backend Disclosure')}</strong></td><td>${bi('拒绝非 <code>https://</code> 上游与内网/环回地址；剥离 <code>cf-*</code> / <code>x-forwarded-*</code> / <code>origin</code> / <code>referer</code> / <code>cookie</code>；错误响应与健康检查全部空体', 'HTTPS-only public upstream enforcement; strips <code>cf-*</code>, <code>x-forwarded-*</code>, <code>origin</code>, <code>referer</code>, and <code>cookie</code>; empty bodies on health and all errors')}</td><td>${bi('防 SSRF、防上游 <code>Server</code>/<code>X-Powered-By</code> 指纹与调用者 IP 泄漏', 'Prevents SSRF, upstream server-header fingerprinting, and caller IP leakage')}</td></tr>
+          <tr><td><strong>${bi('零数据留存（纯流式中转）', 'Zero Data Retention (Streaming Relay)')}</strong></td><td>${bi('请求与 SSE 响应流经边缘内存即弃；无任何持久化存储或日志落盘；单请求上限 10 MiB / 120 s', 'Request and SSE streams pass through volatile edge memory only; zero persistent storage or logs; 10 MiB / 120 s hard cap')}</td><td>${bi('任何人使用均不保存对话内容、API Key 或目标地址', 'No chat content, API keys, or target URLs are ever stored for any user')}</td></tr>
+          <tr><td><strong>${bi('TLS 与端到端加密（E2EE）物理边界', 'TLS vs. End-to-End Encryption (E2EE) Boundary')}</strong></td><td>${bi('浏览器 ↔ Worker 与 Worker ↔ 上游全程 HTTPS/TLS；如需连中转节点也无法看到明文，请用纯前端直连、浏览器扩展桥、Tauri 原生壳或自建私有 Worker', 'HTTPS/TLS on both Browser ↔ Worker and Worker ↔ Upstream hops; for true zero-intermediary E2EE, use Direct CORS, Browser Extension Bridge, Tauri native shell, or self-host the Worker')}</td><td>${bi('第三方 LLM API（OpenAI/Gemini 等）要求标准 HTTPS JSON，代理转发时必须在边缘解密 TLS 后重新加密转发，因此公共中转无法对标准第三方 API 做真 E2EE', 'Standard third-party LLM APIs require plain HTTPS JSON, so any HTTP relay must terminate TLS at the edge; true E2EE requires eliminating third-party relays')}</td></tr>
+          <tr><td><strong>${bi('公共中转与一键自建', 'Public Relay &amp; Self-Hosting')}</strong></td><td>${bi('公共默认端点：<code>https://pureluker-mapp-gateway.jiozhaoyue.workers.dev</code>；自建仅需在 <code>proxy/cloudflare-worker/</code> 执行 <code>npx wrangler deploy</code>', 'Public relay: <code>https://pureluker-mapp-gateway.jiozhaoyue.workers.dev</code>; self-host in one command via <code>npx wrangler deploy</code> inside <code>proxy/cloudflare-worker/</code>')}</td><td>${bi('支持通过 <code>ALLOWED_ORIGINS</code> 锁定私有来源域名', 'Supports origin allowlisting via <code>ALLOWED_ORIGINS</code> for private deployments')}</td></tr>
+        </tbody></table></div>
       </section>
 
       <section id="backend-matrix">
@@ -718,6 +741,7 @@ Model   : gemini-2.5-pro / gemini-2.5-flash</pre>
           <li><strong>${bi('预览版（Prerelease）', 'Prerelease')}</strong>: ${bi('<code>vX.Y.Z-{alpha,beta,rc}.N</code> Tag，不覆盖 <code>:latest</code>。', '<code>vX.Y.Z-{alpha,beta,rc}.N</code> tags publish prereleases without overwriting <code>:latest</code>.')}</li>
           <li><strong>${bi('开发版（Dev）', 'Dev')}</strong>: ${bi('<code>main</code> 分支持续更新 GitHub Pages（<code>/</code> 与 <code>/st/</code>）及 Docker <code>:dev</code>。', '<code>main</code> pushes update GitHub Pages (<code>/</code> &amp; <code>/st/</code>) and Docker <code>:dev</code>.')}</li>
           <li><strong>${bi('快速启动', 'Quick Start')}</strong>: <code>./start.sh</code> / <code>Start.bat</code> · <code>docker compose --profile proxy up -d</code> · <code>npx @jiozhaoyue/pureluker</code></li>
+          <li><strong>${bi('在线镜像与文档入口', 'Live Mirrors &amp; Docs')}</strong>: <a href="https://jiozhaoyue.github.io/PureLuker/" target="_blank" rel="noopener">GitHub Pages</a> · <a href="https://pureluker.pages.dev/" target="_blank" rel="noopener">Cloudflare Pages</a> · <a href="https://pureluker.vercel.app/" target="_blank" rel="noopener">Vercel</a> · <a href="https://pureluker-mirror.netlify.app/" target="_blank" rel="noopener">Netlify</a>（${bi('文档路径均为 <code>/docs/</code>', 'all serve docs at <code>/docs/</code>')}）</li>
         </ul>
       </section>
     </main>

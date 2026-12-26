@@ -18,3 +18,6 @@ packages/pureluker-cli/LICENSE
 packages/pureluker-cli/THIRD_PARTY_NOTICES.txt
 packages/pureluker-cli/*.tgz
 .cache/
+
+# Local Netlify folder
+.netlify
