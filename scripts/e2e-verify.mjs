@@ -21,7 +21,7 @@ const target = loadTarget();
 const DIST_WEB = target.outDirAbs;
 const DIST_DIR = path.join(ROOT, 'dist');
 const ARTIFACTS_DIR = path.join(ROOT, 'out', 'e2e-artifacts');
-const ORIGIN = 'https://jiozhaoyue.github.io';
+const ORIGIN = 'https://pureluker-e2e.invalid';
 const MOUNT_PREFIX = target.mountPrefix || '/PureLuker';
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
 const SINGLEFILE_FLAVOR = (getArgValue('--flavor') || process.env.SINGLEFILE_FLAVOR || 'lite').toLowerCase() === 'full' ? 'full' : 'lite';
@@ -943,7 +943,12 @@ async function runMode(chromeBin, mode) {
         const stCtx = window.SillyTavern?.getContext?.();
         if (stCtx?.extensionSettings) {
           stCtx.extensionSettings.__pl_e2e_persist = 'persisted_ok';
-          await stCtx.saveSettingsDebounced?.();
+          if (typeof stCtx.saveSettings === 'function') {
+            stCtx.saveSettingsDebounced?.cancel?.();
+            await stCtx.saveSettings();
+          } else {
+            await stCtx.saveSettingsDebounced?.();
+          }
         }
 
         let avatarOk = true;
@@ -1023,8 +1028,24 @@ async function runMode(chromeBin, mode) {
             ghInstallOk = ghRes.status === 200 && ghJson?.folderName === 'mock-ext';
             // Non-secure HTTP LAN origins cannot register Service Workers, so native ESM import()
             // of VFS-only third-party extensions bypasses the JS fetch shim after reload.
-            // Keep mock-ext disabled on non-secure origins so VFS persistence is still tested with 0 HTTP errors.
+            // Keep mock-ext disabled in BOTH live memory and persisted settings so a pending
+            // saveSettingsDebounced() never overwrites disabledExtensions before reload.
             if (ghInstallOk && !window.isSecureContext) {
+              const liveExtCfg = stCtx?.extensionSettings && typeof stCtx.extensionSettings === 'object'
+                ? stCtx.extensionSettings
+                : null;
+              if (liveExtCfg) {
+                const liveDisabled = Array.isArray(liveExtCfg.disabledExtensions) ? liveExtCfg.disabledExtensions : [];
+                if (!liveDisabled.includes('third-party/mock-ext')) {
+                  liveExtCfg.disabledExtensions = [...liveDisabled, 'third-party/mock-ext'];
+                }
+                if (typeof stCtx.saveSettings === 'function') {
+                  stCtx.saveSettingsDebounced?.cancel?.();
+                  await stCtx.saveSettings();
+                } else {
+                  stCtx.saveSettingsDebounced?.();
+                }
+              }
               const sNow = await (await fetch('./api/settings/get', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -1043,7 +1064,14 @@ async function runMode(chromeBin, mode) {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ operations: [op] }),
               });
-              ghInstallOk = disableRes.ok;
+              const sVerify = await (await fetch('./api/settings/get', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: '{}',
+              })).json();
+              const parsedVerify = typeof sVerify.settings === 'string' ? JSON.parse(sVerify.settings) : (sVerify.settings || {});
+              const persistedDisabled = parsedVerify?.extension_settings?.disabledExtensions;
+              ghInstallOk = disableRes.ok && Array.isArray(persistedDisabled) && persistedDisabled.includes('third-party/mock-ext');
             }
           }
 

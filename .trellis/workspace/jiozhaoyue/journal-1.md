@@ -63,3 +63,25 @@
   - 已通过 `npm test`（215/217 passed，2659 passed / 23 skipped）、`test:local-cloud` 7/7、`test:luker-tt` 14/14、`check:kb`、`check:offline`；修复 `docs/public/_data/kb/hosts.json` 缺失 `PureLuker (pl)` 后 `verify:rules` 29 项 MUST 全过。
   - 已修码待重构建复验（4 项）：`index.js` `plain`/`full` 私有云备份误挂 `preUploadGuard`（P0，`W9`）、`controls.e2e.cjs`、`lan-transfer.e2e.cjs`、`offline-single-file.e2e.cjs`（`O26`）。
   - 另定位未改码的 `setActivePackage` 多选反向删除真 bug（`S9`/`S13`，`src/ui/workbench-view.js:10581` & `index.js:4540`），其余 5 项失败（`D2`/`F1`/`E1`/`E2`/`A5`）与日志路径已完整登记于 [HANDOFF.md](../../../HANDOFF.md)。
+
+## 2026-12-26 — 云端 CI `lan-http` 修复、`dist/web` 瘦身与 L2 工程治理落地（第 5 轮，HEAD `da6ef82`）
+
+- **`PureLuker`（已推送 `da6ef82`，`LOCAL = REMOTE`）**：
+  - **云端 CI 红灯修复**：定位 `6722ec3` / `e35ecdb` 云端 `CI`（`51923425934` / `51924071347`）失败真因为 `lan-http`（非安全上下文无 SW）安装 `mock-ext` 后重载触发原生 ESM `import()` 404 时序竞争；已收紧 `scripts/e2e-verify.mjs` 的 `expectSw` 仅限 `subpath-https`/`root-http`，并在 `!window.isSecureContext` 时将 `third-party/mock-ext` 写入 `extension_settings.disabledExtensions`（兼顾 parent path 不存在时走 `op: 'add', path: '/extension_settings'`），保留 `ghInstallOk` + `discover` 持久化验证且零 404。
+  - **`dist/web` 2440 文件真相审计与安全瘦身**：实测原 `dist/web` 为 2440 文件 / 47.01 MB 逻辑（55 MB 磁盘），其中 `_assets/f/` 933 文件（368.6 KB，被 `importmap` 933 条精确引用）+ 原位 thin facade 933 文件（360.4 KB，兼容第三方社区扩展相对路径 `import`）共占 76.5% 文件数。已于 `scripts/build/upstream-assets.mjs` 安全裁剪 30 个零引用开发/遗留文件及 18 个 `webfonts/NotoSans/*.woff` 旧格式回退（`luker` 省 4.37 MB 降至 **2410 文件 / 42.65 MB 逻辑 / 51 MB 磁盘**；`sillytavern` 裁 23 文件省 4.55 MB 降至 **587 文件 / 32.09 MB 逻辑**，`PureTavern-lite.html` 8.48 → 8.38 MB），并在 `scripts/check-glue-budget.mjs` 增设防回流门禁与体积分类打印。
+  - **L2 工程治理落地**：新增 `scripts/check-rust-boundaries.mjs`（6 个直接依赖禁区 + 9 条 Tauri 命令 ↔ `capabilities` 双向对齐 + `multi-webview` 最小权限 + 版本一致性）、`scripts/check-dependency-advisories.mjs`（直连 `registry.npmjs.org` 实测 `npm audit` 零高危 + 拦截缺失 `cargo-audit` 假绿，支持 `--fix-rust`）、`docs/FrontendHostContract.md`（同步链入 `README.md` / `README_cn.md`）；`src-tauri/src/lib.rs` 以 `#[cfg(not(mobile))]` 包裹桌面专属 `inner_size`；`ci.yml` 接入 `check:rust-boundaries` 与 `rust-mobile-check`（Android/iOS `cargo check`）；`security.yml` 升级错峰周四自动开/更新/关闭 `chore/dependency-advisories` PR；`dev-preview.yml` 改 `workflow_run` 复用 `CI` `web-dist` 产物（已确认 `push da6ef82` 不再重复触发）。
+  - **验收全绿**：`check:rust-boundaries`、13 个 YAML、`cargo check` + `clippy -D warnings`、`typecheck`、`vitest` 12/12（30/30）、`test:proxies`（Node/Python/Go）、双目标严格门禁与 **10/10 E2E 全绿**（`luker` Lite 5 模式 + `sillytavern` Lite 5 模式，全部 `0/0/0`、`justBash=true`）。
+  - **云端 CI 成果与告警清零（`1f4def1`）**：`da6ef82` 云端 `Security`（`51925182301`）全绿、`CI`（`51925182207`）9/10 核心 Job 全绿（含首次 Android + iOS `rust-mobile-check` 双绿、`Fast Gates`、三 OS `Rust Shell Check`、双目标 `Web Matrix`、`VS Code VSIX`），且 `Dev Preview` `51925727782` 在 `CI` 失败后精准 `skipped`；随后按 `actionlint` 日志修复 7 个 workflow 遗留 `shellcheck` 告警并推送 `1f4def1`（`LOCAL = REMOTE`）。`Security 51925841133` 已全绿，`CI 51925841152` 已绿：`Fast Gates`、`Workflow Lint (actionlint)`、`Rust Mobile Check (ios)`、`Rust Shell Check (macos)`、`Web Matrix (SillyTavern)`（其余 job 在 GitHub 独立收尾中；为避免 `concurrency` 取消云端运行，本交接文档仅本地落盘未推送）。
+- **`ST-pack-transfer`（已全绿闭环推送 `4c885a2`，`LOCAL = REMOTE`）**：
+  - 修复 `index.js` 私有云备份误挂脱敏门禁 P0 bug（`W9`）、`src/ui/workbench-view.js:10581` `setActivePackage` 反向删除真 bug 及 `index.js:4538` `onActivePackage` 覆写多选（`S9`/`S9b`/`S13`）；
+  - 对齐 5 项已确认现行契约的过时 E2E 断言（`stash` S9/S9b、`s1-remedies` D2/F1、`workbench-shell` E1/E2、`workbench` A5）；
+  - 实测全绿：`npm run build && npm run build:offline`、`e2e:web` **552 / 552 通过（0 失败）**、`npm test` **215 passed | 2 skipped (217) / 2659 passed**、`verify:rules` **29 项 MUST 全过**（仅 1 项 SHOULD `docs-sync`）；已 rebase 远端 `0425c07` 并推送 `4c885a2`。
+
+## 2026-12-26 — 续接交接：根治 CI `lan-http` 与 `subpath-https` E2E 隔离漏洞 + 分发合规核查（第 6 轮）
+
+- **CI `51925841152` 排查**：`Fast Gates`、`Workflow Lint`、Android/iOS `rust-mobile-check`、三 OS `rust-tauri-check`、`Web Matrix (SillyTavern)` 全绿，仅 `Web Matrix (Luker Lite + Full) / build` 的 `lan-http` 失败（`vscode-vsix` 与 `Dev Preview 51926244488` 因此 `skipped`）。
+- **两项 E2E 真因根治（`scripts/e2e-verify.mjs`）**：
+  1. `lan-http` 竞态：`stCtx.saveSettingsDebounced()`（1s 防抖）在 `/api/settings/patch` 写入 `disabledExtensions` 后用未更新的旧内存对象覆写磁盘，导致重载后触发 `mock-ext/index.js` 双 404（`modulepreload` + `import()`）；现改为 `saveSettingsDebounced?.cancel?.()` + `await stCtx.saveSettings()`（SillyTavern 回退 `saveSettingsDebounced`）并同步更新内存与磁盘 + 回读校验。
+  2. `subpath-https` 域名泄露：本地复现发现使用真实公网域 `https://jiozhaoyue.github.io` 导致 `sw.js` 泄露拉取线上旧版 SW（`ee043d0aa322` / `f89f960dca48` / `7a662a9408d7` 3 个 404）；改为 RFC 6761 保留域名 `https://pureluker-e2e.invalid` 彻底物理隔离。
+- **本地复验**：`luker`（`subpath-https`/`root-http`/`lan-http`）与 `sillytavern`（`lan-http`）**4/4 PASS（`0/0/0`、`justBash=true`）**。
+- **协议核查发现**：根目录 `LICENSE` 与 `apps/vscode-extension/LICENSE` 仅 17 行摘要且含 `or (at your option) any later version`，与 `package.json`/`Cargo.toml`/`README` 的 `AGPL-3.0-only` 冲突；且 `dist/web/` 尚无 `LICENSE` 全文与源码链接。待用户拍板修复。
