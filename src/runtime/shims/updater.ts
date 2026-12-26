@@ -220,7 +220,7 @@ function buildCurrentIdentity(versionInfo: any) {
   const isSingleFile = Boolean(g.__PL_SINGLEFILE_VFS__) || g.location?.protocol === 'file:';
   const runtimeVer = typeof g.__PURELUKER_SHIM__?.version === 'string'
     ? g.__PURELUKER_SHIM__.version
-    : (versionInfo?.lukerVersion || '0.1.0-rc.2');
+    : (versionInfo?.lukerVersion || '0.1.0-rc.3');
   return {
     lukerVersion: runtimeVer,
     pkgVersion: versionInfo?.pkgVersion || '1.20.1',

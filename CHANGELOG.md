@@ -2,6 +2,15 @@
 
 All notable changes to PureLuker are documented here. Each release tag (`vX.Y.Z` or `vX.Y.Z-{alpha,beta,rc}.N`) must have a matching `## v<version> (YYYY-MM-DD)` section before tagging.
 
+## v0.1.0-rc.3 (2026-12-26)
+
+### Highlights
+
+- Disabled default first-run probe of local SD WebUI (`localhost:7860`) by appending `stable-diffusion` to `extension_settings.disabledExtensions` only on fresh `default-user/settings.json` seed, eliminating startup `ERR_CONNECTION_REFUSED` console errors.
+- Added declarative `brandLinks` (`exact` + prefix-preserving `prefixes`) across targets so GitHub/issues links point to `jiozhaoyue/PureLuker` while Discord/docs/community links remain configurable.
+- Switched npm publishing in `.github/workflows/publish-registries.yml` to zero-token GitHub Actions OIDC Trusted Publishing and removed legacy `NPM_TOKEN`.
+- Added cross-platform deployment health monitor (`scripts/verify-deployments.mjs` + `.github/workflows/deployment-monitor.yml`) running on Linux, macOS, and Windows.
+
 ## v0.1.0-rc.2 (2026-12-25)
 
 ### Highlights
