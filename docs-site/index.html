@@ -1,10 +1,23 @@
 <!DOCTYPE html>
-<html lang="en" class="dark">
+<html lang="en" data-lang="en" class="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>PureLuker &amp; PureTavern Docs</title>
   <link rel="icon" type="image/svg+xml" href="../favicon-dark.svg" />
+  <script>
+    (function () {
+      var params = new URLSearchParams(window.location.search);
+      var q = params.get('lang');
+      var saved = '';
+      try { saved = localStorage.getItem('pureluker-docs-lang') || (/^zh/i.test(localStorage.getItem('language') || '') ? 'zh' : (localStorage.getItem('language') ? 'en' : '')); } catch (e) {}
+      var nav = (navigator.languages && navigator.languages[0]) || navigator.language || 'en';
+      var lang = (q === 'zh' || q === 'en') ? q : ((saved === 'zh' || saved === 'en') ? saved : (/^zh/i.test(nav) ? 'zh' : 'en'));
+      document.documentElement.dataset.lang = lang;
+      document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+      document.title = lang === 'zh' ? 'PureLuker & PureTavern 文档' : 'PureLuker & PureTavern Docs';
+    })();
+  </script>
   <style>
     :root {
       --bg: #1A1A1E;
@@ -25,6 +38,8 @@
       --font-sans: "DM Sans", -apple-system, BlinkMacSystemFont, "Noto Sans SC", "PingFang SC", sans-serif;
       --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     }
+    html[data-lang="zh"] [data-lang="en"],
+    html[data-lang="en"] [data-lang="zh"] { display: none !important; }
     * { box-sizing: border-box; }
     html { scroll-behavior: smooth; }
     body {
@@ -43,21 +58,21 @@
       backdrop-filter: blur(10px);
       border-bottom: 1px solid var(--border);
     }
-    .lang-bar {
-      text-align: right; font-size: 12px; padding: 6px 24px;
-      border-bottom: 1px solid var(--border); background: #16161a;
-    }
-    .lang-bar a { color: var(--brand); text-decoration: none; }
-    .lang-bar strong { color: var(--text); }
     .nav {
       max-width: 1320px; margin: 0 auto; padding: 12px 24px;
       display: flex; align-items: center; justify-content: space-between; gap: 16px;
     }
     .brand { display: flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; font-weight: 700; font-size: 16px; }
     .brand img { width: 24px; height: 24px; }
-    .nav-links { display: flex; gap: 18px; flex-wrap: wrap; font-size: 14px; }
+    .nav-links { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; font-size: 14px; }
     .nav-links a { color: var(--text-2); text-decoration: none; }
     .nav-links a:hover { color: var(--brand); }
+    .lang-btn {
+      background: var(--bg-mute); color: var(--text); border: 1px solid var(--border);
+      border-radius: 6px; padding: 4px 10px; font-size: 12.5px; font-weight: 600;
+      cursor: pointer; transition: border-color 0.15s, color 0.15s;
+    }
+    .lang-btn:hover { border-color: var(--brand); color: var(--brand); }
     .layout {
       max-width: 1320px; margin: 0 auto; padding: 28px 24px 72px;
       display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 32px;
@@ -81,7 +96,6 @@
     .stat .lbl { font-size: 12px; color: var(--muted); }
     section { margin-top: 40px; scroll-margin-top: 72px; }
     h2 { margin: 0 0 12px; font-family: var(--font-serif); font-size: 26px; font-weight: 700; color: var(--text); border-bottom: 1px solid var(--border); padding-bottom: 6px; }
-    h3 { margin: 22px 0 10px; font-size: 17px; color: var(--text); }
     p, li { color: var(--text-2); }
     .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
     .card { background: var(--bg-soft); border: 1px solid var(--border); border-left: 3px solid var(--brand); border-radius: 4px; padding: 16px 18px; }
@@ -92,18 +106,10 @@
       border-radius: 4px; padding: 14px 16px; margin: 14px 0; font-size: 14px; color: var(--text-2);
     }
     .table-wrap {
-      width: 100%;
-      overflow-x: auto;
-      margin: 14px 0;
-      border: 1px solid var(--border);
-      border-radius: 4px;
-      background: var(--bg-soft);
+      width: 100%; overflow-x: auto; margin: 14px 0;
+      border: 1px solid var(--border); border-radius: 4px; background: var(--bg-soft);
     }
-    .table-wrap table {
-      margin: 0;
-      border: none;
-      border-radius: 0;
-    }
+    .table-wrap table { margin: 0; border: none; border-radius: 0; }
     table { width: 100%; border-collapse: collapse; margin: 14px 0; background: var(--bg-soft); border: 1px solid var(--border); border-radius: 4px; overflow: hidden; font-size: 13px; }
     .matrix-wide { min-width: 1080px; }
     th, td { padding: 10px 12px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
@@ -131,7 +137,6 @@
   </style>
 </head>
 <body>
-  <div class="lang-bar"><strong>English</strong> | <a href="./index_cn.html">简体中文</a></div>
   <header>
     <div class="nav">
       <a class="brand" href="../">
@@ -139,181 +144,180 @@
         <span>PureLuker Docs · v0.1.0-rc.2</span>
       </a>
       <nav class="nav-links">
-        <a href="#distribution-matrix">Full Matrix</a>
-        <a href="#cors-matrix">CORS Guide</a>
-        <a href="#backend-matrix">Backends &amp; Headless</a>
-        <a href="#modes">Modes</a>
-        <a href="#unavailable-features">Capabilities</a>
-        <a href="#deployment">Deploy &amp; Verify</a>
-        <a href="../">Back to App</a>
+        <a href="#distribution-matrix"><span data-lang="zh">全景矩阵</span><span data-lang="en">Full Matrix</span></a>
+        <a href="#cors-matrix"><span data-lang="zh">跨域方案</span><span data-lang="en">CORS Guide</span></a>
+        <a href="#backend-matrix"><span data-lang="zh">前后端与 Headless</span><span data-lang="en">Backends &amp; Headless</span></a>
+        <a href="#modes"><span data-lang="zh">运行模式</span><span data-lang="en">Modes</span></a>
+        <a href="#unavailable-features"><span data-lang="zh">能力清单</span><span data-lang="en">Capabilities</span></a>
+        <a href="#deployment"><span data-lang="zh">部署与校验</span><span data-lang="en">Deploy &amp; Verify</span></a>
+        <a href="../"><span data-lang="zh">返回应用</span><span data-lang="en">Back to App</span></a>
+        <button type="button" class="lang-btn" id="lang-toggle" aria-label="Switch language"><span data-lang="zh">EN</span><span data-lang="en">中文</span></button>
       </nav>
     </div>
   </header>
 
   <div class="layout">
     <aside>
-      <h3>Architecture</h3>
-      <a href="#overview">Dual-Track Overview</a>
-      <a href="#modes">Three Runtime Modes</a>
-      <a href="#openai-interop">OpenAI / Gemini API</a>
-      <a href="#fetch-interceptor">External Fetch Bridge</a>
-      <h3>Compatibility Matrices</h3>
-      <a href="#distribution-matrix">Form Factor × Channel × CORS</a>
-      <a href="#cors-matrix">CORS &amp; Transport Options</a>
-      <a href="#backend-matrix">Frontend × Backend &amp; Headless</a>
-      <a href="#singlefile-matrix">Single-File Protocol Limits</a>
-      <a href="#mobile-keepalive">Mobile &amp; Keep-Alive</a>
-      <h3>Routes &amp; Capabilities</h3>
-      <a href="#unavailable-features">Capability Matrix</a>
-      <a href="#backend-routes">Backend-Required Routes</a>
-      <h3>Delivery</h3>
-      <a href="#verification">Checksums &amp; Backup</a>
-      <a href="#deployment">Release Tracks &amp; Deploy</a>
+      <h3><span data-lang="zh">架构与模式</span><span data-lang="en">Architecture</span></h3>
+      <a href="#overview"><span data-lang="zh">双轨纯胶水定位</span><span data-lang="en">Dual-Track Overview</span></a>
+      <a href="#modes"><span data-lang="zh">三种运行模式</span><span data-lang="en">Three Runtime Modes</span></a>
+      <a href="#openai-interop"><span data-lang="zh">标准 OpenAI 接入</span><span data-lang="en">OpenAI / Gemini API</span></a>
+      <a href="#fetch-interceptor"><span data-lang="zh">外部拦截器时序</span><span data-lang="en">External Fetch Bridge</span></a>
+      <h3><span data-lang="zh">全景兼容矩阵</span><span data-lang="en">Compatibility Matrices</span></h3>
+      <a href="#distribution-matrix"><span data-lang="zh">载体 × 渠道 × 能力 × 跨域</span><span data-lang="en">Form Factor × Channel × CORS</span></a>
+      <a href="#cors-matrix"><span data-lang="zh">跨域（CORS）方案对照</span><span data-lang="en">CORS &amp; Transport Options</span></a>
+      <a href="#backend-matrix"><span data-lang="zh">前后端与 Headless 后端</span><span data-lang="en">Frontend × Backend &amp; Headless</span></a>
+      <a href="#singlefile-matrix"><span data-lang="zh">Single-File 协议边界</span><span data-lang="en">Single-File Protocol Limits</span></a>
+      <a href="#mobile-keepalive"><span data-lang="zh">移动端与保活边界</span><span data-lang="en">Mobile &amp; Keep-Alive</span></a>
+      <h3><span data-lang="zh">路由与能力</span><span data-lang="en">Routes &amp; Capabilities</span></h3>
+      <a href="#unavailable-features"><span data-lang="zh">核心能力矩阵</span><span data-lang="en">Capability Matrix</span></a>
+      <a href="#backend-routes"><span data-lang="zh">需后端路由分组</span><span data-lang="en">Backend-Required Routes</span></a>
+      <h3><span data-lang="zh">交付与校验</span><span data-lang="en">Delivery</span></h3>
+      <a href="#verification"><span data-lang="zh">Hash 校验与备份</span><span data-lang="en">Checksums &amp; Backup</span></a>
+      <a href="#deployment"><span data-lang="zh">版本轨与部署方式</span><span data-lang="en">Release Tracks &amp; Deploy</span></a>
     </aside>
 
     <main>
       <div class="hero" id="overview">
         <h1 class="hero-name">PureLuker &amp; PureTavern</h1>
-        <p class="hero-tagline">Dual-track, zero-backend static Web/PWA and multi-platform thin shells for <code>funnycups/Luker</code> (<strong>PureLuker / PL</strong>) and <code>SillyTavern</code> (<strong>PureTavern / PT</strong>). Preserves upstream interfaces and extension compatibility without proprietary bridge protocols, built reproducibly in CI.</p>
-        <div class="callout">
-          <strong>Browser Extensions Notice</strong>: To use third-party browser extensions or userscripts, run the <strong>pure frontend inside a real browser</strong> (GitHub Pages, self-hosted static server, Docker, or CLI). Desktop and mobile thin shells use system WebViews and cannot load Chrome/Edge extensions.
-        </div>
+        <p class="hero-tagline"><span data-lang="zh">面向 <code>funnycups/Luker</code>（<strong>PureLuker / PL</strong>）与 <code>SillyTavern</code>（<strong>PureTavern / PT</strong>）的双路并行、零后端纯前端与多平台薄壳交付方案。完整保留上游原生接口与扩展生态，不发明私有桥接协议，全量产物由 CI 编译与溯源发布。</span><span data-lang="en">Dual-track, zero-backend static Web/PWA and multi-platform thin shells for <code>funnycups/Luker</code> (<strong>PureLuker / PL</strong>) and <code>SillyTavern</code> (<strong>PureTavern / PT</strong>). Preserves upstream interfaces and extension compatibility without proprietary bridge protocols, built reproducibly in CI.</span></p>
+        <div class="callout"><span data-lang="zh"><strong>浏览器扩展提示</strong>：如需配合第三方浏览器扩展或用户脚本运行，请使用<strong>纯前端 + 真实浏览器</strong>（GitHub Pages / 自托管静态服 / Docker 静态版 / CLI 本地启动）。桌面端与移动端薄壳基于系统 WebView，无法安装 Chrome / Edge 浏览器扩展。</span><span data-lang="en"><strong>Browser Extensions Notice</strong>: To use third-party browser extensions or userscripts, run the <strong>pure frontend inside a real browser</strong> (GitHub Pages, self-hosted static server, Docker, or CLI). Desktop and mobile thin shells use system WebViews and cannot load Chrome/Edge extensions.</span></div>
         <div class="stats">
-          <div class="stat"><div class="num">504</div><div class="lbl">Scanned Upstream Routes</div></div>
-          <div class="stat"><div class="num">492</div><div class="lbl">In-Browser Routes</div></div>
-          <div class="stat warn"><div class="num">0</div><div class="lbl">Read-Only Safe Probes</div></div>
-          <div class="stat bad"><div class="num">12</div><div class="lbl">Backend Required (501)</div></div>
-          <div class="stat warn"><div class="num">0</div><div class="lbl">Degraded / Pending</div></div>
+          <div class="stat"><div class="num">504</div><div class="lbl"><span data-lang="zh">上游扫描路由总数</span><span data-lang="en">Scanned Upstream Routes</span></div></div>
+          <div class="stat"><div class="num">492</div><div class="lbl"><span data-lang="zh">已真实前端化路由</span><span data-lang="en">In-Browser Routes</span></div></div>
+          <div class="stat warn"><div class="num">0</div><div class="lbl"><span data-lang="zh">只读安全空探测</span><span data-lang="en">Read-Only Safe Probes</span></div></div>
+          <div class="stat bad"><div class="num">12</div><div class="lbl"><span data-lang="zh">明确需后端 (501)</span><span data-lang="en">Backend Required (501)</span></div></div>
+          <div class="stat warn"><div class="num">0</div><div class="lbl"><span data-lang="zh">待前端化 / 降级</span><span data-lang="en">Degraded / Pending</span></div></div>
         </div>
       </div>
 
       <section id="distribution-matrix">
-        <h2>Form Factor × Distribution Channel × Capabilities × CORS Matrix</h2>
-        <p>Full overview of PureLuker (PL) and PureTavern (PT) deliverables across form factors, distribution channels, persistence, CORS bypass, extensions, offline support, and update verification.</p>
+        <h2><span data-lang="zh">载体形态 × 分发渠道 × 能力 × 跨域（CORS）全景二维矩阵</span><span data-lang="en">Form Factor × Distribution Channel × Capabilities × CORS Matrix</span></h2>
+        <p><span data-lang="zh">下表汇总 PureLuker（PL）与 PureTavern（PT）在全部载体形态与社区分发渠道下的交付物、存储持久化、跨域能力、扩展支持与离线/保活边界。</span><span data-lang="en">Full overview of PureLuker (PL) and PureTavern (PT) deliverables across form factors, distribution channels, persistence, CORS bypass, extensions, offline support, and update verification.</span></p>
         <div class="table-wrap">
           <table class="matrix-wide">
             <thead>
               <tr>
-                <th>Form Factor</th>
-                <th>Distribution Channels</th>
-                <th>PL / PT Deliverables</th>
-                <th>Storage &amp; SW</th>
-                <th>CORS Capability</th>
-                <th>ST Extensions &amp; Browser Ext</th>
-                <th>Offline &amp; Keep-Alive</th>
-                <th>Verification &amp; Updates</th>
+                <th><span data-lang="zh">载体形态</span><span data-lang="en">Form Factor</span></th>
+                <th><span data-lang="zh">分发渠道</span><span data-lang="en">Distribution Channels</span></th>
+                <th><span data-lang="zh">PL / PT 双轨交付</span><span data-lang="en">PL / PT Deliverables</span></th>
+                <th><span data-lang="zh">持久化 &amp; SW</span><span data-lang="en">Storage &amp; SW</span></th>
+                <th><span data-lang="zh">跨域（CORS）能力</span><span data-lang="en">CORS Capability</span></th>
+                <th><span data-lang="zh">ST 扩展 &amp; 浏览器扩展</span><span data-lang="en">ST &amp; Browser Extensions</span></th>
+                <th><span data-lang="zh">离线与保活边界</span><span data-lang="en">Offline &amp; Keep-Alive</span></th>
+                <th><span data-lang="zh">校验与更新</span><span data-lang="en">Verification &amp; Updates</span></th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <td><strong>Hosted Web / PWA</strong></td>
+                <td><strong><span data-lang="zh">在线 Web / PWA</span><span data-lang="en">Hosted Web / PWA</span></strong></td>
                 <td>GitHub Pages, Vercel, Netlify, Cloudflare Pages</td>
-                <td>Dual paths on one origin: <code>/</code> (PL) &amp; <code>/st/</code> (PT) with isolated IndexedDB</td>
-                <td><span class="badge b-ok">Full</span><br/>IndexedDB + HTTPS SW</td>
-                <td><span class="badge b-warn">Browser-Bound</span><br/>Direct requires CORS; otherwise use proxy or extension bridge</td>
-                <td>Full ST extensions; <strong>full MV3 &amp; userscript support in real browsers</strong></td>
-                <td>PWA offline cache; desktop stays alive when tab sleep is disabled; mobile suspends in background</td>
-                <td>Auto-updated on deploy; inspect <code>build-meta.json</code></td>
+                <td><span data-lang="zh">同域双路径：<code>/</code>（PL）与 <code>/st/</code>（PT），独立 IndexedDB 共存</span><span data-lang="en">Dual paths on one origin: <code>/</code> (PL) &amp; <code>/st/</code> (PT) with isolated IndexedDB</span></td>
+                <td><span class="badge b-ok"><span data-lang="zh">完整</span><span data-lang="en">Full</span></span><br/>IndexedDB + HTTPS SW</td>
+                <td><span class="badge b-warn"><span data-lang="zh">受浏览器限制</span><span data-lang="en">Browser-Bound</span></span><br/><span data-lang="zh">直连需目标放行 CORS，否则走代理桥或扩展桥</span><span data-lang="en">Direct requires CORS; otherwise use proxy or extension bridge</span></td>
+                <td><span data-lang="zh">ST 扩展完整；<strong>真实浏览器完整支持 MV3 扩展与油猴</strong></span><span data-lang="en">Full ST extensions; <strong>full MV3 &amp; userscript support in real browsers</strong></span></td>
+                <td><span data-lang="zh">PWA 缓存可离线启动；桌面关睡眠标签可驻留，移动端切后台易挂起</span><span data-lang="en">PWA offline cache; desktop stays alive without tab sleep; mobile suspends in background</span></td>
+                <td><span data-lang="zh">随托管平台自动更新；可查 <code>build-meta.json</code></span><span data-lang="en">Auto-updated on deploy; inspect <code>build-meta.json</code></span></td>
               </tr>
               <tr>
-                <td><strong>Static Web Bundle</strong><br/><span class="muted">Self-Host / LAN</span></td>
+                <td><strong><span data-lang="zh">静态 Web 压缩包</span><span data-lang="en">Static Web Bundle</span></strong><br/><span class="muted"><span data-lang="zh">自托管 / 局域网</span><span data-lang="en">Self-Host / LAN</span></span></td>
                 <td>GitHub Releases (<code>*-web.zip</code>), Scoop Bucket</td>
                 <td><code>PureLuker-&lt;ver&gt;-web.zip</code><br/><code>PureTavern-&lt;ver&gt;-web.zip</code></td>
-                <td><span class="badge b-ok">Full</span><br/>Full over HTTPS or <code>localhost</code></td>
-                <td><span class="badge b-warn">Browser-Bound</span><br/>Zero CORS when reverse-proxied same-origin with backend</td>
-                <td>Full ST extensions; full browser extension &amp; userscript support</td>
-                <td>Fully offline on LAN/localhost; same keep-alive as browser</td>
+                <td><span class="badge b-ok"><span data-lang="zh">完整</span><span data-lang="en">Full</span></span><br/><span data-lang="zh">HTTPS 或 <code>localhost</code> 下完整支持</span><span data-lang="en">Full over HTTPS or <code>localhost</code></span></td>
+                <td><span class="badge b-warn"><span data-lang="zh">受浏览器限制</span><span data-lang="en">Browser-Bound</span></span><br/><span data-lang="zh">与反代/后端同源部署时可直接零 CORS 转发</span><span data-lang="en">Zero CORS when reverse-proxied same-origin with backend</span></td>
+                <td><span data-lang="zh">ST 扩展完整；真实浏览器完整支持浏览器扩展与脚本</span><span data-lang="en">Full ST extensions; full browser extension &amp; userscript support</span></td>
+                <td><span data-lang="zh">局域网/本机完全离线可用；保活边界同浏览器</span><span data-lang="en">Fully offline on LAN/localhost; same keep-alive as browser</span></td>
                 <td><code>SHA256SUMS.txt</code> + SLSA; Scoop <code>checkver</code></td>
               </tr>
               <tr>
-                <td><strong>CLI Launcher</strong><br/><span class="muted">Node.js</span></td>
-                <td>npm (<code>@jiozhaoyue/pureluker</code>), Source Clone (<code>start.sh</code> / <code>Start.bat</code>)</td>
-                <td><code>npx @jiozhaoyue/pureluker</code>; source supports <code>--target=luker|sillytavern</code></td>
-                <td><span class="badge b-ok">Full</span><br/>Full on <code>localhost</code></td>
-                <td><span class="badge b-ok">Built-In Proxy</span><br/>Optional local stateless CORS proxy with SSE streaming</td>
-                <td>Full ST extensions; opens in system browser with full extension support</td>
-                <td>Fully offline locally; desktop browser keep-alive friendly</td>
-                <td>npm <code>--provenance</code>; source <code>UpdateAndStart</code></td>
+                <td><strong><span data-lang="zh">CLI 一键启动</span><span data-lang="en">CLI Launcher</span></strong><br/><span class="muted">Node.js</span></td>
+                <td>npm (<code>@jiozhaoyue/pureluker</code>), <span data-lang="zh">Clone 源码</span><span data-lang="en">Source Clone</span> (<code>start.sh</code> / <code>Start.bat</code>)</td>
+                <td><code>npx @jiozhaoyue/pureluker</code><br/><span data-lang="zh">源码支持 <code>--target=luker|sillytavern</code></span><span data-lang="en">Source supports <code>--target=luker|sillytavern</code></span></td>
+                <td><span class="badge b-ok"><span data-lang="zh">完整</span><span data-lang="en">Full</span></span><br/><span data-lang="zh">本机 <code>localhost</code> 完整支持</span><span data-lang="en">Full on <code>localhost</code></span></td>
+                <td><span class="badge b-ok"><span data-lang="zh">内置可选代理</span><span data-lang="en">Built-In Proxy</span></span><br/><span data-lang="zh">一键附带本地无状态 CORS 代理并透传 SSE</span><span data-lang="en">Optional local stateless CORS proxy with SSE streaming</span></td>
+                <td><span data-lang="zh">ST 扩展完整；调用系统浏览器，完整支持浏览器扩展</span><span data-lang="en">Full ST extensions; opens in system browser with full extension support</span></td>
+                <td><span data-lang="zh">本机完全离线可用；桌面浏览器保活友好</span><span data-lang="en">Fully offline locally; desktop browser keep-alive friendly</span></td>
+                <td>npm <code>--provenance</code>; <code>UpdateAndStart</code></td>
               </tr>
               <tr>
-                <td><strong>Docker Static Image</strong></td>
+                <td><strong><span data-lang="zh">Docker 静态镜像</span><span data-lang="en">Docker Static Image</span></strong></td>
                 <td>GHCR (<code>ghcr.io/jiozhaoyue/pureluker</code>), Docker Compose</td>
-                <td>Multi-arch (<code>amd64</code> / <code>arm64</code>) serving both <code>/</code> (PL) and <code>/st/</code> (PT)</td>
-                <td><span class="badge b-ok">Full</span><br/>Full over <code>http(s)://</code></td>
-                <td><span class="badge b-ok">Compose Proxy</span><br/><code>--profile proxy</code> starts co-located stateless CORS proxy</td>
-                <td>Full ST extensions; accessed in real browser with full extension support</td>
-                <td>Fully offline on LAN/NAS; same keep-alive as browser</td>
-                <td>Pin by OCI Digest; update via <code>:latest</code> / <code>:rc</code> / <code>:dev</code></td>
+                <td><span data-lang="zh">单镜像多架构（<code>amd64</code> / <code>arm64</code>）同时挂载 <code>/</code>（PL）与 <code>/st/</code>（PT）</span><span data-lang="en">Multi-arch (<code>amd64</code> / <code>arm64</code>) serving both <code>/</code> (PL) and <code>/st/</code> (PT)</span></td>
+                <td><span class="badge b-ok"><span data-lang="zh">完整</span><span data-lang="en">Full</span></span><br/><span data-lang="zh">经 <code>http(s)://</code> 完整支持</span><span data-lang="en">Full over <code>http(s)://</code></span></td>
+                <td><span class="badge b-ok"><span data-lang="zh">Compose 内置代理</span><span data-lang="en">Compose Proxy</span></span><br/><code>--profile proxy</code> <span data-lang="zh">同步拉起无状态 CORS 代理</span><span data-lang="en">starts co-located stateless CORS proxy</span></td>
+                <td><span data-lang="zh">ST 扩展完整；真实浏览器访问，完整支持浏览器扩展</span><span data-lang="en">Full ST extensions; accessed in real browser with full extension support</span></td>
+                <td><span data-lang="zh">服务器/NAS 局域网完全离线可用；保活边界同浏览器</span><span data-lang="en">Fully offline on LAN/NAS; same keep-alive as browser</span></td>
+                <td>OCI Digest; <code>:latest</code> / <code>:rc</code> / <code>:dev</code></td>
               </tr>
               <tr>
                 <td><strong>Single-File HTML</strong><br/><span class="muted">Lite / Full</span></td>
                 <td>GitHub Releases (<code>*-singlefile-{lite,full}.html</code>)</td>
-                <td>Both PL &amp; PT ship <strong>Lite</strong> (≤ 18 MB) and <strong>Full</strong> (air-gap offline, ≤ 70 MB)</td>
-                <td><span class="badge b-warn">Protocol-Bound</span><br/>Full on <code>http(s)://</code>; restricted on <code>file://</code> (no SW)</td>
-                <td><span class="badge b-bad">Blocked on file://</span><br/><code>http(s)://</code> same as Web; <code>file://</code> sends <code>Origin: null</code></td>
-                <td>Full on <code>http(s)://</code>; limited on <code>file://</code> without SW</td>
-                <td><strong>Full edition targets strict air-gapped archiving</strong></td>
-                <td><code>SHA256SUMS.txt</code> + SLSA; manual file replacement</td>
+                <td><span data-lang="zh">PL / PT 均提供 <strong>Lite</strong>（≤ 18 MB）与 <strong>Full</strong>（全量离线，≤ 70 MB）</span><span data-lang="en">Both PL &amp; PT ship <strong>Lite</strong> (≤ 18 MB) and <strong>Full</strong> (air-gap offline, ≤ 70 MB)</span></td>
+                <td><span class="badge b-warn"><span data-lang="zh">依协议</span><span data-lang="en">Protocol-Bound</span></span><br/><span data-lang="zh"><code>http(s)://</code> 完整；<code>file://</code> 受限且无 SW</span><span data-lang="en">Full on <code>http(s)://</code>; restricted on <code>file://</code> (no SW)</span></td>
+                <td><span class="badge b-bad"><span data-lang="zh">file:// 受阻</span><span data-lang="en">Blocked on file://</span></span><br/><span data-lang="zh"><code>http(s)://</code> 同 Web；<code>file://</code> 为 <code>Origin: null</code></span><span data-lang="en"><code>http(s)://</code> same as Web; <code>file://</code> sends <code>Origin: null</code></span></td>
+                <td><span data-lang="zh"><code>http(s)://</code> 完整；<code>file://</code> 无 SW 拦截，扩展加载受限</span><span data-lang="en">Full on <code>http(s)://</code>; limited on <code>file://</code> without SW</span></td>
+                <td><span data-lang="zh"><strong>Full 版面向严格气隙离线归档</strong>，单文件零外部依赖</span><span data-lang="en"><strong>Full edition targets strict air-gapped archiving</strong></span></td>
+                <td><code>SHA256SUMS.txt</code> + SLSA</td>
               </tr>
               <tr>
-                <td><strong>Desktop App</strong><br/><span class="muted">Linux / macOS / Windows × 6</span></td>
+                <td><strong><span data-lang="zh">Desktop 客户端</span><span data-lang="en">Desktop App</span></strong><br/><span class="muted">Linux / macOS / Windows × 6</span></td>
                 <td>GitHub Releases (<code>.AppImage/.deb/.rpm/.dmg/.exe/.msi</code>), AUR, Homebrew Cask, WinGet</td>
-                <td>Distinct app names &amp; identifiers (<code>pureluker</code> / <code>puretavern</code>), <strong>side-by-side installable</strong></td>
-                <td><span class="badge b-ok">Full</span><br/>Dedicated WebView persistence</td>
-                <td><span class="badge b-ok">Native Bypass</span><br/>Tauri 2 Rust HTTP bridge bypasses CORS with SSE streaming</td>
-                <td>Full ST extensions; <strong>system WebView cannot install browser extensions</strong></td>
-                <td>Offline-ready; native desktop process avoids browser tab sleep</td>
-                <td><code>SHA256SUMS.txt</code> + SLSA; AUR / Brew / WinGet updates</td>
+                <td><span data-lang="zh">独立包名与 <code>identifier</code>（<code>pureluker</code> / <code>puretavern</code>），<strong>支持同机并存</strong></span><span data-lang="en">Distinct app names &amp; identifiers (<code>pureluker</code> / <code>puretavern</code>), <strong>side-by-side installable</strong></span></td>
+                <td><span class="badge b-ok"><span data-lang="zh">完整</span><span data-lang="en">Full</span></span><br/><span data-lang="zh">WebView 独立持久化存储</span><span data-lang="en">Dedicated WebView persistence</span></td>
+                <td><span class="badge b-ok"><span data-lang="zh">原生破 CORS</span><span data-lang="en">Native Bypass</span></span><br/><span data-lang="zh">内置 Tauri 2 Rust HTTP 桥直连任意接口与 SSE</span><span data-lang="en">Tauri 2 Rust HTTP bridge bypasses CORS with SSE streaming</span></td>
+                <td><span data-lang="zh">ST 扩展完整；<strong>WebView 无法安装 Chrome/Edge 浏览器扩展</strong></span><span data-lang="en">Full ST extensions; <strong>system WebView cannot install browser extensions</strong></span></td>
+                <td><span data-lang="zh">离线启动可用；独立桌面进程不易被浏览器休眠冻结</span><span data-lang="en">Offline-ready; native desktop process avoids browser tab sleep</span></td>
+                <td><code>SHA256SUMS.txt</code> + SLSA; AUR / Brew / WinGet</td>
               </tr>
               <tr>
-                <td><strong>Android App</strong><br/><span class="muted">Tauri APK</span></td>
+                <td><strong><span data-lang="zh">Android 客户端</span><span data-lang="en">Android App</span></strong><br/><span class="muted">Tauri APK</span></td>
                 <td>GitHub Releases (<code>*-android-arm64.apk</code>), Obtainium</td>
-                <td>Distinct package IDs <code>pureluker</code> / <code>puretavern</code>, <strong>co-installable</strong></td>
-                <td><span class="badge b-ok">Full</span><br/>Private app storage</td>
-                <td><span class="badge b-ok">Native Bypass</span><br/>Tauri 2 Rust HTTP bridge bypasses CORS natively</td>
-                <td>Full ST extensions; WebView does not support browser extensions</td>
-                <td>Offline-ready; background execution subject to Android battery policies</td>
-                <td><code>SHA256SUMS.txt</code> + SLSA; Obtainium release tracking</td>
+                <td><span data-lang="zh">独立包名 <code>pureluker</code> / <code>puretavern</code>，<strong>支持同机并存</strong></span><span data-lang="en">Distinct package IDs <code>pureluker</code> / <code>puretavern</code>, <strong>co-installable</strong></span></td>
+                <td><span class="badge b-ok"><span data-lang="zh">完整</span><span data-lang="en">Full</span></span><br/><span data-lang="zh">应用私有目录持久化</span><span data-lang="en">Private app storage</span></td>
+                <td><span class="badge b-ok"><span data-lang="zh">原生破 CORS</span><span data-lang="en">Native Bypass</span></span><br/><span data-lang="zh">内置 Tauri 2 Rust HTTP 桥直破 CORS</span><span data-lang="en">Tauri 2 Rust HTTP bridge bypasses CORS natively</span></td>
+                <td><span data-lang="zh">ST 扩展完整；WebView 无法加载第三方浏览器扩展</span><span data-lang="en">Full ST extensions; WebView does not support browser extensions</span></td>
+                <td><span data-lang="zh">离线启动可用；长时间锁屏/切后台仍受系统省电策略限制</span><span data-lang="en">Offline-ready; background execution subject to Android battery policies</span></td>
+                <td><code>SHA256SUMS.txt</code> + SLSA; Obtainium</td>
               </tr>
               <tr>
-                <td><strong>iOS App</strong><br/><span class="muted">Unsigned IPA</span></td>
-                <td>GitHub Releases (<code>*-ios-unsigned.ipa</code>), AltStore / SideStore Source</td>
-                <td>Distinct Bundle IDs, <strong>co-installable</strong></td>
-                <td><span class="badge b-ok">Full</span><br/>App sandbox storage</td>
-                <td><span class="badge b-ok">Native Bypass</span><br/>Tauri 2 Rust HTTP bridge bypasses CORS natively</td>
-                <td>Full ST extensions; iOS enforces WKWebView (no browser extensions)</td>
-                <td>Offline-ready; iOS suspends background tasks after seconds</td>
-                <td>AltStore / SideStore source updates; <code>SHA256SUMS.txt</code></td>
+                <td><strong><span data-lang="zh">iOS 客户端</span><span data-lang="en">iOS App</span></strong><br/><span class="muted"><span data-lang="zh">未签名 IPA</span><span data-lang="en">Unsigned IPA</span></span></td>
+                <td>GitHub Releases (<code>*-ios-unsigned.ipa</code>), AltStore / SideStore</td>
+                <td><span data-lang="zh">独立 Bundle ID，PL 与 PT <strong>支持同机并存</strong></span><span data-lang="en">Distinct Bundle IDs, <strong>co-installable</strong></span></td>
+                <td><span class="badge b-ok"><span data-lang="zh">完整</span><span data-lang="en">Full</span></span><br/><span data-lang="zh">应用沙箱持久化存储</span><span data-lang="en">App sandbox storage</span></td>
+                <td><span class="badge b-ok"><span data-lang="zh">原生破 CORS</span><span data-lang="en">Native Bypass</span></span><br/><span data-lang="zh">内置 Tauri 2 Rust HTTP 桥直破 CORS</span><span data-lang="en">Tauri 2 Rust HTTP bridge bypasses CORS natively</span></td>
+                <td><span data-lang="zh">ST 扩展完整；iOS 强制 WKWebView，无浏览器扩展</span><span data-lang="en">Full ST extensions; iOS enforces WKWebView (no browser extensions)</span></td>
+                <td><span data-lang="zh">离线启动可用；切后台数秒至数十秒后系统挂起</span><span data-lang="en">Offline-ready; iOS suspends background tasks after seconds</span></td>
+                <td>AltStore / SideStore; <code>SHA256SUMS.txt</code></td>
               </tr>
               <tr>
-                <td><strong>HarmonyOS App</strong></td>
-                <td>GitHub Releases (HarmonyOS package / staged source)</td>
-                <td>Thin shell supporting PL &amp; PT targets</td>
-                <td><span class="badge b-ok">Full</span><br/>App sandbox storage</td>
-                <td><span class="badge b-info">Bridge / Direct</span><br/>Uses shell bridge or CORS-enabled endpoints</td>
-                <td>Full ST extensions; WebView does not support browser extensions</td>
-                <td>Offline static assets; OS-managed background lifecycle</td>
-                <td><code>SHA256SUMS.txt</code> + SLSA provenance</td>
+                <td><strong><span data-lang="zh">HarmonyOS 客户端</span><span data-lang="en">HarmonyOS App</span></strong></td>
+                <td>GitHub Releases (<span data-lang="zh">鸿蒙打包件 / 源码归档</span><span data-lang="en">HarmonyOS package / staged source</span>)</td>
+                <td><span data-lang="zh">独立薄壳，支持挂载 PL 与 PT 路径</span><span data-lang="en">Thin shell supporting PL &amp; PT targets</span></td>
+                <td><span class="badge b-ok"><span data-lang="zh">完整</span><span data-lang="en">Full</span></span><br/><span data-lang="zh">应用沙箱存储</span><span data-lang="en">App sandbox storage</span></td>
+                <td><span class="badge b-info"><span data-lang="zh">桥接 / 直连</span><span data-lang="en">Bridge / Direct</span></span><br/><span data-lang="zh">依薄壳桥接策略转发或直连允许 CORS 的目标</span><span data-lang="en">Uses shell bridge or CORS-enabled endpoints</span></td>
+                <td><span data-lang="zh">ST 扩展完整；WebView 无法加载浏览器扩展</span><span data-lang="en">Full ST extensions; WebView does not support browser extensions</span></td>
+                <td><span data-lang="zh">离线静态资源可用；后台策略受系统管控</span><span data-lang="en">Offline static assets; OS-managed background lifecycle</span></td>
+                <td><code>SHA256SUMS.txt</code> + SLSA</td>
               </tr>
               <tr>
-                <td><strong>VS Code Extension</strong><br/><span class="muted">.vsix</span></td>
+                <td><strong><span data-lang="zh">VS Code 扩展</span><span data-lang="en">VS Code Extension</span></strong><br/><span class="muted">.vsix</span></td>
                 <td>GitHub Releases (<code>*.vsix</code>), Open VSX, VS Code Marketplace</td>
-                <td>Embedded WebView panel shared by PL &amp; PT</td>
-                <td><span class="badge b-ok">Full</span><br/>IDE host storage</td>
-                <td><span class="badge b-ok">Host Bypass</span><br/>Forwarded via extension host Node.js layer, bypassing CORS</td>
-                <td>Full ST extensions; no browser extensions</td>
-                <td>Offline-ready inside local VS Code session</td>
-                <td>Marketplace auto-update or manual <code>.vsix</code> install</td>
+                <td><span data-lang="zh">内置 WebView 面板，PL / PT 共用跨端桥与目标切换</span><span data-lang="en">Embedded WebView panel shared by PL &amp; PT</span></td>
+                <td><span class="badge b-ok"><span data-lang="zh">完整</span><span data-lang="en">Full</span></span><br/><span data-lang="zh">IDE 宿主持久化存储</span><span data-lang="en">IDE host storage</span></td>
+                <td><span class="badge b-ok"><span data-lang="zh">宿主层破 CORS</span><span data-lang="en">Host Bypass</span></span><br/><span data-lang="zh">由扩展宿主 Node.js 转发，不受浏览器 CORS 限制</span><span data-lang="en">Forwarded via extension host Node.js layer, bypassing CORS</span></td>
+                <td><span data-lang="zh">ST 扩展完整；不支持浏览器插件</span><span data-lang="en">Full ST extensions; no browser extensions</span></td>
+                <td><span data-lang="zh">随 IDE 本地离线启动与驻留</span><span data-lang="en">Offline-ready inside local VS Code session</span></td>
+                <td>Open VSX / Marketplace / <code>.vsix</code></td>
               </tr>
               <tr>
-                <td><strong>Browser Ext &amp; Userscript</strong><br/><span class="muted">CORS Bridge Helper</span></td>
+                <td><strong><span data-lang="zh">浏览器扩展 &amp; 油猴</span><span data-lang="en">Browser Ext &amp; Userscript</span></strong><br/><span class="muted"><span data-lang="zh">跨域桥辅助件</span><span data-lang="en">CORS Bridge Helper</span></span></td>
                 <td>GitHub Releases (Chromium / Firefox MV3 <code>.zip</code>, <code>.user.js</code>)</td>
-                <td><strong>Shared by PL &amp; PT</strong> as a unified browser CORS transport bridge</td>
-                <td><span class="badge b-info">Stateless</span><br/>No user data stored</td>
-                <td><span class="badge b-ok">CORS Unblocker</span><br/>Relays API/backend calls via extension permissions or <code>GM_xmlhttpRequest</code></td>
-                <td>Built specifically for Web / PWA / self-hosted browser sessions</td>
-                <td>Runs persistently alongside the browser</td>
-                <td>Release download or userscript manager URL updates</td>
+                <td><span data-lang="zh"><strong>PL 与 PT 通用</strong>，为网页端提供统一跨域传输桥</span><span data-lang="en"><strong>Shared by PL &amp; PT</strong> as a unified browser CORS transport bridge</span></td>
+                <td><span class="badge b-info"><span data-lang="zh">无状态桥</span><span data-lang="en">Stateless</span></span><br/><span data-lang="zh">不存储业务数据</span><span data-lang="en">No user data stored</span></td>
+                <td><span class="badge b-ok"><span data-lang="zh">CORS 破壁者</span><span data-lang="en">CORS Unblocker</span></span><br/><span data-lang="zh">以扩展权限 / <code>GM_xmlhttpRequest</code> 代理目标请求</span><span data-lang="en">Relays API/backend calls via extension permissions or <code>GM_xmlhttpRequest</code></span></td>
+                <td><span data-lang="zh">专为真实浏览器 Web / PWA / 自托管版服务，与页面零耦合</span><span data-lang="en">Built specifically for Web / PWA / self-hosted browser sessions</span></td>
+                <td><span data-lang="zh">跟随浏览器常驻运行</span><span data-lang="en">Runs persistently alongside the browser</span></td>
+                <td>GitHub Releases / Userscript URL</td>
               </tr>
             </tbody>
           </table>
@@ -321,53 +325,53 @@
       </section>
 
       <section id="cors-matrix">
-        <h2>CORS &amp; Transport Options</h2>
+        <h2><span data-lang="zh">跨域（CORS）方案与传输路径对照</span><span data-lang="en">CORS &amp; Transport Options</span></h2>
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
-                <th>Transport Mode</th>
-                <th>Applicable Form Factors</th>
-                <th>Bypasses CORS</th>
-                <th>SSE Streaming</th>
-                <th>Best For</th>
+                <th><span data-lang="zh">传输方案</span><span data-lang="en">Transport Mode</span></th>
+                <th><span data-lang="zh">适用载体</span><span data-lang="en">Applicable Form Factors</span></th>
+                <th><span data-lang="zh">突破 CORS</span><span data-lang="en">Bypasses CORS</span></th>
+                <th><span data-lang="zh">SSE 流式透传</span><span data-lang="en">SSE Streaming</span></th>
+                <th><span data-lang="zh">适用场景</span><span data-lang="en">Best For</span></th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <td><strong>Direct Browser Fetch (Default)</strong></td>
-                <td>All</td>
-                <td><span class="badge b-warn">Depends on API</span></td>
-                <td><span class="badge b-ok">Full</span></td>
-                <td>CORS-enabled APIs (e.g. official Gemini OpenAI-compatible endpoint) or CORS-configured gateways</td>
+                <td><strong><span data-lang="zh">纯前端直连（默认）</span><span data-lang="en">Direct Browser Fetch (Default)</span></strong></td>
+                <td><span data-lang="zh">全载体</span><span data-lang="en">All</span></td>
+                <td><span class="badge b-warn"><span data-lang="zh">依赖目标放行</span><span data-lang="en">Depends on API</span></span></td>
+                <td><span class="badge b-ok"><span data-lang="zh">完整支持</span><span data-lang="en">Full</span></span></td>
+                <td><span data-lang="zh">直连官方支持 CORS 的模型 API（如官方 Gemini OpenAI 兼容端点）或已配 CORS 的网关</span><span data-lang="en">CORS-enabled APIs (e.g. official Gemini OpenAI-compatible endpoint) or CORS-configured gateways</span></td>
               </tr>
               <tr>
-                <td><strong>Stateless Proxy Bridge (PT/PL v1)</strong></td>
+                <td><strong><span data-lang="zh">无状态代理桥（PT/PL v1）</span><span data-lang="en">Stateless Proxy Bridge (PT/PL v1)</span></strong></td>
                 <td>Web / PWA / CLI / Docker / Single-File</td>
-                <td><span class="badge b-ok">Yes</span></td>
-                <td><span class="badge b-ok">Full</span></td>
-                <td>Third-party APIs or private LAN endpoints without CORS headers (<code>GET /v1/health</code> + <code>POST /v1/proxy</code>)</td>
+                <td><span class="badge b-ok"><span data-lang="zh">是</span><span data-lang="en">Yes</span></span></td>
+                <td><span class="badge b-ok"><span data-lang="zh">完整支持</span><span data-lang="en">Full</span></span></td>
+                <td><span data-lang="zh">访问未放行 CORS 的第三方 API 或私有内网模型服务（<code>GET /v1/health</code> + <code>POST /v1/proxy</code>）</span><span data-lang="en">Third-party APIs or private LAN endpoints without CORS headers (<code>GET /v1/health</code> + <code>POST /v1/proxy</code>)</span></td>
               </tr>
               <tr>
-                <td><strong>Browser Extension / Userscript Bridge</strong></td>
-                <td>Real browsers (Web / PWA / Self-Host)</td>
-                <td><span class="badge b-ok">Yes</span></td>
-                <td><span class="badge b-ok">Full</span></td>
-                <td>Bypassing CORS directly in the browser without running a proxy server</td>
+                <td><strong><span data-lang="zh">浏览器扩展 / 油猴跨域桥</span><span data-lang="en">Browser Extension / Userscript Bridge</span></strong></td>
+                <td><span data-lang="zh">真实浏览器（Web / PWA / 自托管）</span><span data-lang="en">Real browsers (Web / PWA / Self-Host)</span></td>
+                <td><span class="badge b-ok"><span data-lang="zh">是</span><span data-lang="en">Yes</span></span></td>
+                <td><span class="badge b-ok"><span data-lang="zh">完整支持</span><span data-lang="en">Full</span></span></td>
+                <td><span data-lang="zh">无需额外部署代理服务器，在浏览器内通过 MV3 扩展或 <code>GM_xmlhttpRequest</code> 绕过 CORS</span><span data-lang="en">Bypassing CORS directly in the browser without running a proxy server</span></td>
               </tr>
               <tr>
-                <td><strong>Tauri / IDE Native HTTP Bridge</strong></td>
+                <td><strong><span data-lang="zh">Tauri / IDE 原生 HTTP 桥</span><span data-lang="en">Tauri / IDE Native HTTP Bridge</span></strong></td>
                 <td>Desktop / Android / iOS / VS Code</td>
-                <td><span class="badge b-ok">Yes</span></td>
-                <td><span class="badge b-ok">Full</span></td>
-                <td>Zero-config native clients connecting to any HTTP/HTTPS endpoint</td>
+                <td><span class="badge b-ok"><span data-lang="zh">是</span><span data-lang="en">Yes</span></span></td>
+                <td><span class="badge b-ok"><span data-lang="zh">完整支持</span><span data-lang="en">Full</span></span></td>
+                <td><span data-lang="zh">客户端开箱即用，由 Rust / Node 原生层直发请求，零代理配置</span><span data-lang="en">Zero-config native clients connecting to any HTTP/HTTPS endpoint</span></td>
               </tr>
               <tr>
-                <td><strong>Native / Headless Backend</strong></td>
-                <td>All</td>
-                <td><span class="badge b-warn">Via Backend CORS or Bridge</span></td>
-                <td><span class="badge b-ok">Full</span></td>
-                <td>Full host capabilities (Git extension installs, server plugins, remote disk storage)</td>
+                <td><strong><span data-lang="zh">原生 / Headless 后端转发</span><span data-lang="en">Native / Headless Backend</span></strong></td>
+                <td><span data-lang="zh">全载体</span><span data-lang="en">All</span></td>
+                <td><span class="badge b-warn"><span data-lang="zh">后端放行或配合桥</span><span data-lang="en">Via Backend CORS or Bridge</span></span></td>
+                <td><span class="badge b-ok"><span data-lang="zh">完整支持</span><span data-lang="en">Full</span></span></td>
+                <td><span data-lang="zh">复用完整宿主机能力（Git 扩展安装、服务器端插件、远程磁盘持久存储）</span><span data-lang="en">Full host capabilities (Git extension installs, server plugins, remote disk storage)</span></td>
               </tr>
             </tbody>
           </table>
@@ -375,62 +379,60 @@
       </section>
 
       <section id="backend-matrix">
-        <h2>Frontend × Backend Compatibility Matrix (Including Headless Backends)</h2>
-        <div class="callout">
-          <strong>Headless ST / Luker Backends</strong>: Removing frontend static files (<code>public/index.html</code>, <code>public/script.js</code>) while keeping <code>default/</code>, <code>config.yaml</code>, <code>data/</code>, and <code>public/scripts/extensions/third-party/</code> allows the Express backend and all <code>/api/*</code> routes to run normally without serving a UI. Connect <strong>PureLuker</strong> (for Headless Luker) or <strong>PureTavern</strong> (for Headless ST) directly to <code>/api/*</code> for full functionality.
-        </div>
+        <h2><span data-lang="zh">前后端跨接兼容矩阵（含 Headless ST / Luker 后端）</span><span data-lang="en">Frontend × Backend Compatibility Matrix (Including Headless Backends)</span></h2>
+        <div class="callout"><span data-lang="zh"><strong>关于 Headless（无前端静态文件）后端</strong>：若移除 Luker / SillyTavern 后端中的 <code>public/index.html</code>、<code>public/script.js</code> 等前端静态文件，仅保留 <code>default/</code>、<code>config.yaml</code>、<code>data/</code> 与 <code>public/scripts/extensions/third-party/</code>，Node.js Express 进程与全部 <code>/api/*</code> 路由仍可正常运行。此时由 <strong>PureLuker（对接 Headless Luker）</strong> 或 <strong>PureTavern（对接 Headless ST）</strong> 挂载其 <code>/api/*</code> 即可满血运行。</span><span data-lang="en"><strong>Headless ST / Luker Backends</strong>: Removing frontend static files (<code>public/index.html</code>, <code>public/script.js</code>) while keeping <code>default/</code>, <code>config.yaml</code>, <code>data/</code>, and <code>public/scripts/extensions/third-party/</code> allows Express and all <code>/api/*</code> routes to run normally without serving a UI. Connect <strong>PureLuker</strong> (for Headless Luker) or <strong>PureTavern</strong> (for Headless ST) directly to <code>/api/*</code> for full functionality.</span></div>
         <div class="table-wrap">
           <table class="matrix-wide">
             <thead>
               <tr>
-                <th>Frontend / Shell</th>
-                <th>No Backend (IndexedDB)</th>
-                <th>Luker Backend (With UI)</th>
-                <th>Headless Luker Backend</th>
-                <th>ST Backend (With UI)</th>
-                <th>Headless ST Backend</th>
+                <th><span data-lang="zh">前端 / 壳体</span><span data-lang="en">Frontend / Shell</span></th>
+                <th><span data-lang="zh">无后端（纯前端 IndexedDB）</span><span data-lang="en">No Backend (IndexedDB)</span></th>
+                <th><span data-lang="zh">带前端的 Luker 后端</span><span data-lang="en">Luker Backend (With UI)</span></th>
+                <th><span data-lang="zh">Headless Luker 后端</span><span data-lang="en">Headless Luker Backend</span></th>
+                <th><span data-lang="zh">带前端的 ST 后端</span><span data-lang="en">ST Backend (With UI)</span></th>
+                <th><span data-lang="zh">Headless ST 后端</span><span data-lang="en">Headless ST Backend</span></th>
               </tr>
             </thead>
             <tbody>
               <tr>
                 <td><strong>PureLuker (Web / HTML / App)</strong></td>
-                <td><span class="badge b-ok">Full Native</span></td>
-                <td><span class="badge b-ok">Full</span> (forwards <code>/api/*</code>)</td>
-                <td><span class="badge b-ok">Full</span> (bundles full Luker UI over <code>/api/*</code>)</td>
-                <td><span class="badge b-warn">Partial</span> (Luker-only routes 404; prefer PT)</td>
-                <td><span class="badge b-warn">Partial</span> (use PureTavern instead)</td>
+                <td><span class="badge b-ok"><span data-lang="zh">原生满血</span><span data-lang="en">Full Native</span></span></td>
+                <td><span class="badge b-ok"><span data-lang="zh">满血</span><span data-lang="en">Full</span></span> (<span data-lang="zh">转发</span><span data-lang="en">forwards</span> <code>/api/*</code>)</td>
+                <td><span class="badge b-ok"><span data-lang="zh">满血</span><span data-lang="en">Full</span></span> (<span data-lang="zh">自带完整 Luker 前端挂载</span><span data-lang="en">bundles full Luker UI over</span> <code>/api/*</code>)</td>
+                <td><span class="badge b-warn"><span data-lang="zh">部分兼容</span><span data-lang="en">Partial</span></span> (<span data-lang="zh">Luker 独有路由 404，建议改用 PT</span><span data-lang="en">Luker-only routes 404; prefer PT</span>)</td>
+                <td><span class="badge b-warn"><span data-lang="zh">部分兼容</span><span data-lang="en">Partial</span></span> (<span data-lang="zh">应改用 PureTavern</span><span data-lang="en">use PureTavern instead</span>)</td>
               </tr>
               <tr>
                 <td><strong>PureTavern (Web / HTML / App)</strong></td>
-                <td><span class="badge b-ok">Full Native</span> (complete ST UI)</td>
-                <td><span class="badge b-warn">Basic</span> (ST <code>/api/*</code> works; no Luker extras)</td>
-                <td><span class="badge b-warn">Basic</span> (same as left)</td>
-                <td><span class="badge b-ok">Full Native</span> (forwards <code>/api/*</code>)</td>
-                <td><span class="badge b-ok">Full Native</span> (bundles full ST UI over <code>/api/*</code>)</td>
+                <td><span class="badge b-ok"><span data-lang="zh">原生满血</span><span data-lang="en">Full Native</span></span></td>
+                <td><span class="badge b-warn"><span data-lang="zh">基础兼容</span><span data-lang="en">Basic</span></span> (ST <code>/api/*</code>)</td>
+                <td><span class="badge b-warn"><span data-lang="zh">基础兼容</span><span data-lang="en">Basic</span></span> (ST <code>/api/*</code>)</td>
+                <td><span class="badge b-ok"><span data-lang="zh">原生满血</span><span data-lang="en">Full Native</span></span> (<span data-lang="zh">转发</span><span data-lang="en">forwards</span> <code>/api/*</code>)</td>
+                <td><span class="badge b-ok"><span data-lang="zh">原生满血</span><span data-lang="en">Full Native</span></span> (<span data-lang="zh">自带完整 ST 前端挂载</span><span data-lang="en">bundles full ST UI over</span> <code>/api/*</code>)</td>
               </tr>
               <tr>
-                <td><strong>Upstream Luker Full App</strong></td>
-                <td><span class="badge b-info">N/A</span> (embeds Node)</td>
-                <td><span class="badge b-ok">Full Native</span></td>
-                <td><span class="badge b-bad">Cannot Navigate</span> (no UI served)</td>
-                <td>WebView loads ST page without Luker bridge</td>
-                <td><span class="badge b-bad">Unavailable</span> (no UI served)</td>
+                <td><strong><span data-lang="zh">原版 Luker Full App</span><span data-lang="en">Upstream Luker Full App</span></strong></td>
+                <td><span class="badge b-info"><span data-lang="zh">不适用</span><span data-lang="en">N/A</span></span></td>
+                <td><span class="badge b-ok"><span data-lang="zh">原生满血</span><span data-lang="en">Full Native</span></span></td>
+                <td><span class="badge b-bad"><span data-lang="zh">不可直连导航</span><span data-lang="en">Cannot Navigate</span></span></td>
+                <td><span data-lang="zh">WebView 可开 ST 页，无 Luker 桥</span><span data-lang="en">WebView loads ST page without Luker bridge</span></td>
+                <td><span class="badge b-bad"><span data-lang="zh">不可用</span><span data-lang="en">Unavailable</span></span></td>
               </tr>
               <tr>
-                <td><strong>Upstream Luker Lite App</strong></td>
-                <td><span class="badge b-bad">Unsupported</span></td>
-                <td><span class="badge b-ok">Full Native</span> (WebView shell)</td>
-                <td><span class="badge b-bad">Unavailable</span> (Lite bundles no UI)</td>
-                <td>Loads ST page without ST-specific hooks</td>
-                <td><span class="badge b-bad">Unavailable</span> (Lite bundles no UI)</td>
+                <td><strong><span data-lang="zh">原版 Luker Lite App</span><span data-lang="en">Upstream Luker Lite App</span></strong></td>
+                <td><span class="badge b-bad"><span data-lang="zh">不支持</span><span data-lang="en">Unsupported</span></span></td>
+                <td><span class="badge b-ok"><span data-lang="zh">原生满血</span><span data-lang="en">Full Native</span></span></td>
+                <td><span class="badge b-bad"><span data-lang="zh">不可用</span><span data-lang="en">Unavailable</span></span> (<span data-lang="zh">不自带前端</span><span data-lang="en">bundles no UI</span>)</td>
+                <td><span data-lang="zh">可开 ST 原生页，无 ST 专属适配</span><span data-lang="en">Loads ST page without ST-specific hooks</span></td>
+                <td><span class="badge b-bad"><span data-lang="zh">不可用</span><span data-lang="en">Unavailable</span></span> (<span data-lang="zh">不自带前端</span><span data-lang="en">bundles no UI</span>)</td>
               </tr>
               <tr>
-                <td><strong>Upstream ST Frontend / App</strong></td>
-                <td><span class="badge b-info">N/A</span></td>
-                <td>Basic <code>/api/*</code>; WebView shell loads Luker UI</td>
-                <td>Basic <code>/api/*</code> (no Luker extras)</td>
-                <td><span class="badge b-ok">Full Native</span></td>
-                <td>Full if UI bundled; unavailable if pure WebView shell</td>
+                <td><strong><span data-lang="zh">ST 原生前端 / ST App</span><span data-lang="en">Upstream ST Frontend / App</span></strong></td>
+                <td><span class="badge b-info"><span data-lang="zh">不适用</span><span data-lang="en">N/A</span></span></td>
+                <td><span data-lang="zh">基础 <code>/api/*</code>；WebView 壳可加载 Luker 页</span><span data-lang="en">Basic <code>/api/*</code>; WebView shell loads Luker UI</span></td>
+                <td><span data-lang="zh">基础 <code>/api/*</code>（无 Luker 独有功能）</span><span data-lang="en">Basic <code>/api/*</code> (no Luker extras)</span></td>
+                <td><span class="badge b-ok"><span data-lang="zh">原生满血</span><span data-lang="en">Full Native</span></span></td>
+                <td><span data-lang="zh">自带 ST 前端则满血；纯 WebView 壳不可用</span><span data-lang="en">Full if UI bundled; unavailable if pure WebView shell</span></td>
               </tr>
             </tbody>
           </table>
@@ -438,39 +440,39 @@
       </section>
 
       <section id="singlefile-matrix">
-        <h2>Single-File HTML Editions &amp; Protocol Boundaries</h2>
+        <h2><span data-lang="zh">Single-File HTML 版本划分与打开协议边界</span><span data-lang="en">Single-File HTML Editions &amp; Protocol Boundaries</span></h2>
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
-                <th>Edition</th>
-                <th>Protocol</th>
+                <th><span data-lang="zh">HTML 形态</span><span data-lang="en">Edition</span></th>
+                <th><span data-lang="zh">打开协议</span><span data-lang="en">Protocol</span></th>
                 <th>IndexedDB</th>
-                <th>Service Worker (3rd-Party Ext)</th>
-                <th>CORS &amp; Backend Connection</th>
+                <th>Service Worker</th>
+                <th><span data-lang="zh">跨域（CORS）与连接后端</span><span data-lang="en">CORS &amp; Backend Connection</span></th>
               </tr>
             </thead>
             <tbody>
               <tr>
                 <td><strong>PL / PT Single-File Lite</strong> (≤ 18 MB)</td>
-                <td><code>http(s)://</code> (incl. <code>localhost</code>)</td>
-                <td><span class="badge b-ok">Full</span></td>
-                <td><span class="badge b-ok">Full</span> (HTTPS or <code>localhost</code>)</td>
-                <td>Full (with backend CORS, proxy, or extension bridge)</td>
+                <td><code>http(s)://</code> / <code>localhost</code></td>
+                <td><span class="badge b-ok"><span data-lang="zh">完整支持</span><span data-lang="en">Full</span></span></td>
+                <td><span class="badge b-ok"><span data-lang="zh">完整支持</span><span data-lang="en">Full</span></span></td>
+                <td><span data-lang="zh">完整支持（需目标放行 CORS 或配代理/扩展桥）</span><span data-lang="en">Full (with backend CORS, proxy, or extension bridge)</span></td>
               </tr>
               <tr>
                 <td><strong>PL / PT Single-File Full</strong> (≤ 70 MB)</td>
-                <td><code>http(s)://</code> (incl. <code>localhost</code>)</td>
-                <td><span class="badge b-ok">Full</span></td>
-                <td><span class="badge b-ok">Full</span> (HTTPS or <code>localhost</code>)</td>
-                <td>Full, with all offline chunks bundled for air-gapped use</td>
+                <td><code>http(s)://</code> / <code>localhost</code></td>
+                <td><span class="badge b-ok"><span data-lang="zh">完整支持</span><span data-lang="en">Full</span></span></td>
+                <td><span class="badge b-ok"><span data-lang="zh">完整支持</span><span data-lang="en">Full</span></span></td>
+                <td><span data-lang="zh">完整支持，自带全量离线 chunk，面向气隙离线归档</span><span data-lang="en">Full, with all offline chunks bundled for air-gapped use</span></td>
               </tr>
               <tr>
                 <td><strong>PL / PT Single-File Lite / Full</strong></td>
-                <td><code>file://</code> direct open</td>
-                <td><span class="badge b-warn">Restricted</span></td>
-                <td><span class="badge b-bad">Unsupported</span></td>
-                <td><span class="badge b-bad">Blocked</span> (<code>Origin: null</code> rejected by most CORS backends)</td>
+                <td><code>file://</code></td>
+                <td><span class="badge b-warn"><span data-lang="zh">受限</span><span data-lang="en">Restricted</span></span></td>
+                <td><span class="badge b-bad"><span data-lang="zh">不支持</span><span data-lang="en">Unsupported</span></span></td>
+                <td><span class="badge b-bad"><span data-lang="zh">受阻</span><span data-lang="en">Blocked</span></span> (<code>Origin: null</code>)</td>
               </tr>
             </tbody>
           </table>
@@ -478,70 +480,70 @@
       </section>
 
       <section id="modes">
-        <h2>Three Standard Runtime Modes</h2>
+        <h2><span data-lang="zh">三种标准运行模式</span><span data-lang="en">Three Standard Runtime Modes</span></h2>
         <div class="grid">
           <div class="card">
-            <h4>1. Direct Browser Mode (Default)</h4>
-            <p>Stores all data in browser <code>IndexedDB</code> and connects directly to any CORS-enabled OpenAI-compatible API (including official Gemini endpoints).</p>
+            <h4><span data-lang="zh">1. 纯前端直连（默认）</span><span data-lang="en">1. Direct Browser Mode (Default)</span></h4>
+            <p><span data-lang="zh">全部数据保存在浏览器 <code>IndexedDB</code>，直连任意支持 CORS 的标准 API（含官方 Gemini 接口）。</span><span data-lang="en">Stores all data in browser <code>IndexedDB</code> and connects directly to any CORS-enabled OpenAI-compatible API (including official Gemini endpoints).</span></p>
           </div>
           <div class="card">
-            <h4>2. Stateless Proxy Mode (PT/PL v1)</h4>
-            <p>Compatible with <code>pure-tavern-generation-proxy</code> / <code>pure-luker-generation-proxy</code> v1 (<code>GET /v1/health</code> + <code>POST /v1/proxy</code>) to bypass CORS and stream SSE.</p>
+            <h4><span data-lang="zh">2. 远程 / 本地代理（PT/PL v1）</span><span data-lang="en">2. Stateless Proxy Mode (PT/PL v1)</span></h4>
+            <p><span data-lang="zh">兼容 <code>pure-tavern-generation-proxy</code> 与 <code>pure-luker-generation-proxy</code> v1 协议（<code>GET /v1/health</code> + <code>POST /v1/proxy</code>），用于绕过 CORS 并透传 SSE。</span><span data-lang="en">Compatible with <code>pure-tavern-generation-proxy</code> / <code>pure-luker-generation-proxy</code> v1 (<code>GET /v1/health</code> + <code>POST /v1/proxy</code>) to bypass CORS and stream SSE.</span></p>
           </div>
           <div class="card">
-            <h4>3. Native / Headless Backend Mode</h4>
-            <p>Forwards <code>/api/*</code> to a running SillyTavern, Luker, or Headless backend URL with optional Bearer Token authentication.</p>
+            <h4><span data-lang="zh">3. 原生 / Headless 后端直连</span><span data-lang="en">3. Native / Headless Backend Mode</span></h4>
+            <p><span data-lang="zh">填入运行中的 SillyTavern / Luker / Headless 后端 URL 与可选 Bearer Token，将 <code>/api/*</code> 直接转发至目标后端。</span><span data-lang="en">Forwards <code>/api/*</code> to a running SillyTavern, Luker, or Headless backend URL with optional Bearer Token authentication.</span></p>
           </div>
         </div>
       </section>
 
       <section id="openai-interop">
-        <h2>Standard OpenAI-Compatible / Gemini API Setup</h2>
+        <h2><span data-lang="zh">标准 OpenAI 兼容 / 官方 Gemini API 接入</span><span data-lang="en">Standard OpenAI-Compatible / Gemini API Setup</span></h2>
         <pre>Base URL: https://generativelanguage.googleapis.com/v1beta/openai
-API Key : Official Gemini API Key from Google AI Studio / Google Cloud
+API Key : Official Gemini API Key (Google AI Studio / Google Cloud)
 Model   : gemini-2.5-pro / gemini-2.5-flash</pre>
       </section>
 
       <section id="fetch-interceptor">
-        <h2>Optional: Zero-Modification Browser Extension / Userscript Interception</h2>
+        <h2><span data-lang="zh">可选：外部浏览器扩展 / 脚本如何零改动对接</span><span data-lang="en">Optional: Zero-Modification Browser Extension / Userscript Interception</span></h2>
         <ol>
-          <li>Select <code>Chat Completion → Custom (OpenAI-compatible)</code> in direct browser mode.</li>
-          <li>Set <strong>Custom Endpoint URL</strong> to an agreed RFC 2606 placeholder (e.g. <code>https://example-bridge.invalid/v1</code>).</li>
-          <li>Wrap <code>globalThis.fetch</code> at <code>document_start</code> (MV3 <code>world: "MAIN"</code>) before <code>pureluker-shim.js</code> initializes.</li>
-          <li>Intercept matching <code>POST /v1/chat/completions</code> and <code>GET /v1/models</code> requests and return standard <code>Response</code> / SSE streams.</li>
+          <li><span data-lang="zh">在原生 API 连接面板选择 <code>Chat Completion → Custom (OpenAI-compatible)</code>，传输模式保持「纯前端直连」。</span><span data-lang="en">Select <code>Chat Completion → Custom (OpenAI-compatible)</code> in direct browser mode.</span></li>
+          <li><span data-lang="zh"><strong>Custom Endpoint URL</strong> 填写约定 HTTPS 占位地址（如 <code>https://example-bridge.invalid/v1</code>，RFC 2606 保留域）。</span><span data-lang="en">Set <strong>Custom Endpoint URL</strong> to an agreed RFC 2606 placeholder (e.g. <code>https://example-bridge.invalid/v1</code>).</span></li>
+          <li><span data-lang="zh">外部脚本在 <code>document_start</code>（MV3 <code>world: "MAIN"</code>）抢先包裹 <code>globalThis.fetch</code>。</span><span data-lang="en">Wrap <code>globalThis.fetch</code> at <code>document_start</code> (MV3 <code>world: "MAIN"</code>) before <code>pureluker-shim.js</code> initializes.</span></li>
+          <li><span data-lang="zh">命中约定地址的 <code>POST /v1/chat/completions</code> 与 <code>GET /v1/models</code> 时返回标准 <code>Response</code> / SSE 流，其余请求原样透传。</span><span data-lang="en">Intercept matching <code>POST /v1/chat/completions</code> and <code>GET /v1/models</code> requests and return standard <code>Response</code> / SSE streams.</span></li>
         </ol>
       </section>
 
       <section id="mobile-keepalive">
-        <h2>Desktop / Mobile &amp; Background Keep-Alive Boundaries</h2>
+        <h2><span data-lang="zh">桌面 / 移动端与后台保活物理边界</span><span data-lang="en">Desktop / Mobile &amp; Background Keep-Alive Boundaries</span></h2>
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
-                <th>Platform</th>
+                <th><span data-lang="zh">平台</span><span data-lang="en">Platform</span></th>
                 <th>PWA</th>
-                <th>Extensions / Userscripts</th>
-                <th>Background Keep-Alive Reality</th>
+                <th><span data-lang="zh">扩展 / 脚本能力</span><span data-lang="en">Extensions / Userscripts</span></th>
+                <th><span data-lang="zh">后台保活现实边界</span><span data-lang="en">Background Keep-Alive Reality</span></th>
               </tr>
             </thead>
             <tbody>
               <tr>
                 <td><strong>Desktop Edge / Chrome</strong></td>
-                <td>Standalone app window</td>
-                <td>Full MV3 &amp; userscript support</td>
-                <td>Add origin to the browser sleeping-tabs exclusion list for reliable background runs.</td>
+                <td><span data-lang="zh">独立应用窗口</span><span data-lang="en">Standalone app window</span></td>
+                <td><span data-lang="zh">完整支持 MV3 扩展与用户脚本</span><span data-lang="en">Full MV3 &amp; userscript support</span></td>
+                <td><span data-lang="zh">加入浏览器「从不置于睡眠状态」排除列表后可长期后台驻留。</span><span data-lang="en">Add origin to the browser sleeping-tabs exclusion list for reliable background runs.</span></td>
               </tr>
               <tr>
                 <td><strong>Android Edge Canary / Firefox</strong></td>
-                <td>Add to Home Screen</td>
-                <td>Partial extension/script support</td>
-                <td>Disabling battery optimization helps, but Chromium may still freeze JS on screen lock.</td>
+                <td><span data-lang="zh">添加到主屏幕</span><span data-lang="en">Add to Home Screen</span></td>
+                <td><span data-lang="zh">部分支持扩展或脚本</span><span data-lang="en">Partial extension/script support</span></td>
+                <td><span data-lang="zh">关闭电池优化可降低回收概率，但锁屏后仍可能冻结后台 JS。</span><span data-lang="en">Disabling battery optimization helps, but Chromium may still freeze JS on screen lock.</span></td>
               </tr>
               <tr>
                 <td><strong>Android Chrome / iOS</strong></td>
-                <td>PWA supported</td>
-                <td>No standard extensions (iOS forces WebKit)</td>
-                <td>Background JS suspends within seconds; uninterrupted generation requires a backend or native foreground service.</td>
+                <td><span data-lang="zh">支持 PWA</span><span data-lang="en">PWA supported</span></td>
+                <td><span data-lang="zh">不支持标准扩展（iOS 强制 WebKit）</span><span data-lang="en">No standard extensions (iOS forces WebKit)</span></td>
+                <td><span data-lang="zh">切后台数秒至数十秒即挂起网页 JS，严格不断流需依赖后端或原生前台服务。</span><span data-lang="en">Background JS suspends within seconds; uninterrupted generation requires a backend or native foreground service.</span></td>
               </tr>
             </tbody>
           </table>
@@ -549,45 +551,45 @@ Model   : gemini-2.5-pro / gemini-2.5-flash</pre>
       </section>
 
       <section id="unavailable-features">
-        <h2>Capability Matrix &amp; Explicit 501 Boundaries</h2>
-        <p>Auto-generated from <code>shim/route-manifest.json</code>. Backend-only write routes explicitly return HTTP <code>501</code> with <code>code: "PURELUKER_BACKEND_REQUIRED"</code>.</p>
+        <h2><span data-lang="zh">核心能力域与明确不可用清单</span><span data-lang="en">Capability Matrix &amp; Explicit 501 Boundaries</span></h2>
+        <p><span data-lang="zh">由 <code>scripts/generate-docs.mjs</code> 读取 <code>shim/route-manifest.json</code> 自动生成。写操作遇后端依赖路由一律返回 HTTP <code>501</code> 与 <code>code: "PURELUKER_BACKEND_REQUIRED"</code>。</span><span data-lang="en">Auto-generated from <code>shim/route-manifest.json</code>. Backend-only write routes explicitly return HTTP <code>501</code> with <code>code: "PURELUKER_BACKEND_REQUIRED"</code>.</span></p>
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
-                <th>Domain / Route Prefixes</th>
-                <th>Pure-Frontend Status</th>
-                <th>Implementation / Reason</th>
-                <th>Alternative</th>
+                <th><span data-lang="zh">功能域 / 代表前缀</span><span data-lang="en">Domain / Route Prefixes</span></th>
+                <th><span data-lang="zh">纯前端状态</span><span data-lang="en">Pure-Frontend Status</span></th>
+                <th><span data-lang="zh">当前实现 / 原因</span><span data-lang="en">Implementation / Reason</span></th>
+                <th><span data-lang="zh">替代方案</span><span data-lang="en">Alternative</span></th>
               </tr>
             </thead>
             <tbody>
           <tr>
-            <td><strong>Upstream Backend Runtime (Settings / Users / Characters / Chats / World Info / Extensions)</strong><br/><span class="muted">/api/settings/*, /api/users/*, /api/characters/*, /api/chats/* …</span></td>
-            <td><span class="badge b-ok">Available</span></td>
-            <td>Runs upstream Express backend logic directly in-browser over IndexedDB VFS with zero rewritten business routes.</td>
-            <td>Works out of the box in pure browser mode.</td>
+            <td><strong><span data-lang="zh">原版后端直跑（设置/账户/角色/聊天/世界书/预设/扩展扫描）</span><span data-lang="en">Upstream Backend Runtime (Settings / Users / Characters / Chats / World Info / Extensions)</span></strong><br/><span class="muted">/api/settings/*, /api/users/*, /api/characters/*, /api/chats/* …</span></td>
+            <td><span class="badge b-ok"><span data-lang="zh">可用</span><span data-lang="en">Available</span></span></td>
+            <td><span data-lang="zh">直接执行上游 Node.js Express 后端源码，读写 IndexedDB VFS，零手写业务路由。</span><span data-lang="en">Runs upstream Express backend logic directly in-browser over IndexedDB VFS with zero rewritten business routes.</span></td>
+            <td><span data-lang="zh">纯浏览器开箱即用。</span><span data-lang="en">Works out of the box in pure browser mode.</span></td>
           </tr>
 
           <tr>
-            <td><strong>Model Generation &amp; SSE Streaming (Direct CORS / Proxy / Extension Bridge)</strong><br/><span class="muted">/api/backends/chat-completions/*, /api/backends/text-completions/*, /proxy/*</span></td>
-            <td><span class="badge b-warn">API / Proxy / Bridge</span></td>
-            <td>Routes upstream fetch calls through direct CORS, stateless proxy, browser extension bridge, or native Tauri HTTP with full SSE streaming.</td>
-            <td>Use a CORS-enabled API, stateless proxy, browser extension bridge, or native Desktop/Mobile shell.</td>
+            <td><strong><span data-lang="zh">模型生成与流式传输（直连 CORS / 代理桥 / 扩展桥）</span><span data-lang="en">Model Generation &amp; SSE Streaming (Direct CORS / Proxy / Extension Bridge)</span></strong><br/><span class="muted">/api/backends/chat-completions/*, /api/backends/text-completions/*, /proxy/*</span></td>
+            <td><span class="badge b-warn"><span data-lang="zh">需 API / 代理 / 桥</span><span data-lang="en">API / Proxy / Bridge</span></span></td>
+            <td><span data-lang="zh">上游 node-fetch 自动接管至浏览器直连、无状态代理或原生客户端 HTTP 桥，完整保留 SSE 流式响应。</span><span data-lang="en">Routes upstream fetch calls through direct CORS, stateless proxy, browser extension bridge, or native Tauri HTTP with full SSE streaming.</span></td>
+            <td><span data-lang="zh">直连支持 CORS 的 API，或启用无状态代理 / 浏览器扩展桥 / 桌面与移动端原生客户端。</span><span data-lang="en">Use a CORS-enabled API, stateless proxy, browser extension bridge, or native Desktop/Mobile shell.</span></td>
           </tr>
 
           <tr>
-            <td><strong>Image Processing (Avatars / Character Cards / Thumbnails)</strong><br/><span class="muted">/thumbnail, /api/avatars/*, /api/characters/import</span></td>
-            <td><span class="badge b-ok">Available</span></td>
-            <td>Uses native browser createImageBitmap and OffscreenCanvas in place of server-side Jimp.</td>
-            <td>Works out of the box in pure browser mode.</td>
+            <td><strong><span data-lang="zh">图片处理（头像/角色卡/缩略图）</span><span data-lang="en">Image Processing (Avatars / Character Cards / Thumbnails)</span></strong><br/><span class="muted">/thumbnail, /api/avatars/*, /api/characters/import</span></td>
+            <td><span class="badge b-ok"><span data-lang="zh">可用</span><span data-lang="en">Available</span></span></td>
+            <td><span data-lang="zh">浏览器原生 createImageBitmap + OffscreenCanvas 适配替代原版 Jimp。</span><span data-lang="en">Uses native browser createImageBitmap and OffscreenCanvas in place of server-side Jimp.</span></td>
+            <td><span data-lang="zh">纯浏览器开箱即用。</span><span data-lang="en">Works out of the box in pure browser mode.</span></td>
           </tr>
 
           <tr>
-            <td><strong>Host-Only Capabilities (Git Extension Install / Subprocesses / LAN Server)</strong><br/><span class="muted">/api/extensions/install, /api/plugins/*</span></td>
-            <td><span class="badge b-bad">Backend Required (501)</span></td>
-            <td>Constrained by the browser sandbox; returns HTTP 501 explicitly and guides users to connect a native or Headless backend.</td>
-            <td>Switch to Native / Headless Backend mode.</td>
+            <td><strong><span data-lang="zh">宿主机独占能力（Git 扩展安装 / 本地子进程 / 局域网监听）</span><span data-lang="en">Host-Only Capabilities (Git Extension Install / Subprocesses / LAN Server)</span></strong><br/><span class="muted">/api/extensions/install, /api/plugins/*</span></td>
+            <td><span class="badge b-bad"><span data-lang="zh">需后端 (501)</span><span data-lang="en">Backend Required (501)</span></span></td>
+            <td><span data-lang="zh">受限于浏览器沙箱，模块边界显式返回 HTTP 501 并引导连接原生或 Headless 后端。</span><span data-lang="en">Constrained by the browser sandbox; returns HTTP 501 explicitly and guides users to connect a native or Headless backend.</span></td>
+            <td><span data-lang="zh">切换「原生 / Headless 后端直连」模式。</span><span data-lang="en">Switch to Native / Headless Backend mode.</span></td>
           </tr>
             </tbody>
           </table>
@@ -595,28 +597,28 @@ Model   : gemini-2.5-pro / gemini-2.5-flash</pre>
       </section>
 
       <section id="backend-routes">
-        <h2>Backend-Required Upstream Routes (Auto-Scanned)</h2>
-        <p>Total <strong>0</strong> routes require a backend (<strong>12</strong> explicit <code>501</code>, <strong>0</strong> degraded). Switch to Native / Headless Backend mode for full coverage:</p>
+        <h2><span data-lang="zh">未还原 / 需后端的上游路由分组（自动扫描）</span><span data-lang="en">Backend-Required Upstream Routes (Auto-Scanned)</span></h2>
+        <p><span data-lang="zh">当前共 <strong>0</strong> 条上游路由需后端支持（含 <strong>12</strong> 条明确 <code>501</code> 需后端与 <strong>0</strong> 条待评估/降级）。切换「原生 / Headless 后端直连」即可完整使用：</span><span data-lang="en">Total <strong>0</strong> routes require a backend (<strong>12</strong> explicit <code>501</code>, <strong>0</strong> degraded). Switch to Native / Headless Backend mode for full coverage:</span></p>
         
       </section>
 
       <section id="verification">
-        <h2>Checksums, Provenance &amp; Data Backup</h2>
+        <h2><span data-lang="zh">二进制校验、Hash 清单与数据备份</span><span data-lang="en">Checksums, Provenance &amp; Data Backup</span></h2>
         <ul>
-          <li><strong>SHA-256</strong>: Every release includes <code>SHA256SUMS.txt</code> (verify with <code>sha256sum -c</code>, <code>shasum -a 256 -c</code>, or <code>Get-FileHash</code>).</li>
-          <li><strong>SLSA Provenance</strong>: Verify CI build origin via <code>gh attestation verify &lt;file&gt; --repo jiozhaoyue/PureLuker</code>.</li>
-          <li><strong>Docker Digest</strong>: Pin production deployments with <code>ghcr.io/jiozhaoyue/pureluker@sha256:&lt;digest&gt;</code>.</li>
-          <li><strong>IndexedDB Backup</strong>: Export periodic JSON snapshots from the built-in settings panel before clearing browser site data.</li>
+          <li><strong>SHA-256</strong>: <span data-lang="zh">每次 Release 附带 <code>SHA256SUMS.txt</code>（<code>sha256sum -c</code> / <code>shasum -a 256 -c</code> / <code>Get-FileHash</code>）。</span><span data-lang="en">Every release includes <code>SHA256SUMS.txt</code> (verify via <code>sha256sum -c</code>, <code>shasum -a 256 -c</code>, or <code>Get-FileHash</code>).</span></li>
+          <li><strong>SLSA Provenance</strong>: <code>gh attestation verify &lt;file&gt; --repo jiozhaoyue/PureLuker</code></li>
+          <li><strong>Docker Digest</strong>: <code>ghcr.io/jiozhaoyue/pureluker@sha256:&lt;digest&gt;</code></li>
+          <li><strong>IndexedDB Backup</strong>: <span data-lang="zh">清理浏览器站点数据前请在内置设置面板导出 JSON 快照。</span><span data-lang="en">Export periodic JSON snapshots from the built-in settings panel before clearing browser site data.</span></li>
         </ul>
       </section>
 
       <section id="deployment">
-        <h2>Release Tracks &amp; Deployment</h2>
+        <h2><span data-lang="zh">三轨版本、一键启动与部署方式</span><span data-lang="en">Release Tracks &amp; Deployment</span></h2>
         <ul>
-          <li><strong>Stable</strong>: <code>vX.Y.Z</code> tags publish full PL + PT Web, Single-File, Desktop, Mobile, extension assets, and Docker <code>:X.Y.Z</code> / <code>:latest</code>.</li>
-          <li><strong>Prerelease</strong>: <code>vX.Y.Z-{alpha,beta,rc}.N</code> tags publish GitHub Prereleases and channel Docker tags without overwriting <code>:latest</code>.</li>
-          <li><strong>Dev</strong>: <code>main</code> pushes update GitHub Pages (<code>/</code> &amp; <code>/st/</code>) and Docker <code>:dev</code>.</li>
-          <li><strong>Quick Start</strong>: Run <code>./start.sh</code> / <code>Start.bat</code>, <code>docker compose up -d</code> (add <code>--profile proxy</code> for CORS proxy), or deploy to Cloudflare Pages / Vercel / Netlify with output directory <code>dist/web</code>.</li>
+          <li><strong><span data-lang="zh">正式版（Stable）</span><span data-lang="en">Stable</span></strong>: <span data-lang="zh"><code>vX.Y.Z</code> Tag，产出 PL + PT 全套产物与 Docker <code>:X.Y.Z</code> / <code>:latest</code>。</span><span data-lang="en"><code>vX.Y.Z</code> tags publish full PL + PT assets and Docker <code>:X.Y.Z</code> / <code>:latest</code>.</span></li>
+          <li><strong><span data-lang="zh">预览版（Prerelease）</span><span data-lang="en">Prerelease</span></strong>: <span data-lang="zh"><code>vX.Y.Z-{alpha,beta,rc}.N</code> Tag，不覆盖 <code>:latest</code>。</span><span data-lang="en"><code>vX.Y.Z-{alpha,beta,rc}.N</code> tags publish prereleases without overwriting <code>:latest</code>.</span></li>
+          <li><strong><span data-lang="zh">开发版（Dev）</span><span data-lang="en">Dev</span></strong>: <span data-lang="zh"><code>main</code> 分支持续更新 GitHub Pages（<code>/</code> 与 <code>/st/</code>）及 Docker <code>:dev</code>。</span><span data-lang="en"><code>main</code> pushes update GitHub Pages (<code>/</code> &amp; <code>/st/</code>) and Docker <code>:dev</code>.</span></li>
+          <li><strong><span data-lang="zh">快速启动</span><span data-lang="en">Quick Start</span></strong>: <code>./start.sh</code> / <code>Start.bat</code> · <code>docker compose --profile proxy up -d</code> · <code>npx @jiozhaoyue/pureluker</code></li>
         </ul>
       </section>
     </main>
@@ -625,5 +627,22 @@ Model   : gemini-2.5-pro / gemini-2.5-flash</pre>
   <footer>
     PureLuker &amp; PureTavern (<code>AGPL-3.0-only</code>) · <a href="https://github.com/jiozhaoyue/PureLuker" target="_blank" rel="noopener">GitHub</a> · <a href="https://github.com/funnycups/Luker" target="_blank" rel="noopener">funnycups/Luker</a> · <a href="https://github.com/SillyTavern/SillyTavern" target="_blank" rel="noopener">SillyTavern</a> · <a href="../LICENSE" target="_blank" rel="noopener">LICENSE</a> · <a href="../THIRD_PARTY_NOTICES.txt" target="_blank" rel="noopener">THIRD_PARTY_NOTICES</a>
   </footer>
+
+  <script>
+    (function () {
+      var btn = document.getElementById('lang-toggle');
+      if (!btn) return;
+      btn.addEventListener('click', function () {
+        var next = document.documentElement.dataset.lang === 'zh' ? 'en' : 'zh';
+        document.documentElement.dataset.lang = next;
+        document.documentElement.lang = next === 'zh' ? 'zh-CN' : 'en';
+        document.title = next === 'zh' ? 'PureLuker & PureTavern 文档' : 'PureLuker & PureTavern Docs';
+        try { localStorage.setItem('pureluker-docs-lang', next); localStorage.setItem('language', next === 'zh' ? 'zh-CN' : 'en'); } catch (e) {}
+        var url = new URL(window.location.href);
+        url.searchParams.set('lang', next);
+        history.replaceState(null, '', url.toString());
+      });
+    })();
+  </script>
 </body>
 </html>

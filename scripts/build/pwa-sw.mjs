@@ -399,6 +399,10 @@ export async function emitPwaAndShellAssets({
     Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVQI12NgAAIAAAUAAeImBZsAAAAASUVORK5CYII=', 'base64'),
   );
   fs.writeFileSync(path.join(distWeb, '.nojekyll'), '', 'utf8');
+  const altstoreSrc = path.join(rootDir, 'packaging', 'altstore', 'altstore-source.json');
+  if (fs.existsSync(altstoreSrc)) {
+    fs.copyFileSync(altstoreSrc, path.join(distWeb, 'altstore-source.json'));
+  }
 
   const actPillPath = path.join(distWeb, 'scripts', 'activity-pill.js');
   if (fs.existsSync(actPillPath)) {

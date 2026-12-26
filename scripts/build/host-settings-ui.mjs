@@ -26,16 +26,17 @@ export async function buildHostSettingsPage({
     minify: false,
     define: {
       __PURELUKER_VERSION__: JSON.stringify(version),
+      __PURELUKER_BRAND__: JSON.stringify(brandName),
     },
     outfile: jsOut,
   });
 
   const html = `<!doctype html>
-<html lang="zh-CN" data-theme-luminance="dark">
+<html lang="en" data-theme-luminance="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>${brandName} · 统一设置中心</title>
+  <title>${brandName} · Unified Settings</title>
   <style>
     :root {
       color-scheme: dark;
@@ -88,8 +89,13 @@ export async function buildHostSettingsPage({
     }
     .pl-head h1 { margin: 0; font-size: 15px; font-weight: 600; }
     .pl-sub { font-size: 11px; color: var(--muted); }
-    .pl-badge {
+    .pl-head-actions {
       margin-left: auto;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .pl-badge {
       font-size: 10px;
       color: var(--accent);
       background: rgba(45, 212, 191, 0.12);
@@ -99,6 +105,17 @@ export async function buildHostSettingsPage({
       white-space: nowrap;
     }
     .pl-ext-mode .pl-badge { display: none; }
+    .pl-lang-btn {
+      padding: 2px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: #1f1f24;
+      color: var(--text);
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .pl-lang-btn:hover { border-color: var(--accent); color: var(--accent); }
     .pl-body { padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
     .pl-field { display: flex; flex-direction: column; gap: 4px; }
     label { font-size: 12px; color: var(--muted); }
@@ -154,66 +171,69 @@ export async function buildHostSettingsPage({
     <header class="pl-head">
       <img src="${iconSrc}" alt="${brandName}" width="26" height="26">
       <div>
-        <h1>${brandName} 统一设置</h1>
+        <h1 id="pl-heading">${brandName} Unified Settings</h1>
         <span id="pl-ver" class="pl-sub">AGPL-3.0-only</span>
       </div>
-      <span id="pl-sync-badge" class="pl-badge">同源共享设置中心</span>
+      <div class="pl-head-actions">
+        <span id="pl-sync-badge" class="pl-badge" data-i18n="badgeDefault">Shared Settings Center</span>
+        <button id="pl-lang-toggle" class="pl-lang-btn" type="button" data-i18n="langToggle">中文</button>
+      </div>
     </header>
 
     <main class="pl-body">
       <div class="pl-field">
-        <label for="pl-instance-url">实例地址（Pages / Docker / 自托管）</label>
+        <label for="pl-instance-url" data-i18n="instanceUrlLabel">Instance URL (Pages / Docker / Self-Host)</label>
         <input id="pl-instance-url" type="url" placeholder="https://jiozhaoyue.github.io/PureLuker/">
       </div>
 
       <div class="pl-grid">
-        <button id="pl-open" class="pl-btn pl-btn-primary" type="button">打开 PureLuker</button>
-        <button id="pl-open-st" class="pl-btn" type="button">打开 PureTavern</button>
+        <button id="pl-open" class="pl-btn pl-btn-primary" type="button" data-i18n="openPl">Open PureLuker</button>
+        <button id="pl-open-st" class="pl-btn" type="button" data-i18n="openPt">Open PureTavern</button>
       </div>
 
       <hr class="pl-sep">
 
       <div class="pl-field">
-        <label for="pl-host-mode">默认寄生模式</label>
+        <label for="pl-host-mode" data-i18n="hostModeLabel">Default Host Mode</label>
         <select id="pl-host-mode">
-          <option value="pure">pure（纯前端 IndexedDB 运行时）</option>
-          <option value="host">host（零拦截直通宿主后端）</option>
+          <option value="pure" data-i18n="modePureOpt">pure (Pure-Frontend IndexedDB Runtime)</option>
+          <option value="host" data-i18n="modeHostOpt">host (Pass-Through to Host Backend)</option>
         </select>
       </div>
 
       <div class="pl-field">
-        <label for="pl-allowed-origins">油猴 / 扩展自动启用站点（每行一个 origin，无需手改 JS）</label>
+        <label for="pl-allowed-origins" data-i18n="allowedOriginsLabel">Auto-Enable Origins for Userscript / Extension (one origin per line)</label>
         <textarea id="pl-allowed-origins" rows="3" placeholder="http://127.0.0.1:8000&#10;http://localhost:8000"></textarea>
       </div>
 
       <div class="pl-grid">
-        <button id="pl-mode-pure" class="pl-btn" type="button">当前页切到 pure</button>
-        <button id="pl-mode-host" class="pl-btn" type="button">当前页切到 host</button>
+        <button id="pl-mode-pure" class="pl-btn" type="button" data-i18n="switchPure">Switch Tab to pure</button>
+        <button id="pl-mode-host" class="pl-btn" type="button" data-i18n="switchHost">Switch Tab to host</button>
       </div>
 
       <details>
-        <summary>可选：无状态 CORS 代理与跨端同步</summary>
+        <summary data-i18n="proxySummary">Optional: Stateless CORS Proxy &amp; Cross-Device Sync</summary>
         <div class="pl-body" style="padding:8px 0 0;">
           <div class="pl-field">
-            <label for="pl-proxy-url">CORS 代理地址（PT/PL v1）</label>
+            <label for="pl-proxy-url" data-i18n="proxyUrlLabel">CORS Proxy URL (PT/PL v1)</label>
             <input id="pl-proxy-url" type="url" placeholder="https://proxy.example.com">
           </div>
           <div class="pl-field">
-            <label for="pl-proxy-key">CORS 代理密钥</label>
-            <input id="pl-proxy-key" type="password" placeholder="可选">
+            <label for="pl-proxy-key" data-i18n="proxyKeyLabel">CORS Proxy Key</label>
+            <input id="pl-proxy-key" type="password" placeholder="Optional" data-i18n-placeholder="proxyKeyPlaceholder">
           </div>
           <div class="pl-grid-3">
-            <button id="pl-export" class="pl-btn" type="button">导出 JSON</button>
-            <button id="pl-copy-sync-link" class="pl-btn" type="button">复制同步链接</button>
-            <button id="pl-import" class="pl-btn" type="button">导入 JSON</button>
+            <button id="pl-export" class="pl-btn" type="button" data-i18n="exportJson">Export JSON</button>
+            <button id="pl-copy-sync-link" class="pl-btn" type="button" data-i18n="copySyncLink">Copy Sync Link</button>
+            <button id="pl-import" class="pl-btn" type="button" data-i18n="importJson">Import JSON</button>
           </div>
-          <textarea id="pl-json-box" rows="2" placeholder="粘贴统一配置 JSON 后点导入"></textarea>
+          <textarea id="pl-json-box" rows="2" placeholder="Paste unified settings JSON and click Import" data-i18n-placeholder="jsonBoxPlaceholder"></textarea>
         </div>
       </details>
 
       <div class="pl-grid">
-        <button id="pl-save" class="pl-btn pl-btn-primary" type="button">保存并同步</button>
-        <button id="pl-reset-origins" class="pl-btn" type="button">恢复默认站点</button>
+        <button id="pl-save" class="pl-btn pl-btn-primary" type="button" data-i18n="saveAndSync">Save &amp; Sync</button>
+        <button id="pl-reset-origins" class="pl-btn" type="button" data-i18n="resetOrigins">Reset Default Origins</button>
       </div>
 
       <p id="pl-status" class="pl-status" role="status" aria-live="polite"></p>

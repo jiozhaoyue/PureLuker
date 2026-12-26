@@ -11,7 +11,7 @@
 [![GitHub Issues](https://img.shields.io/github/issues/jiozhaoyue/PureLuker.svg?style=flat)](https://github.com/jiozhaoyue/PureLuker/issues)
 [![License](https://img.shields.io/github/license/jiozhaoyue/PureLuker.svg?style=flat)](./LICENSE)
 [![在线体验](https://img.shields.io/badge/在线体验-PureLuker-orange?style=flat)](https://jiozhaoyue.github.io/PureLuker/)
-[![文档站](https://img.shields.io/badge/文档-PureLuker-blue?style=flat)](https://jiozhaoyue.github.io/PureLuker/docs/index_cn.html)
+[![文档站](https://img.shields.io/badge/文档-PureLuker-blue?style=flat)](https://jiozhaoyue.github.io/PureLuker/docs/)
 [![下载发布版](https://img.shields.io/badge/下载-Releases-3ddc84?style=flat)](https://github.com/jiozhaoyue/PureLuker/releases)
 
 </div>
@@ -67,7 +67,7 @@ PureLuker 与 Luker 及 [SillyTavern](https://github.com/SillyTavern/SillyTavern
 ## 相关资源
 
 - 在线地址：<https://jiozhaoyue.github.io/PureLuker/>
-- 中文文档：<https://jiozhaoyue.github.io/PureLuker/docs/index_cn.html>
+- 中文文档：<https://jiozhaoyue.github.io/PureLuker/docs/>
 - 版本发布：<https://github.com/jiozhaoyue/PureLuker/releases>
 - 社区分发包：[packaging/README.md](./packaging/README.md)
 - 兼容与产物矩阵：[docs/CompatibilityMatrix.md](./docs/CompatibilityMatrix.md)

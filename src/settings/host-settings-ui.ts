@@ -9,8 +9,11 @@ import {
   writeHostSettings,
   type HostSettings,
 } from '../shim/host-settings.js';
+import { isZhLocale, tLocale } from '../shim/i18n.js';
+import { HOST_UI_I18N } from './host-settings-i18n.js';
 
 declare const __PURELUKER_VERSION__: string | undefined;
+declare const __PURELUKER_BRAND__: string | undefined;
 
 interface ExtStorageApi {
   local?: {
@@ -44,6 +47,7 @@ if (isExtensionPopup) {
   document.documentElement.classList.add('pl-ext-mode');
 }
 
+const brandName = typeof __PURELUKER_BRAND__ !== 'undefined' && __PURELUKER_BRAND__ ? __PURELUKER_BRAND__ : 'PureLuker';
 const versionLabel = (() => {
   try {
     const mf = extApi?.runtime?.getManifest?.();
@@ -53,6 +57,7 @@ const versionLabel = (() => {
 })();
 
 const verEl = document.getElementById('pl-ver');
+const headingEl = document.getElementById('pl-heading');
 const instanceInput = document.getElementById('pl-instance-url') as HTMLInputElement | null;
 const modeSelect = document.getElementById('pl-host-mode') as HTMLSelectElement | null;
 const originsArea = document.getElementById('pl-allowed-origins') as HTMLTextAreaElement | null;
@@ -62,6 +67,36 @@ const statusEl = document.getElementById('pl-status');
 const syncBadge = document.getElementById('pl-sync-badge');
 
 if (verEl) verEl.textContent = `${versionLabel} · AGPL-3.0-only`;
+
+function tr(key: keyof typeof HOST_UI_I18N): string {
+  const entry = HOST_UI_I18N[key];
+  return tLocale(entry.zh, entry.en);
+}
+
+let userscriptActive = Boolean(g.__PURELUKER_USERSCRIPT_ACTIVE__);
+
+function updateUserscriptBadge(): void {
+  if (!syncBadge) return;
+  if (isExtensionPopup) syncBadge.textContent = tr('badgeExt');
+  else if (userscriptActive) syncBadge.textContent = tr('badgeUserscript');
+  else syncBadge.textContent = tr('badgeWeb');
+}
+
+function applyLocaleToDom(): void {
+  const zh = isZhLocale();
+  document.documentElement.lang = zh ? 'zh-CN' : 'en';
+  document.title = `${brandName} · ${tr('titleSuffix')}`;
+  if (headingEl) headingEl.textContent = `${brandName} ${tr('headingSuffix')}`;
+  document.querySelectorAll<HTMLElement>('[data-i18n]').forEach((el) => {
+    const key = el.dataset.i18n as keyof typeof HOST_UI_I18N | undefined;
+    if (key && HOST_UI_I18N[key]) el.textContent = tr(key);
+  });
+  document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[data-i18n-placeholder]').forEach((el) => {
+    const key = el.dataset.i18nPlaceholder as keyof typeof HOST_UI_I18N | undefined;
+    if (key && HOST_UI_I18N[key]) el.placeholder = tr(key);
+  });
+  updateUserscriptBadge();
+}
 
 function setStatus(msg: string, isError = false): void {
   if (!statusEl) return;
@@ -137,7 +172,6 @@ async function saveUnified(next: HostSettings): Promise<HostSettings> {
   if (isExtensionPopup) {
     await writeToExtensionStorage(clean);
   }
-  // Notify active userscript (if installed) to persist directly via GM_setValue
   window.dispatchEvent(new CustomEvent('pureluker:settings-save', { detail: clean }));
   renderForm(clean);
   return clean;
@@ -153,20 +187,20 @@ function switchTabMode(mode: 'pure' | 'host'): void {
     extApi.tabs.query({ active: true, currentWindow: true }, (tabs) => {
       const tab = Array.isArray(tabs) ? tabs[0] : null;
       if (!tab?.id || !tab.url) {
-        setStatus('无法读取当前标签页地址', true);
+        setStatus(tr('errNoTabUrl'), true);
         return;
       }
       try {
         const u = new URL(tab.url);
         if (u.protocol !== 'http:' && u.protocol !== 'https:') {
-          setStatus('仅支持 http/https 页面', true);
+          setStatus(tr('errHttpOnly'), true);
           return;
         }
         u.searchParams.set('pureluker', mode);
         extApi?.tabs?.update?.(tab.id, { url: u.toString() });
-        setStatus(`已请求切换当前标签页为 ${mode}`);
+        setStatus(mode === 'pure' ? tr('statusSwitchedPure') : tr('statusSwitchedHost'));
       } catch {
-        setStatus('当前页面地址无效', true);
+        setStatus(tr('errInvalidUrl'), true);
       }
     });
     return;
@@ -179,22 +213,23 @@ function switchTabMode(mode: 'pure' | 'host'): void {
   window.location.href = target.toString();
 }
 
-let userscriptActive = Boolean(g.__PURELUKER_USERSCRIPT_ACTIVE__);
-
-function updateUserscriptBadge(): void {
-  if (!syncBadge) return;
-  if (isExtensionPopup) syncBadge.textContent = '扩展与同源共享设置中心';
-  else if (userscriptActive) syncBadge.textContent = '已连接油猴双向同步（保存即写入 GM 存储）';
-  else syncBadge.textContent = '同源共享设置中心（Web / PWA / 桌面 / 移动 / VS Code）';
-}
-
 window.addEventListener('pureluker:userscript-ready', () => {
   userscriptActive = true;
   updateUserscriptBadge();
 });
-window.addEventListener('pureluker:settings-saved', () => setStatus('已保存并同步到油猴 GM 存储'));
+window.addEventListener('pureluker:settings-saved', () => setStatus(tr('statusSavedGm')));
+
+document.getElementById('pl-lang-toggle')?.addEventListener('click', () => {
+  const next = isZhLocale() ? 'en' : 'zh-CN';
+  try {
+    localStorage.setItem('language', next);
+    localStorage.setItem('pureluker-docs-lang', next === 'zh-CN' ? 'zh' : 'en');
+  } catch {}
+  applyLocaleToDom();
+});
 
 async function boot(): Promise<void> {
+  applyLocaleToDom();
   const fromHash = decodeSettingsHash(location.hash);
   const fromLocal = readHostSettings(typeof localStorage !== 'undefined' ? localStorage : null);
   const fromExt = isExtensionPopup ? await readFromExtensionStorage() : null;
@@ -202,21 +237,20 @@ async function boot(): Promise<void> {
   renderForm(initial);
   if (fromHash) {
     await saveUnified(fromHash);
-    setStatus('已从链接导入设置并同步');
+    setStatus(tr('statusImportedHash'));
   }
   updateUserscriptBadge();
-  // Handshake with document-start userscript running in isolated GM sandbox
   window.dispatchEvent(new Event('pureluker:settings-ping'));
 }
 
 document.getElementById('pl-save')?.addEventListener('click', async () => {
   await saveUnified(readForm());
-  setStatus(isExtensionPopup ? '已保存到扩展存储' : '已保存（同源 Web/客户端与油猴共享）');
+  setStatus(isExtensionPopup ? tr('statusSavedExt') : tr('statusSavedShared'));
 });
 
 document.getElementById('pl-reset-origins')?.addEventListener('click', () => {
   if (originsArea) originsArea.value = DEFAULT_HOST_SETTINGS.allowedOrigins.join('\n');
-  setStatus('已填入默认本地来源，点击保存生效');
+  setStatus(tr('statusResetOrigins'));
 });
 
 document.getElementById('pl-open')?.addEventListener('click', () => {
@@ -234,14 +268,14 @@ document.getElementById('pl-export')?.addEventListener('click', async () => {
   const json = JSON.stringify(readForm(), null, 2);
   try {
     await navigator.clipboard.writeText(json);
-    setStatus('已复制配置 JSON 到剪贴板');
+    setStatus(tr('statusCopiedJson'));
   } catch {
     const area = document.getElementById('pl-json-box') as HTMLTextAreaElement | null;
     if (area) {
       area.value = json;
       area.select();
     }
-    setStatus('已生成配置 JSON，请手动复制');
+    setStatus(tr('statusGeneratedJson'));
   }
 });
 
@@ -250,7 +284,7 @@ document.getElementById('pl-copy-sync-link')?.addEventListener('click', async ()
   const url = `${new URL('pureluker-settings.html', s.instanceUrl).toString()}${encodeSettingsHash(s)}`;
   try {
     await navigator.clipboard.writeText(url);
-    setStatus('已复制跨端同步链接');
+    setStatus(tr('statusCopiedSyncLink'));
   } catch {
     setStatus(url);
   }
@@ -260,15 +294,15 @@ document.getElementById('pl-import')?.addEventListener('click', async () => {
   const area = document.getElementById('pl-json-box') as HTMLTextAreaElement | null;
   const raw = area?.value.trim() || '';
   if (!raw) {
-    setStatus('请先粘贴配置 JSON', true);
+    setStatus(tr('errPasteJson'), true);
     return;
   }
   try {
     const parsed = coerceHostSettings(JSON.parse(raw) as Partial<HostSettings>);
     await saveUnified(parsed);
-    setStatus('已导入并保存统一配置');
+    setStatus(tr('statusImportedJson'));
   } catch {
-    setStatus('JSON 格式无效，未修改现有配置', true);
+    setStatus(tr('errInvalidJson'), true);
   }
 });
 
