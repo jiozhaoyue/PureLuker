@@ -52,6 +52,15 @@ export function setRemoteProxyTransport(provider: RemoteProxyTransport | null): 
   remoteProxyTransport = provider;
 }
 
+function isVirtualInvalidHost(rawUrl: string): boolean {
+  try {
+    const host = new URL(rawUrl, typeof location !== 'undefined' ? location.href : 'https://localhost/').hostname.toLowerCase();
+    return host === 'invalid' || host.endsWith('.invalid');
+  } catch {
+    return false;
+  }
+}
+
 function getDirectFetch(): typeof fetch {
   if (rawNativeFetch) return rawNativeFetch;
   if (typeof globalThis.fetch === 'function') return globalThis.fetch.bind(globalThis);
@@ -213,6 +222,19 @@ export async function smartFetch(url: string, init: SmartFetchInit = {}): Promis
     : bodyStr;
   const reqId = nextRequestId();
 
+  // 0. RFC 2606 *.invalid virtual hosts must stay in-page via live globalThis.fetch
+  //    so browser extension / userscript / multi-webview fetch interceptors always receive them,
+  //    even when a remote CORS proxy or native shell HTTP forwarder is active.
+  if (isVirtualInvalidHost(url) && typeof globalThis.fetch === 'function') {
+    const res = await globalThis.fetch(url, {
+      method,
+      headers,
+      body: method === 'GET' || method === 'HEAD' ? undefined : (init.body as BodyInit | undefined),
+      signal: init.signal,
+    });
+    return makeResp(res.status, headersObjToPlain(res.headers), new Uint8Array(await res.arrayBuffer()), 'direct');
+  }
+
   const g = globalThis as unknown as Record<string, any>;
 
   // 1a. Tauri 2 native thin shell
@@ -325,6 +347,16 @@ export async function smartFetchResponse(url: string, init: SmartFetchInit = {})
   const wantsStream =
     /text\/event-stream/i.test(headers.Accept || headers.accept || '') ||
     (typeof bodyStr === 'string' && /"stream"\s*:\s*true/.test(bodyStr));
+
+  // 0. RFC 2606 *.invalid virtual hosts always route to live globalThis.fetch (streaming pass-through)
+  if (isVirtualInvalidHost(url) && typeof globalThis.fetch === 'function') {
+    return await globalThis.fetch(url, {
+      method,
+      headers,
+      body: method === 'GET' || method === 'HEAD' ? undefined : (init.body as BodyInit | undefined),
+      signal: init.signal,
+    });
+  }
 
   // Tauri 2 true SSE streaming
   const tauriInvoke = getTauriInvoke();
