@@ -1,6 +1,6 @@
 {
   "name": "pureluker",
-  "version": "0.1.0-rc.2",
+  "version": "0.1.0-rc.3",
   "private": true,
   "type": "module",
   "description": "Pure frontend, backend-free static Web/PWA, Single-File HTML, and thin multi-platform shell for funnycups/Luker. | 纯前端、免后端的 funnycups/Luker 静态 Web/PWA、全量单体 HTML 与全平台薄壳。",

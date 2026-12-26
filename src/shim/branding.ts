@@ -2,21 +2,30 @@ declare const __PURELUKER_TARGET_BRAND__: string | undefined;
 declare const __PURELUKER_UPSTREAM_BRAND__: string | undefined;
 declare const __PURELUKER_BRAND_LINKS__: BrandLinksConfig | undefined;
 
+export interface BrandLinkPrefixRule {
+  from: string;
+  to: string;
+}
+
 export interface BrandLinksConfig {
-  githubUrl?: string;
-  upstreamGithubUrls?: string[];
-  discordUrl?: string;
-  upstreamDiscordUrls?: string[];
+  exact?: Record<string, string>;
+  prefixes?: BrandLinkPrefixRule[];
 }
 
 const DEFAULT_BRAND_LINKS: BrandLinksConfig = {
-  githubUrl: 'https://github.com/jiozhaoyue/PureLuker',
-  upstreamGithubUrls: [
-    'https://github.com/funnycups/Luker',
-    'https://github.com/SillyTavern/SillyTavern',
+  exact: {
+    'https://github.com/funnycups/Luker': 'https://github.com/jiozhaoyue/PureLuker',
+    'https://github.com/SillyTavern/SillyTavern': 'https://github.com/jiozhaoyue/PureLuker',
+    'https://discord.gg/sillytavern': 'https://discord.gg/sillytavern',
+  },
+  prefixes: [
+    { from: 'https://github.com/funnycups/Luker/issues', to: 'https://github.com/jiozhaoyue/PureLuker/issues' },
+    { from: 'https://github.com/SillyTavern/SillyTavern/issues', to: 'https://github.com/jiozhaoyue/PureLuker/issues' },
+    { from: 'https://docs.sillytavern.app', to: 'https://docs.sillytavern.app' },
+    { from: 'https://www.reddit.com/r/SillyTavernAI', to: 'https://www.reddit.com/r/SillyTavernAI' },
+    { from: 'https://github.com/SillyTavern/SillyTavern/wiki', to: 'https://github.com/SillyTavern/SillyTavern/wiki' },
+    { from: 'https://sillytavern.app', to: 'https://sillytavern.app' },
   ],
-  discordUrl: 'https://discord.gg/sillytavern',
-  upstreamDiscordUrls: ['https://discord.gg/sillytavern'],
 };
 
 const BRAND_LINKS: BrandLinksConfig =
@@ -105,18 +114,22 @@ export function replaceBrandInUrl(
   const norm = normalizeComparableUrl(trimmed);
   if (!norm) return rawUrl;
 
-  if (links.githubUrl && Array.isArray(links.upstreamGithubUrls)) {
-    for (const up of links.upstreamGithubUrls) {
-      const upNorm = normalizeComparableUrl(up);
-      if (!upNorm) continue;
-      if (norm === upNorm) return links.githubUrl;
+  if (links.exact && typeof links.exact === 'object') {
+    for (const [fromUrl, toUrl] of Object.entries(links.exact)) {
+      if (norm === normalizeComparableUrl(fromUrl)) return toUrl;
     }
   }
-  if (links.discordUrl && Array.isArray(links.upstreamDiscordUrls)) {
-    for (const up of links.upstreamDiscordUrls) {
-      const upNorm = normalizeComparableUrl(up);
-      if (!upNorm) continue;
-      if (norm === upNorm) return links.discordUrl;
+  if (Array.isArray(links.prefixes)) {
+    for (const rule of links.prefixes) {
+      if (!rule || !rule.from || !rule.to) continue;
+      const fromNorm = normalizeComparableUrl(rule.from);
+      if (norm === fromNorm) return rule.to;
+      const lower = trimmed.toLowerCase();
+      if (lower.startsWith(fromNorm + '/') || lower.startsWith(fromNorm + '?') || lower.startsWith(fromNorm + '#')) {
+        const suffix = trimmed.slice(fromNorm.length);
+        const toClean = rule.to.replace(/\/+$/, '');
+        return toClean + suffix;
+      }
     }
   }
   return rawUrl;

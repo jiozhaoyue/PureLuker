@@ -15,14 +15,36 @@
   "includeDocs": true,
   "includeIcons": true,
   "brandLinks": {
-    "githubUrl": "https://github.com/jiozhaoyue/PureLuker",
-    "upstreamGithubUrls": [
-      "https://github.com/funnycups/Luker",
-      "https://github.com/SillyTavern/SillyTavern"
-    ],
-    "discordUrl": "https://discord.gg/sillytavern",
-    "upstreamDiscordUrls": [
-      "https://discord.gg/sillytavern"
+    "exact": {
+      "https://github.com/SillyTavern/SillyTavern": "https://github.com/jiozhaoyue/PureLuker",
+      "https://discord.gg/sillytavern": "https://discord.gg/sillytavern",
+      "https://github.com/funnycups/Luker": "https://github.com/jiozhaoyue/PureLuker"
+    },
+    "prefixes": [
+      {
+        "from": "https://github.com/funnycups/Luker/issues",
+        "to": "https://github.com/jiozhaoyue/PureLuker/issues"
+      },
+      {
+        "from": "https://github.com/SillyTavern/SillyTavern/issues",
+        "to": "https://github.com/jiozhaoyue/PureLuker/issues"
+      },
+      {
+        "from": "https://docs.sillytavern.app",
+        "to": "https://docs.sillytavern.app"
+      },
+      {
+        "from": "https://www.reddit.com/r/SillyTavernAI",
+        "to": "https://www.reddit.com/r/SillyTavernAI"
+      },
+      {
+        "from": "https://github.com/SillyTavern/SillyTavern/wiki",
+        "to": "https://github.com/SillyTavern/SillyTavern/wiki"
+      },
+      {
+        "from": "https://sillytavern.app",
+        "to": "https://sillytavern.app"
+      }
     ]
   }
 }

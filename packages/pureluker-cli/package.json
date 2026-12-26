@@ -1,6 +1,6 @@
 {
   "name": "@jiozhaoyue/pureluker",
-  "version": "0.1.0-rc.2",
+  "version": "0.1.0-rc.3",
   "description": "Zero-backend static Web/PWA launcher and optional stateless CORS proxy for PureLuker (AGPL-3.0-only).",
   "license": "AGPL-3.0-only",
   "type": "module",
