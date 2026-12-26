@@ -14,6 +14,7 @@
 - **Release 下载（正式版 / 预览版）**: https://github.com/jiozhaoyue/PureLuker/releases
 - **Docker 镜像**: `ghcr.io/jiozhaoyue/pureluker`（`:latest`、`:rc`/`:beta`/`:alpha`、`:dev`）
 - **发版规则**: [RELEASING_cn.md](./RELEASING_cn.md) | [RELEASING.md](./RELEASING.md)
+- **社区分发清单**: [packaging/README.md](./packaging/README.md)（npm / Open VSX / VS Code Marketplace / AUR / Homebrew / Scoop / WinGet / AltStore / Obtainium）
 - **宿主契约**: [docs/FrontendHostContract.md](./docs/FrontendHostContract.md)
 - **演进计划**: [PLAN.md](./PLAN.md)
 
@@ -64,4 +65,4 @@ gh attestation verify PureLuker-<ver>-singlefile.html --repo jiozhaoyue/PureLuke
 ```
 
 ## 开源协议
-`AGPL-3.0-only`（与上游 `funnycups/Luker` 保持一致）。
+`AGPL-3.0-only`（与上游 `funnycups/Luker` 保持一致）。完整未修改 GNU AGPLv3 正文见 [LICENSE](./LICENSE)，上游署名、锁定 commit 与源码提供说明见 [THIRD_PARTY_NOTICES.txt](./THIRD_PARTY_NOTICES.txt)。

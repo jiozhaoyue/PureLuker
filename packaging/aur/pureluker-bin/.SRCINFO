@@ -1,0 +1,26 @@
+pkgbase = pureluker-bin
+	pkgdesc = Backend-free static Web/PWA and thin WebView shell for funnycups/Luker (AGPL-3.0-only)
+	pkgver = 0.1.0_rc.2
+	pkgrel = 1
+	url = https://github.com/jiozhaoyue/PureLuker
+	arch = x86_64
+	arch = aarch64
+	license = AGPL-3.0-only
+	depends = fuse2
+	depends = glibc
+	depends = zlib
+	provides = pureluker
+	conflicts = pureluker
+	options = !strip
+	source = LICENSE-v0.1.0-rc.2::https://raw.githubusercontent.com/jiozhaoyue/PureLuker/v0.1.0-rc.2/LICENSE
+	source = THIRD_PARTY_NOTICES-v0.1.0-rc.2.txt::https://raw.githubusercontent.com/jiozhaoyue/PureLuker/v0.1.0-rc.2/THIRD_PARTY_NOTICES.txt
+	source = pureluker-v0.1.0-rc.2.png::https://raw.githubusercontent.com/jiozhaoyue/PureLuker/v0.1.0-rc.2/assets/icons/apple-icon-512x512.png
+	sha256sums = SKIP
+	sha256sums = SKIP
+	sha256sums = SKIP
+	source_x86_64 = https://github.com/jiozhaoyue/PureLuker/releases/download/v0.1.0-rc.2/PureLuker_0.1.0-rc.2_amd64.AppImage
+	sha256sums_x86_64 = SKIP
+	source_aarch64 = https://github.com/jiozhaoyue/PureLuker/releases/download/v0.1.0-rc.2/PureLuker_0.1.0-rc.2_aarch64.AppImage
+	sha256sums_aarch64 = SKIP
+
+pkgname = pureluker-bin

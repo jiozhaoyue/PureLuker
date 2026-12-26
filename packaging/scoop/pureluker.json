@@ -1,0 +1,28 @@
+{
+  "version": "0.1.0-rc.2",
+  "description": "Backend-free static Web/PWA bundle and thin shell for funnycups/Luker (AGPL-3.0-only).",
+  "homepage": "https://github.com/jiozhaoyue/PureLuker",
+  "license": {
+    "identifier": "AGPL-3.0-only",
+    "url": "https://github.com/jiozhaoyue/PureLuker/blob/v0.1.0-rc.2/LICENSE"
+  },
+  "architecture": {
+    "64bit": {
+      "url": "https://github.com/jiozhaoyue/PureLuker/releases/download/v0.1.0-rc.2/PureLuker-0.1.0-rc.2-web.zip"
+    }
+  },
+  "checkver": {
+    "github": "https://github.com/jiozhaoyue/PureLuker"
+  },
+  "autoupdate": {
+    "architecture": {
+      "64bit": {
+        "url": "https://github.com/jiozhaoyue/PureLuker/releases/download/v$version/PureLuker-$version-web.zip"
+      }
+    },
+    "hash": {
+      "url": "$baseurl/SHA256SUMS.txt"
+    }
+  },
+  "notes": "For desktop Tauri installers see GitHub Releases; serve web bundle via any local static server or npx @jiozhaoyue/pureluker."
+}

@@ -1,0 +1,30 @@
+{
+  "name": "PureLuker",
+  "identifier": "io.github.jiozhaoyue.pureluker.source",
+  "subtitle": "Open-source thin WebView shell for funnycups/Luker (AGPL-3.0-only)",
+  "description": "Corresponding source: https://github.com/jiozhaoyue/PureLuker (upstream funnycups/Luker @ v2.10.0). Unsigned sideload IPA only.",
+  "website": "https://jiozhaoyue.github.io/PureLuker/",
+  "sourceURL": "https://jiozhaoyue.github.io/PureLuker/altstore-source.json",
+  "apps": [
+    {
+      "name": "PureLuker",
+      "bundleIdentifier": "io.github.jiozhaoyue.pureluker",
+      "developerName": "PureLuker Contributors",
+      "subtitle": "Backend-free Luker thin shell (AGPL-3.0-only)",
+      "localizedDescription": "Pure frontend, backend-free Web/PWA shell for funnycups/Luker. Source code: https://github.com/jiozhaoyue/PureLuker",
+      "iconURL": "https://jiozhaoyue.github.io/PureLuker/img/apple-icon-512x512.png",
+      "versions": [
+        {
+          "version": "0.1.0-rc.2",
+          "date": "2026-12-23",
+          "localizedDescription": "Release v0.1.0-rc.2 (upstream funnycups/Luker v2.10.0).",
+          "downloadURL": "https://github.com/jiozhaoyue/PureLuker/releases/download/v0.1.0-rc.2/PureLuker-0.1.0-rc.2-ios-unsigned.ipa"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {}
+      }
+    }
+  ]
+}

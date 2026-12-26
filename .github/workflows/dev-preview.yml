@@ -63,9 +63,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ needs.meta.outputs.reuse_run_id }}
+          REPO: ${{ github.repository }}
         run: |
           mkdir -p dist/web
-          gh run download "$RUN_ID" --name web-dist --dir dist/web
+          gh run download "$RUN_ID" --repo "$REPO" --name web-dist --dir dist/web
           test -f dist/web/index.html
       - uses: actions/upload-artifact@v4
         with:

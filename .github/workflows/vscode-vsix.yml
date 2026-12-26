@@ -43,13 +43,15 @@ jobs:
         with:
           name: web-dist
           path: dist/web
-      - name: Stage dist/web and package VSIX
+      - name: Stage dist/web, license notices, and package VSIX
         env:
           VER: ${{ inputs.version || 'dev' }}
           PRE: ${{ inputs.prerelease || false }}
         run: |
           mkdir -p apps/vscode-extension/media out
           cp -R dist/web apps/vscode-extension/media/web
+          cp LICENSE apps/vscode-extension/LICENSE
+          cp THIRD_PARTY_NOTICES.txt apps/vscode-extension/THIRD_PARTY_NOTICES.txt
           FLAGS=(--no-dependencies)
           if [ "$PRE" = "true" ]; then FLAGS+=(--pre-release); fi
           (cd apps/vscode-extension && npm ci --no-audit --no-fund && npm run compile && npx --yes @vscode/vsce package "${FLAGS[@]}" -o "../../out/PureLuker-${VER}.vsix")

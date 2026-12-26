@@ -355,4 +355,42 @@ export async function emitPwaAndShellAssets({
     const txt = fs.readFileSync(actPillPath, 'utf8').replace(/['"]\.\.\/css\/activity-pill\.css['"]|['"]\/css\/activity-pill\.css['"]/g, "'css/activity-pill.css'");
     fs.writeFileSync(actPillPath, txt, 'utf8');
   }
+
+  // Always bundle full unmodified AGPL-3.0 license text + dynamic source offer (AGPL-3.0 §§4, 5, 6, 13)
+  const rootLicense = path.join(rootDir, 'LICENSE');
+  if (!fs.existsSync(rootLicense) || fs.statSync(rootLicense).size < 30000) {
+    throw new Error('Root LICENSE missing or truncated; full unmodified GNU AGPLv3 text is required.');
+  }
+  fs.copyFileSync(rootLicense, path.join(distWeb, 'LICENSE'));
+
+  const baseNoticePath = path.join(rootDir, 'THIRD_PARTY_NOTICES.txt');
+  const baseNotice = fs.existsSync(baseNoticePath) ? fs.readFileSync(baseNoticePath, 'utf8').trimEnd() : '';
+  const lockFileAbs = path.join(rootDir, target.lockFile || 'upstream.lock.json');
+  let lockMeta = { repository: target.repository, tag: '', commit: '' };
+  if (fs.existsSync(lockFileAbs)) {
+    try {
+      lockMeta = { ...lockMeta, ...JSON.parse(fs.readFileSync(lockFileAbs, 'utf8')) };
+    } catch {}
+  }
+  const pkgVer = (() => {
+    try {
+      return JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8')).version || '';
+    } catch {
+      return '';
+    }
+  })();
+  const buildOffer = [
+    '',
+    'Build-Specific Source Lock',
+    '--------------------------',
+    `- Product:            ${brandName} ${pkgVer}`,
+    `- Target ID:          ${target.id}`,
+    `- Upstream repo:      https://github.com/${lockMeta.repository || target.repository}`,
+    `- Upstream tag:       ${lockMeta.tag || '(branch tip)'}`,
+    `- Upstream commit:    ${lockMeta.commit || '(unknown)'}`,
+    '- PureLuker source:   https://github.com/jiozhaoyue/PureLuker',
+    '- License text file:  ./LICENSE (GNU Affero General Public License v3.0 only)',
+    '',
+  ].join('\n');
+  fs.writeFileSync(path.join(distWeb, 'THIRD_PARTY_NOTICES.txt'), `${baseNotice}\n${buildOffer}`, 'utf8');
 }

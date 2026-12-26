@@ -4,3 +4,24 @@ services:
     container_name: pureluker
     ports:
       - "${PURELUKER_PORT:-8080}:80"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1/LICENSE || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  pureluker-proxy:
+    profiles: ["proxy"]
+    image: node:24-alpine
+    container_name: pureluker-proxy
+    working_dir: /app
+    command: ["node", "server.mjs"]
+    volumes:
+      - ./proxy/node/server.mjs:/app/server.mjs:ro
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "8787"
+      PURELUKER_PROXY_KEY: ${PURELUKER_PROXY_KEY:-}
+      CORS_ALLOW_ORIGIN: ${CORS_ALLOW_ORIGIN:-*}
+    ports:
+      - "${PURELUKER_PROXY_PORT:-8787}:8787"

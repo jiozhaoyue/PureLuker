@@ -355,7 +355,7 @@ Model   : gemini-2.5-pro / gemini-2.5-flash</pre>
   </div>
 
   <footer>
-    PureLuker · 上游前端与文档主题风格参考 <a href="https://github.com/funnycups/Luker" target="_blank" rel="noopener">funnycups/Luker</a> (AGPL-3.0) · 图标保留上游黑白矢量剪影原色
+    PureLuker (<code>AGPL-3.0-only</code>) · 源码仓库 <a href="https://github.com/jiozhaoyue/PureLuker" target="_blank" rel="noopener">jiozhaoyue/PureLuker</a> · 上游 <a href="https://github.com/funnycups/Luker" target="_blank" rel="noopener">funnycups/Luker</a> · <a href="../LICENSE" target="_blank" rel="noopener">LICENSE</a> · <a href="../THIRD_PARTY_NOTICES.txt" target="_blank" rel="noopener">THIRD_PARTY_NOTICES</a> · 图标保留黑白矢量剪影原色
   </footer>
 </body>
 </html>

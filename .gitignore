@@ -5,8 +5,16 @@ out/
 node_modules/
 *.log
 .DS_Store
+__pycache__/
+*.pyc
 src-tauri/target/
 src-tauri/gen/
 apps/vscode-extension/out/
 apps/vscode-extension/media/
+apps/vscode-extension/THIRD_PARTY_NOTICES.txt
+packages/pureluker-cli/web/
+packages/pureluker-cli/proxy/
+packages/pureluker-cli/LICENSE
+packages/pureluker-cli/THIRD_PARTY_NOTICES.txt
+packages/pureluker-cli/*.tgz
 .cache/

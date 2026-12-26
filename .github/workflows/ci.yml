@@ -37,14 +37,15 @@ jobs:
             [ "$i" -eq 3 ] && exit 1
             sleep $((i * 5))
           done
-      - name: Check version alignment, Rust boundaries & TypeScript strict compile
+      - name: Check version alignment, Rust boundaries, distribution manifests & TypeScript strict compile
         run: |
           node .github/scripts/release-meta.mjs --check-versions
+          node scripts/update-distribution-manifests.mjs --check
           npm run check:rust-boundaries
           npm run typecheck
       - name: Syntax-check scripts & shellcheck release scripts
         run: |
-          for f in scripts/*.mjs scripts/build/*.mjs .github/scripts/*.mjs; do
+          for f in scripts/*.mjs scripts/build/*.mjs .github/scripts/*.mjs packages/pureluker-cli/bin/*.mjs; do
             [ -f "$f" ] && node --check "$f"
           done
           if command -v shellcheck >/dev/null 2>&1; then

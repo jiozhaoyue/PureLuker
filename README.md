@@ -14,6 +14,7 @@
 - **Releases (Stable / Prerelease)**: https://github.com/jiozhaoyue/PureLuker/releases
 - **Docker Images**: `ghcr.io/jiozhaoyue/pureluker` (`:latest`, `:rc`/`:beta`/`:alpha`, `:dev`)
 - **Release Rules**: [RELEASING.md](./RELEASING.md) | [RELEASING_cn.md](./RELEASING_cn.md)
+- **Community Packaging**: [packaging/README.md](./packaging/README.md) (npm / Open VSX / VS Code Marketplace / AUR / Homebrew / Scoop / WinGet / AltStore / Obtainium)
 - **Host Contract**: [docs/FrontendHostContract.md](./docs/FrontendHostContract.md)
 - **Roadmap / Plan**: [PLAN.md](./PLAN.md)
 
@@ -64,4 +65,4 @@ gh attestation verify PureLuker-<ver>-singlefile.html --repo jiozhaoyue/PureLuke
 ```
 
 ## License
-`AGPL-3.0-only` (matching upstream `funnycups/Luker`).
+`AGPL-3.0-only` (matching upstream `funnycups/Luker`). Full unmodified GNU AGPLv3 text is in [LICENSE](./LICENSE); attribution, upstream locks, and corresponding source offer are in [THIRD_PARTY_NOTICES.txt](./THIRD_PARTY_NOTICES.txt).

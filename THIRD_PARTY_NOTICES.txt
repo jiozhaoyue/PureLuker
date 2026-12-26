@@ -1,0 +1,51 @@
+PureLuker Third-Party Notices & Source Offer
+=============================================
+
+License Selection
+-----------------
+PureLuker is licensed under the GNU Affero General Public License v3.0 only
+(SPDX: AGPL-3.0-only). The complete unmodified text of GNU AGPLv3 is included
+in the accompanying LICENSE file.
+
+Corresponding Source (AGPL-3.0 Sections 6 and 13)
+-------------------------------------------------
+- PureLuker source repository: https://github.com/jiozhaoyue/PureLuker
+- Upstream funnycups/Luker:    https://github.com/funnycups/Luker (AGPL-3.0)
+- Upstream SillyTavern:        https://github.com/SillyTavern/SillyTavern (AGPL-3.0)
+
+Upstream Attribution & Summary of Modifications
+-----------------------------------------------
+Copyright (C) 2026 PureLuker Contributors
+Upstream Luker Copyright (C) funnycups/Luker Contributors
+Upstream SillyTavern Copyright (C) Cohee, RossAscends, Wolfsblvt, and SillyTavern Contributors
+
+Key modifications applied at build time by PureLuker:
+1. Repackages unmodified upstream frontend assets and Node.js Express backend
+   routes to execute client-side inside browsers using an IndexedDB virtual
+   filesystem (VFS) and transport shim (fetch/XHR/WebSocket).
+2. Replaces display brand tokens with PureLuker (or PureTavern for the
+   SillyTavern target) and provides monochrome silhouette icons while
+   preserving upstream URLs, keys, and attribution.
+3. Replaces oversized upstream silent-keepalive.m4a with upstream silence.mp3
+   and supports lazy-loaded heavy chunks (tiktoken, just-bash, PDF.js, Kokoro).
+4. Adds thin multi-platform shells (PWA, single-file HTML, Docker/nginx,
+   Tauri 2 desktop/mobile, VS Code Webview, HarmonyOS NEXT skeleton) and
+   optional stateless CORS proxy servers (proxy/node, proxy/go, proxy/python).
+
+Direct Runtime Dependencies of PureLuker
+----------------------------------------
+- @noble/hashes  (MIT)  https://github.com/paulmillr/noble-hashes
+- buffer         (MIT)  https://github.com/feross/buffer
+- events         (MIT)  https://github.com/browserify/events
+- fflate         (MIT)  https://github.com/101arrowz/fflate
+- idb            (ISC)  https://github.com/jakearchibald/idb
+- js-tiktoken    (MIT)  https://github.com/dqbd/tiktoken
+
+Upstream packages bundled at build time retain their respective open-source
+licenses inside upstream lockfiles (package-lock.json / upstream.lock.json).
+
+Trademarks (AGPL-3.0 Section 7(e))
+----------------------------------
+This license grants copyright permissions only and does not grant trademark
+rights for "SillyTavern" or "Luker". PureLuker and PureTavern are independent
+community packaging projects and are not officially endorsed by upstream.

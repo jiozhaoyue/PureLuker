@@ -1,0 +1,7 @@
+{
+  "id": "io.github.jiozhaoyue.pureluker",
+  "url": "https://github.com/jiozhaoyue/PureLuker",
+  "author": "jiozhaoyue",
+  "name": "PureLuker",
+  "additionalSettings": "{\"includePrereleases\":true,\"apkFilterRegEx\":\"android-arm64\\\\.apk$\",\"verifyLatestTag\":true,\"about\":\"AGPL-3.0-only. Corresponding source: https://github.com/jiozhaoyue/PureLuker. Latest asset: PureLuker-0.1.0-rc.2-android-arm64.apk\"}"
+}

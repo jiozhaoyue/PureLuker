@@ -1,0 +1,134 @@
+name: Publish Registries (npm, Open VSX & VS Code Marketplace)
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to stage/publish (e.g. v0.1.0-rc.2)'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  npm-package:
+    name: Stage & Publish npm (@jiozhaoyue/pureluker)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.event.release.tag_name || github.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: 'https://registry.npmjs.org'
+          cache: npm
+      - name: Build PureLuker dist/web (includes LICENSE & THIRD_PARTY_NOTICES.txt)
+        run: |
+          npm ci
+          node scripts/fetch-upstream.mjs --target=luker
+          (cd .upstream && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
+          node scripts/build.mjs --target=luker
+      - name: Stage npm CLI package & verify tarball
+        run: |
+          set -euo pipefail
+          rm -rf packages/pureluker-cli/web packages/pureluker-cli/proxy
+          cp -R dist/web packages/pureluker-cli/web
+          mkdir -p packages/pureluker-cli/proxy
+          cp proxy/node/server.mjs packages/pureluker-cli/proxy/server.mjs
+          cp LICENSE packages/pureluker-cli/LICENSE
+          cp dist/web/THIRD_PARTY_NOTICES.txt packages/pureluker-cli/THIRD_PARTY_NOTICES.txt
+          (cd packages/pureluker-cli && npm pack --pack-destination ../../out)
+          ls -lh out/*.tgz
+      - name: Publish to npm when NPM_TOKEN is configured
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          IS_PRERELEASE: ${{ github.event.release.prerelease || false }}
+        run: |
+          set -euo pipefail
+          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
+            echo "NPM_TOKEN not configured; tarball staged and verified only."
+            exit 0
+          fi
+          TAG_FLAG=""
+          if [ "$IS_PRERELEASE" = "true" ]; then TAG_FLAG="--tag next"; fi
+          # shellcheck disable=SC2086
+          (cd packages/pureluker-cli && npm publish --access public --provenance $TAG_FLAG)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: npm-pureluker-tarball
+          path: out/*.tgz
+          if-no-files-found: error
+          retention-days: 7
+
+  vscode-extensions:
+    name: Stage & Publish Open VSX + VS Code Marketplace
+    needs: npm-package
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.event.release.tag_name || github.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Download npm tarball to extract built dist/web
+        uses: actions/download-artifact@v4
+        with:
+          name: npm-pureluker-tarball
+          path: out
+      - name: Package VSIX with full AGPL-3.0-only license notices
+        env:
+          IS_PRERELEASE: ${{ github.event.release.prerelease || false }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/pl-npm-extract apps/vscode-extension/media out
+          tar -xzf out/*.tgz -C /tmp/pl-npm-extract
+          cp -R /tmp/pl-npm-extract/package/web apps/vscode-extension/media/web
+          cp LICENSE apps/vscode-extension/LICENSE
+          cp /tmp/pl-npm-extract/package/THIRD_PARTY_NOTICES.txt apps/vscode-extension/THIRD_PARTY_NOTICES.txt
+          FLAGS=(--no-dependencies)
+          if [ "$IS_PRERELEASE" = "true" ]; then FLAGS+=(--pre-release); fi
+          (cd apps/vscode-extension && npm ci --no-audit --no-fund && npm run compile && npx --yes @vscode/vsce package "${FLAGS[@]}" -o "../../out/pureluker.vsix")
+          ls -lh out/pureluker.vsix
+      - name: Publish to Open VSX when OVSX_PAT is configured
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+          IS_PRERELEASE: ${{ github.event.release.prerelease || false }}
+        run: |
+          set -euo pipefail
+          if [ -z "${OVSX_PAT:-}" ]; then
+            echo "OVSX_PAT not configured; skipped Open VSX publish."
+            exit 0
+          fi
+          FLAGS=()
+          if [ "$IS_PRERELEASE" = "true" ]; then FLAGS+=(--pre-release); fi
+          npx --yes ovsx publish out/pureluker.vsix "${FLAGS[@]}"
+      - name: Publish to VS Code Marketplace when VSCE_PAT is configured
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+          IS_PRERELEASE: ${{ github.event.release.prerelease || false }}
+        run: |
+          set -euo pipefail
+          if [ -z "${VSCE_PAT:-}" ]; then
+            echo "VSCE_PAT not configured; skipped VS Code Marketplace publish."
+            exit 0
+          fi
+          FLAGS=()
+          if [ "$IS_PRERELEASE" = "true" ]; then FLAGS+=(--pre-release); fi
+          npx --yes @vscode/vsce publish --packagePath out/pureluker.vsix "${FLAGS[@]}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vscode-registry-vsix
+          path: out/pureluker.vsix
+          if-no-files-found: error
+          retention-days: 7

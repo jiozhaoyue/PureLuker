@@ -203,6 +203,12 @@ const b64Payload = gzArchive.toString('base64');
 const brandName = target.brandName || 'PureLuker';
 
 const singleHtml = `<!DOCTYPE html>
+<!--
+  ${brandName} (Single-File ${FLAVOR === 'full' ? 'Full Offline' : 'Lite'} Edition)
+  License: AGPL-3.0-only (full unmodified text & THIRD_PARTY_NOTICES.txt embedded in VFS)
+  Corresponding Source: https://github.com/jiozhaoyue/PureLuker
+  Upstream: https://github.com/${target.repository}
+-->
 <html data-theme-luminance="dark">
 <head>
 <meta charset="utf-8">

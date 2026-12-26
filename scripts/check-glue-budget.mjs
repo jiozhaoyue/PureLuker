@@ -414,11 +414,44 @@ function checkNoDeadDevAssets() {
   console.log(`[gate:${target.id}] ${path.relative(ROOT, DIST_WEB)} footprint: ${totalFiles} files / ${(totalBytes / 1024 / 1024).toFixed(2)} MB logical`);
 }
 
+function checkLicenseCompliance() {
+  for (const rel of ['LICENSE', 'apps/vscode-extension/LICENSE']) {
+    const abs = path.join(ROOT, rel);
+    if (!fs.existsSync(abs)) {
+      failures.push(`Missing license file: ${rel}`);
+      continue;
+    }
+    const txt = fs.readFileSync(abs, 'utf8');
+    if (Buffer.byteLength(txt, 'utf8') < 30000 || !txt.includes('GNU AFFERO GENERAL PUBLIC LICENSE')) {
+      failures.push(`${rel} does not contain the full unmodified GNU AGPLv3 text`);
+    }
+  }
+  if (!fs.existsSync(path.join(ROOT, 'THIRD_PARTY_NOTICES.txt'))) {
+    failures.push('Missing root THIRD_PARTY_NOTICES.txt');
+  }
+  if (fs.existsSync(DIST_WEB)) {
+    const distLicense = path.join(DIST_WEB, 'LICENSE');
+    const distNotice = path.join(DIST_WEB, 'THIRD_PARTY_NOTICES.txt');
+    if (!fs.existsSync(distLicense) || fs.statSync(distLicense).size < 30000) {
+      failures.push(`${path.relative(ROOT, DIST_WEB)}/LICENSE missing or truncated (AGPL-3.0 requires full license text with redistributed build)`);
+    }
+    if (!fs.existsSync(distNotice)) {
+      failures.push(`${path.relative(ROOT, DIST_WEB)}/THIRD_PARTY_NOTICES.txt missing`);
+    } else {
+      const noticeTxt = fs.readFileSync(distNotice, 'utf8');
+      if (!noticeTxt.includes('AGPL-3.0-only') || !noticeTxt.includes(target.repository)) {
+        failures.push(`${path.relative(ROOT, DIST_WEB)}/THIRD_PARTY_NOTICES.txt missing AGPL-3.0-only or upstream repo (${target.repository})`);
+      }
+    }
+  }
+}
+
 checkSizeBudgets();
 checkNoHandwrittenBackendOrWheels();
 checkUpstreamAdapterContracts();
 checkUpstreamAssetReuse();
 checkNoDeadDevAssets();
+checkLicenseCompliance();
 
 if (failures.length > 0) {
   console.error(`[gate:${target.id}] FAILED:\n - ` + failures.join('\n - '));

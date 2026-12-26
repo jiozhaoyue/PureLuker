@@ -1,0 +1,29 @@
+{
+  "name": "@jiozhaoyue/pureluker",
+  "version": "0.1.0-rc.2",
+  "description": "Zero-backend static Web/PWA launcher and optional stateless CORS proxy for PureLuker (AGPL-3.0-only).",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "bin": {
+    "pureluker": "./bin/pureluker.mjs"
+  },
+  "files": [
+    "bin",
+    "proxy",
+    "web",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.txt",
+    "README.md"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/jiozhaoyue/PureLuker.git"
+  },
+  "homepage": "https://jiozhaoyue.github.io/PureLuker/",
+  "bugs": {
+    "url": "https://github.com/jiozhaoyue/PureLuker/issues"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
