@@ -145,6 +145,23 @@ export async function stageUpstreamAssets({
         fs.writeFileSync(dstFile, content, 'utf8');
       }
 
+      // Guard browser-only SVGInject IIFE (}(window,document)) in lib.core bundle so non-window contexts never throw ReferenceError
+      const libCoreRel = String(frontendManifest.bundles?.libCore || '').replace(/^\/+/, '');
+      if (libCoreRel) {
+        const libCoreOut = path.join(distWeb, libCoreRel);
+        if (fs.existsSync(libCoreOut)) {
+          const raw = fs.readFileSync(libCoreOut, 'utf8');
+          const patched = raw.replace(
+            /\("SVGInject"\);"object"==typeof e\.exports&&\(e\.exports=F\)\}\(window,document\)/g,
+            '("SVGInject");"object"==typeof e.exports&&(e.exports=F)}(typeof window!=="undefined"?window:globalThis,typeof document!=="undefined"?document:undefined)',
+          );
+          if (patched !== raw) {
+            fs.writeFileSync(libCoreOut, patched, 'utf8');
+            console.log(`[build:${target.id}] Guarded SVGInject window reference in ${libCoreRel}`);
+          }
+        }
+      }
+
       fs.writeFileSync(path.join(assetsOutDir, 'asset-manifest.json'), `${JSON.stringify(frontendManifest, null, 2)}\n`, 'utf8');
 
       for (const [key, legacyFile] of [
