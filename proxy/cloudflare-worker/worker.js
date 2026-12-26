@@ -1,23 +1,18 @@
 /**
- * PureLuker / PureTavern general-purpose stateless HTTP/SSE gateway (Cloudflare Workers).
- * - Platform-agnostic: works for Web/PWA, Single-File HTML, mobile, desktop, and sandboxed webviews.
- * - Zero dependencies, zero persistence, zero logging of API keys or request/response bodies.
- * - Contract:
- *     GET  /v1/health
- *     POST /v1/proxy   { url, method, headers, body, bodyBase64 }
- * - Full SSE (text/event-stream) streaming passthrough.
- * - Built-in SSRF protection (blocks localhost, private RFC1918/ULA, link-local, metadata endpoints).
- * - Optional generic auth:
- *     - PROXY_KEY (or PURELUKER_PROXY_KEY): static shared key via X-PureLuker-Proxy-Key or Bearer token.
- *     - JWT_JWKS_URL (+ optional JWT_ISSUER, JWT_AUDIENCE): generic ES256/RS256 JWKS bearer verification.
- * - Optional upstream host allowlist (ALLOWED_HOSTS, comma-separated; supports *.example.com).
- * - Optional CORS origin restriction (ALLOWED_ORIGIN, comma-separated; defaults to *).
+ * PureLuker / PureTavern zero-retention, zero-disclosure stateless HTTPS/SSE relay.
+ * - Zero persistence: no KV/D1/R2/DO/Cache API, no console logging, no observability traces.
+ * - Zero backend disclosure: empty-body status codes only, strict response header allowlist,
+ *   no service/version/auth-mode/error-detail leakage.
+ * - Encrypted transit: HTTPS-only upstream by default (TLS on both client<->edge and edge<->upstream).
+ * - Built-in SSRF protection (blocks localhost, RFC1918/ULA, link-local, metadata endpoints).
+ * - Optional auth: PROXY_KEY / PURELUKER_PROXY_KEY or generic ES256/RS256 JWT_JWKS_URL.
+ * - Fail-closed by default unless ALLOW_PUBLIC_RELAY="true" or an auth mechanism is configured.
  */
 
-const SERVICE_NAME = "pureluker-gateway";
-const SERVICE_VERSION = "1";
 const JWKS_TTL_MS = 10 * 60 * 1000;
 const JWKS_COOLDOWN_MS = 30 * 1000;
+const MAX_REQUEST_BYTES = 10 * 1024 * 1024;
+const UPSTREAM_TIMEOUT_MS = 120 * 1000;
 
 let jwksCache = { url: "", keys: new Map(), expiresAt: 0, lastFetchAt: 0 };
 
@@ -25,6 +20,7 @@ const STRIP_REQUEST_HEADERS = new Set([
   "host",
   "origin",
   "referer",
+  "cookie",
   "content-length",
   "transfer-encoding",
   "connection",
@@ -35,23 +31,18 @@ const STRIP_REQUEST_HEADERS = new Set([
   "cf-ipcountry",
   "cf-ray",
   "cf-visitor",
+  "true-client-ip",
+  "forwarded",
   "x-forwarded-for",
+  "x-forwarded-host",
   "x-forwarded-proto",
   "x-real-ip",
 ]);
 
-const STRIP_RESPONSE_HEADERS = new Set([
-  "set-cookie",
-  "content-encoding",
-  "content-length",
-  "transfer-encoding",
-  "connection",
-  "keep-alive",
-  "access-control-allow-origin",
-  "access-control-allow-methods",
-  "access-control-allow-headers",
-  "access-control-expose-headers",
-  "access-control-allow-credentials",
+// Strict response header allowlist: drop every backend/upstream fingerprint header by default.
+const ALLOW_RESPONSE_HEADERS = new Set([
+  "content-type",
+  "retry-after",
 ]);
 
 function corsHeaders(request, env) {
@@ -66,18 +57,27 @@ function corsHeaders(request, env) {
     "Access-Control-Allow-Origin": allowOrigin,
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, Authorization, X-PureLuker-Proxy-Key, Accept",
-    "Access-Control-Expose-Headers": "Content-Type, X-Request-Id, Retry-After",
+    "Access-Control-Expose-Headers": "Content-Type, Retry-After",
     "Access-Control-Max-Age": "86400",
     "Vary": "Origin",
   };
 }
 
-function jsonResponse(data, status, request, env) {
-  return new Response(JSON.stringify(data), {
+function securityHeaders() {
+  return {
+    "Cache-Control": "no-store, no-cache, private, max-age=0",
+    "Pragma": "no-cache",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "X-Robots-Tag": "noindex, nofollow",
+  };
+}
+
+function emptyResponse(status, request, env) {
+  return new Response(null, {
     status,
     headers: {
-      "Content-Type": "application/json; charset=utf-8",
-      "Cache-Control": "no-store",
+      ...securityHeaders(),
       ...corsHeaders(request, env),
     },
   });
@@ -163,8 +163,12 @@ async function getJwksKey(jwksUrl, kid, forceRefresh) {
   if (jwksCache.url === jwksUrl && forceRefresh && now - jwksCache.lastFetchAt < JWKS_COOLDOWN_MS) {
     return jwksCache.keys.get(kid) || null;
   }
-  const resp = await fetch(jwksUrl, { headers: { Accept: "application/json" }, redirect: "error" });
-  if (!resp.ok) throw new Error("JWKS_FETCH_FAILED_" + resp.status);
+  const resp = await fetch(jwksUrl, {
+    headers: { Accept: "application/json" },
+    redirect: "error",
+    cf: { cacheEverything: false, cacheTtl: 0 },
+  });
+  if (!resp.ok) throw new Error("jwks");
   const data = await resp.json();
   const list = Array.isArray(data && data.keys) ? data.keys : [];
   const nextKeys = new Map();
@@ -187,12 +191,10 @@ async function getJwksKey(jwksUrl, kid, forceRefresh) {
 async function verifyGenericJwt(authHeader, env) {
   const jwksUrl = (env && env.JWT_JWKS_URL ? String(env.JWT_JWKS_URL) : "").trim();
   if (!jwksUrl) return { ok: true, skipped: true };
-  if (!authHeader || !authHeader.startsWith("Bearer ")) {
-    return { ok: false, status: 401, error: "MISSING_JWT" };
-  }
+  if (!authHeader || !authHeader.startsWith("Bearer ")) return { ok: false };
   const token = authHeader.slice(7).trim();
   const parts = token.split(".");
-  if (parts.length !== 3) return { ok: false, status: 401, error: "MALFORMED_JWT" };
+  if (parts.length !== 3) return { ok: false };
 
   let header;
   let payload;
@@ -200,15 +202,15 @@ async function verifyGenericJwt(authHeader, env) {
     header = JSON.parse(new TextDecoder().decode(base64UrlToBytes(parts[0])));
     payload = JSON.parse(new TextDecoder().decode(base64UrlToBytes(parts[1])));
   } catch {
-    return { ok: false, status: 401, error: "INVALID_JWT_ENCODING" };
+    return { ok: false };
   }
   if ((header.alg !== "ES256" && header.alg !== "RS256") || typeof header.kid !== "string" || !header.kid) {
-    return { ok: false, status: 401, error: "UNSUPPORTED_JWT_ALG" };
+    return { ok: false };
   }
 
   let entry = await getJwksKey(jwksUrl, header.kid, false);
   if (!entry) entry = await getJwksKey(jwksUrl, header.kid, true);
-  if (!entry) return { ok: false, status: 401, error: "UNKNOWN_JWT_KID" };
+  if (!entry) return { ok: false };
 
   const signed = new TextEncoder().encode(parts[0] + "." + parts[1]);
   const sig = base64UrlToBytes(parts[2]);
@@ -216,31 +218,25 @@ async function verifyGenericJwt(authHeader, env) {
     ? { name: "ECDSA", hash: "SHA-256" }
     : { name: "RSASSA-PKCS1-v1_5" };
   const valid = await crypto.subtle.verify(verifyAlgo, entry.key, sig, signed);
-  if (!valid) return { ok: false, status: 401, error: "INVALID_JWT_SIGNATURE" };
+  if (!valid) return { ok: false };
 
   const nowSec = Math.floor(Date.now() / 1000);
-  if (typeof payload.exp !== "number" || nowSec >= payload.exp) {
-    return { ok: false, status: 401, error: "JWT_EXPIRED" };
-  }
-  if (typeof payload.nbf === "number" && nowSec < payload.nbf) {
-    return { ok: false, status: 401, error: "JWT_NOT_YET_VALID" };
-  }
+  if (typeof payload.exp !== "number" || nowSec >= payload.exp) return { ok: false };
+  if (typeof payload.nbf === "number" && nowSec < payload.nbf) return { ok: false };
   const expectedIss = (env && env.JWT_ISSUER ? String(env.JWT_ISSUER) : "").trim().replace(/\/+$/, "");
-  if (expectedIss && String(payload.iss || "").replace(/\/+$/, "") !== expectedIss) {
-    return { ok: false, status: 401, error: "JWT_ISSUER_MISMATCH" };
-  }
+  if (expectedIss && String(payload.iss || "").replace(/\/+$/, "") !== expectedIss) return { ok: false };
   const expectedAud = (env && env.JWT_AUDIENCE ? String(env.JWT_AUDIENCE) : "").trim().replace(/\/+$/, "");
   if (expectedAud) {
     const aud = payload.aud;
     const okAud = Array.isArray(aud) ? aud.includes(expectedAud) : aud === expectedAud;
-    if (!okAud) return { ok: false, status: 401, error: "JWT_AUDIENCE_MISMATCH" };
+    if (!okAud) return { ok: false };
   }
-  return { ok: true, sub: payload.sub };
+  return { ok: true };
 }
 
 function authorizeStaticKey(request, env) {
   const staticKey = String((env && (env.PROXY_KEY || env.PURELUKER_PROXY_KEY)) || "").trim();
-  if (!staticKey) return true;
+  if (!staticKey) return false;
   const headerKey = (request.headers.get("X-PureLuker-Proxy-Key") || "").trim();
   if (headerKey && timingSafeEqual(headerKey, staticKey)) return true;
   const auth = request.headers.get("Authorization") || "";
@@ -250,82 +246,95 @@ function authorizeStaticKey(request, env) {
 
 export default {
   async fetch(request, env) {
-    const url = new URL(request.url);
+    try {
+      const url = new URL(request.url);
 
-    if (request.method === "OPTIONS") {
-      return new Response(null, { status: 204, headers: corsHeaders(request, env) });
-    }
+      if (request.method === "OPTIONS") {
+        return emptyResponse(204, request, env);
+      }
 
-    if (request.method === "GET" && url.pathname === "/v1/health") {
-      return jsonResponse(
-        {
-          ok: true,
-          service: SERVICE_NAME,
-          version: SERVICE_VERSION,
-          jwtRequired: Boolean(env && String(env.JWT_JWKS_URL || "").trim()),
-          keyRequired: Boolean(env && String(env.PROXY_KEY || env.PURELUKER_PROXY_KEY || "").trim()),
-          hostAllowlist: Boolean(env && String(env.ALLOWED_HOSTS || "").trim()),
-        },
-        200,
-        request,
-        env
-      );
-    }
+      if (request.method === "GET" && url.pathname === "/v1/health") {
+        return emptyResponse(204, request, env);
+      }
 
-    if (request.method === "POST" && url.pathname === "/v1/proxy") {
+      if (request.method !== "POST" || url.pathname !== "/v1/proxy") {
+        return emptyResponse(404, request, env);
+      }
+
       const hasJwt = Boolean(env && String(env.JWT_JWKS_URL || "").trim());
+      const hasStaticKey = Boolean(env && String(env.PROXY_KEY || env.PURELUKER_PROXY_KEY || "").trim());
+      const publicRelay = String((env && env.ALLOW_PUBLIC_RELAY) || "").trim().toLowerCase() === "true";
+
       if (hasJwt) {
         try {
           const jwtRes = await verifyGenericJwt(request.headers.get("Authorization") || "", env);
-          if (!jwtRes.ok) return jsonResponse({ error: jwtRes.error }, jwtRes.status, request, env);
+          if (!jwtRes.ok) return emptyResponse(403, request, env);
         } catch {
-          return jsonResponse({ error: "JWT_VERIFICATION_UNAVAILABLE" }, 503, request, env);
+          return emptyResponse(503, request, env);
         }
-      } else if (!authorizeStaticKey(request, env)) {
-        return jsonResponse({ error: "UNAUTHORIZED" }, 401, request, env);
+      } else if (hasStaticKey) {
+        if (!authorizeStaticKey(request, env)) return emptyResponse(403, request, env);
+      } else if (!publicRelay) {
+        return emptyResponse(403, request, env);
+      }
+
+      const contentLen = Number(request.headers.get("content-length") || "0");
+      if (Number.isFinite(contentLen) && contentLen > MAX_REQUEST_BYTES) {
+        return emptyResponse(413, request, env);
+      }
+
+      const rawText = await request.text();
+      if (rawText.length > MAX_REQUEST_BYTES) {
+        return emptyResponse(413, request, env);
       }
 
       let payload;
       try {
-        payload = await request.json();
+        payload = JSON.parse(rawText);
       } catch {
-        return jsonResponse({ error: "INVALID_JSON" }, 400, request, env);
+        return emptyResponse(400, request, env);
       }
 
       const rawTarget = typeof (payload && payload.url) === "string" ? payload.url.trim() : "";
-      if (!rawTarget) return jsonResponse({ error: "MISSING_URL" }, 400, request, env);
+      if (!rawTarget) return emptyResponse(400, request, env);
 
       let targetUrl;
       try {
         targetUrl = new URL(rawTarget);
       } catch {
-        return jsonResponse({ error: "INVALID_URL" }, 400, request, env);
+        return emptyResponse(400, request, env);
       }
 
-      if (targetUrl.protocol !== "https:" && targetUrl.protocol !== "http:") {
-        return jsonResponse({ error: "UNSUPPORTED_PROTOCOL" }, 400, request, env);
+      const allowHttp = String((env && env.ALLOW_INSECURE_HTTP) || "").trim().toLowerCase() === "true";
+      if (targetUrl.protocol !== "https:" && !(allowHttp && targetUrl.protocol === "http:")) {
+        return emptyResponse(403, request, env);
       }
       if (targetUrl.username || targetUrl.password) {
-        return jsonResponse({ error: "CREDENTIALS_IN_URL_FORBIDDEN" }, 400, request, env);
+        return emptyResponse(400, request, env);
       }
-      if (isBlockedHostname(targetUrl.hostname)) {
-        return jsonResponse({ error: "TARGET_HOST_BLOCKED" }, 403, request, env);
-      }
-      if (!isHostAllowed(targetUrl.hostname, env)) {
-        return jsonResponse({ error: "TARGET_HOST_NOT_ALLOWED" }, 403, request, env);
+      if (isBlockedHostname(targetUrl.hostname) || !isHostAllowed(targetUrl.hostname, env)) {
+        return emptyResponse(403, request, env);
       }
 
       const method = (typeof (payload && payload.method) === "string" ? payload.method : "GET").toUpperCase();
       const allowedMethods = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]);
       if (!allowedMethods.has(method)) {
-        return jsonResponse({ error: "UNSUPPORTED_METHOD" }, 400, request, env);
+        return emptyResponse(400, request, env);
       }
 
       const outHeaders = new Headers();
       if (payload && payload.headers && typeof payload.headers === "object" && !Array.isArray(payload.headers)) {
         for (const [k, v] of Object.entries(payload.headers)) {
           const lk = k.toLowerCase();
-          if (STRIP_REQUEST_HEADERS.has(lk) || lk.startsWith("sec-") || lk.startsWith("proxy-")) continue;
+          if (
+            STRIP_REQUEST_HEADERS.has(lk) ||
+            lk.startsWith("sec-") ||
+            lk.startsWith("proxy-") ||
+            lk.startsWith("cf-") ||
+            lk.startsWith("x-forwarded-")
+          ) {
+            continue;
+          }
           if (typeof v === "string") outHeaders.set(k, v);
         }
       }
@@ -336,11 +345,22 @@ export default {
           try {
             body = base64ToBytes(payload.bodyBase64);
           } catch {
-            return jsonResponse({ error: "INVALID_BODY_BASE64" }, 400, request, env);
+            return emptyResponse(400, request, env);
           }
         } else if (typeof (payload && payload.body) === "string") {
           body = payload.body;
         }
+      }
+
+      const timeoutCtrl = new AbortController();
+      const timer = setTimeout(() => timeoutCtrl.abort(), UPSTREAM_TIMEOUT_MS);
+      const onClientAbort = () => timeoutCtrl.abort();
+      if (request.signal) {
+        if (request.signal.aborted) {
+          clearTimeout(timer);
+          return emptyResponse(499, request, env);
+        }
+        request.signal.addEventListener("abort", onClientAbort, { once: true });
       }
 
       let upstream;
@@ -350,32 +370,31 @@ export default {
           headers: outHeaders,
           body,
           redirect: "manual",
-          signal: request.signal,
+          signal: timeoutCtrl.signal,
+          cf: { cacheEverything: false, cacheTtl: 0 },
         });
-      } catch (err) {
-        return jsonResponse(
-          { error: "UPSTREAM_FETCH_FAILED", detail: err instanceof Error ? err.message : String(err) },
-          502,
-          request,
-          env
-        );
+      } catch {
+        return emptyResponse(502, request, env);
+      } finally {
+        clearTimeout(timer);
+        if (request.signal) request.signal.removeEventListener("abort", onClientAbort);
       }
 
-      const respHeaders = new Headers();
+      const respHeaders = new Headers(securityHeaders());
       for (const [k, v] of upstream.headers.entries()) {
-        if (STRIP_RESPONSE_HEADERS.has(k.toLowerCase())) continue;
-        respHeaders.set(k, v);
+        if (ALLOW_RESPONSE_HEADERS.has(k.toLowerCase())) {
+          respHeaders.set(k, v);
+        }
       }
       const cors = corsHeaders(request, env);
       for (const [k, v] of Object.entries(cors)) respHeaders.set(k, v);
-      respHeaders.set("Cache-Control", "no-store");
 
       return new Response(upstream.body, {
         status: upstream.status,
         headers: respHeaders,
       });
+    } catch {
+      return emptyResponse(500, request, env);
     }
-
-    return jsonResponse({ error: "NOT_FOUND" }, 404, request, env);
   },
 };

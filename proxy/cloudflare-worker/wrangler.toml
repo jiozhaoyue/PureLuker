@@ -2,10 +2,16 @@ name = "pureluker-mapp-gateway"
 main = "worker.js"
 compatibility_date = "2026-01-01"
 workers_dev = true
+logpush = false
 
-# Optional vars (never commit secrets; set PROXY_KEY via Worker/GitHub Secrets):
+[observability]
+enabled = false
+
+# Zero-retention stateless relay configuration.
+# Set PROXY_KEY via `wrangler secret put PROXY_KEY` to restrict access; never commit secrets.
 [vars]
-# ALLOWED_ORIGIN = "*"
+ALLOW_PUBLIC_RELAY = "true"
+# ALLOWED_ORIGIN = "https://jiozhaoyue.github.io"
 # ALLOWED_HOSTS = "api.openai.com,api.anthropic.com,generativelanguage.googleapis.com,api.deepseek.com,openrouter.ai"
 # JWT_JWKS_URL = "https://example.com/.well-known/jwks.json"
 # JWT_ISSUER = "https://example.com"
