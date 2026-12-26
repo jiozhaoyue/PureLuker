@@ -39,7 +39,7 @@ npm run verify
   - Desktop (6 targets): Windows (`x64`, `arm64`), macOS (`arm64`, `x64`), Linux (`x64`, `arm64`)
   - Android: `PureLuker-<ver>-android-arm64.apk`
   - iOS (unsigned sideload IPA): `PureLuker-<ver>-ios-unsigned.ipa`
-- **Additional Shells**: VS Code `PureLuker-<ver>.vsix`, HarmonyOS NEXT `PureLuker-<ver>-harmony-staged-src.tar.gz` (or unsigned `.hap` with DevEco CLI)
+- **Additional Shells**: VS Code `PureLuker-<ver>.vsix`, Browser Extras (`PureLuker-<ver>-userscript.user.js`, `PureLuker-<ver>-browser-ext-chromium.zip`, `PureLuker-<ver>-browser-ext-firefox.zip`), HarmonyOS NEXT `PureLuker-<ver>-harmony-staged-src.tar.gz` (or unsigned `.hap` with DevEco CLI)
 - **Integrity & Provenance**: `SHA256SUMS.txt` + GitHub SLSA Build Provenance Attestations (`gh attestation verify <file> --repo jiozhaoyue/PureLuker`)
 - **Community & Developer Registries**: see [packaging/README.md](./packaging/README.md) and `.github/workflows/publish-registries.yml` (`npm`, `Open VSX`, and `VS Code Marketplace`; app stores like Microsoft Store / Apple App Store / Google Play excluded).
 

@@ -97,6 +97,12 @@ jobs:
       prerelease: ${{ needs.prepare.outputs.prerelease == 'true' }}
       reuse_web_dist: true
 
+  browser-ext:
+    needs: prepare
+    uses: ./.github/workflows/browser-ext.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+
   harmony:
     needs: [prepare, web-bundle]
     uses: ./.github/workflows/harmony-hap.yml
@@ -105,7 +111,7 @@ jobs:
       reuse_web_dist: true
 
   publish-release:
-    needs: [prepare, web-bundle, docker, desktop, mobile, vscode, harmony]
+    needs: [prepare, web-bundle, docker, desktop, mobile, vscode, browser-ext, harmony]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -131,6 +137,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: vscode-vsix
+          path: release-assets
+      - uses: actions/download-artifact@v4
+        with:
+          name: browser-extras
           path: release-assets
       - uses: actions/download-artifact@v4
         with:

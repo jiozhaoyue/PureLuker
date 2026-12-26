@@ -1,0 +1,66 @@
+name: Build Browser Extensions & Userscript
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-browser-ext:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install dependencies (with retry)
+        run: |
+          for i in 1 2 3; do
+            npm ci && break
+            [ "$i" -eq 3 ] && exit 1
+            sleep $((i * 5))
+          done
+      - name: Syntax-check extension popup & build script
+        run: |
+          node --check apps/browser-extension/popup.js
+          node --check scripts/build-browser-extras.mjs
+      - name: Build & verify userscript + Chromium/Firefox MV3 archives
+        env:
+          VER: ${{ inputs.version || 'dev' }}
+        run: |
+          set -euo pipefail
+          npm run build:browser-extras
+          mkdir -p out
+          cp dist/PureLuker-*-userscript.user.js "out/PureLuker-${VER}-userscript.user.js"
+          cp dist/PureLuker-*-browser-ext-chromium.zip "out/PureLuker-${VER}-browser-ext-chromium.zip"
+          cp dist/PureLuker-*-browser-ext-firefox.zip "out/PureLuker-${VER}-browser-ext-firefox.zip"
+          node --check "out/PureLuker-${VER}-userscript.user.js"
+          ls -lh out
+      - name: Smoke-test unpacked MV3 extension in headless Chromium
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/pl-ext-unpack
+          unzip -q dist/PureLuker-*-browser-ext-chromium.zip -d /tmp/pl-ext-unpack
+          CHROME="$(command -v chromium || command -v chromium-browser || command -v google-chrome || true)"
+          if [ -z "$CHROME" ]; then
+            echo "Chromium not preinstalled; skipping runtime load check."
+            exit 0
+          fi
+          "$CHROME" --headless=new --no-sandbox --disable-gpu --disable-extensions-except=/tmp/pl-ext-unpack --load-extension=/tmp/pl-ext-unpack --dump-dom "file:///tmp/pl-ext-unpack/popup.html" | grep -q "pl-mode-pure"
+          echo "MV3 popup & unpacked load smoke PASS"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: browser-extras
+          path: out/*
+          if-no-files-found: error
+          retention-days: 7

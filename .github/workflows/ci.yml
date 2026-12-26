@@ -45,7 +45,7 @@ jobs:
           npm run typecheck
       - name: Syntax-check scripts & shellcheck release scripts
         run: |
-          for f in scripts/*.mjs scripts/build/*.mjs .github/scripts/*.mjs packages/pureluker-cli/bin/*.mjs; do
+          for f in scripts/*.mjs scripts/build/*.mjs .github/scripts/*.mjs packages/pureluker-cli/bin/*.mjs apps/browser-extension/*.js; do
             [ -f "$f" ] && node --check "$f"
           done
           if command -v shellcheck >/dev/null 2>&1; then
@@ -104,6 +104,13 @@ jobs:
       version: ci-check
       prerelease: true
       reuse_web_dist: true
+
+  browser-ext:
+    name: Browser Ext & Userscript Check
+    needs: fast-checks
+    uses: ./.github/workflows/browser-ext.yml
+    with:
+      version: ci-check
 
   rust-tauri-check:
     name: Rust Shell Check (${{ matrix.name }})

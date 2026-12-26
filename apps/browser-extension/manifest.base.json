@@ -1,0 +1,35 @@
+{
+  "manifest_version": 3,
+  "name": "PureLuker",
+  "description": "Quick launcher and optional same-origin pure/host mode switcher for PureLuker (AGPL-3.0-only).",
+  "action": {
+    "default_title": "PureLuker",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
+  },
+  "icons": {
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "permissions": [
+    "storage",
+    "activeTab"
+  ],
+  "homepage_url": "https://github.com/jiozhaoyue/PureLuker",
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "content/pure-shim.js",
+        "LICENSE",
+        "THIRD_PARTY_NOTICES.txt"
+      ],
+      "matches": [
+        "http://127.0.0.1/*",
+        "http://localhost/*"
+      ]
+    }
+  ]
+}

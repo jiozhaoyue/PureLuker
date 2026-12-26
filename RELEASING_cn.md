@@ -39,7 +39,7 @@ npm run verify
   - 桌面端（6 组合）：Windows（`x64` / `arm64`）、macOS（`arm64` / `x64`）、Linux（`x64` / `arm64`）
   - Android：`PureLuker-<ver>-android-arm64.apk`
   - iOS（未签名侧载 IPA）：`PureLuker-<ver>-ios-unsigned.ipa`
-- **扩展与鸿蒙薄壳**：VS Code `PureLuker-<ver>.vsix`、HarmonyOS NEXT `PureLuker-<ver>-harmony-staged-src.tar.gz`（有 DevEco CLI 时产出未签名 `.hap`）
+- **扩展与鸿蒙薄壳**：VS Code `PureLuker-<ver>.vsix`、浏览器扩展与油猴（`PureLuker-<ver>-userscript.user.js`、`PureLuker-<ver>-browser-ext-chromium.zip`、`PureLuker-<ver>-browser-ext-firefox.zip`）、HarmonyOS NEXT `PureLuker-<ver>-harmony-staged-src.tar.gz`（有 DevEco CLI 时产出未签名 `.hap`）
 - **完整性校验与构建溯源**：`SHA256SUMS.txt` + GitHub SLSA Build Provenance Attestations（`gh attestation verify <file> --repo jiozhaoyue/PureLuker`）
 - **社区与开发者市场分发**：见 [packaging/README.md](./packaging/README.md) 与 `.github/workflows/publish-registries.yml`（覆盖 `npm`、`Open VSX`、`VS Code Marketplace` 及包管理清单；排除 Microsoft Store / Apple App Store / Google Play 等商业应用商店）。
 

@@ -16,6 +16,7 @@ node scripts/update-distribution-manifests.mjs --checksums SHA256SUMS.txt
 | :--- | :--- | :--- | :--- |
 | **npm**（`@jiozhaoyue/pureluker`） | `packages/pureluker-cli/` | `.github/workflows/publish-registries.yml` | GitHub Secret `NPM_TOKEN`（支持 `--provenance`）；未配置时仅 `npm pack` 验包 |
 | **Open VSX + VS Code Marketplace** | `.github/workflows/publish-registries.yml` | 复用同一份 `.vsix` 同步发布 `open-vsx.org` 与 `marketplace.visualstudio.com` | 分别配置 GitHub Secret `OVSX_PAT` 与 `VSCE_PAT`；未配置时跳过对应发布并保留产物 |
+| **浏览器扩展 & 油猴**（Chromium / Firefox / Userscript） | `apps/browser-extension/` + `.github/workflows/browser-ext.yml` | 随 `ci.yml` 与 `release.yml` 自动产出 `.user.js`（未压缩可审计）、Chromium MV3 zip 与 Firefox MV3 zip | 含完整 `LICENSE` & `THIRD_PARTY_NOTICES.txt`；不含站点专属私有桥接代码 |
 | **AUR**（`pureluker-bin`） | `packaging/aur/pureluker-bin/{PKGBUILD,.SRCINFO}` | 推送至 `ssh://aur@aur.archlinux.org/pureluker-bin.git` | 发版后先用 `--checksums` 填 SHA-256，安装至 `/usr/share/licenses/pureluker-bin/` |
 | **Homebrew Tap**（Cask + `proxy/go` Formula） | `packaging/homebrew/{pureluker.rb,pureluker-proxy.rb}` | 推送至自建 `homebrew-tap` 仓 | `pureluker-proxy.rb` 须填源码 tarball SHA-256 |
 | **Scoop Bucket** | `packaging/scoop/pureluker.json` | 推送至自建 Scoop bucket 仓 | 支持 `checkver` 与 `autoupdate` 对接 `SHA256SUMS.txt` |
