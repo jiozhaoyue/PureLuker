@@ -47,6 +47,16 @@ jobs:
     needs: meta
     uses: ./.github/workflows/_build-web.yml
     with:
+      target: luker
+      version: ${{ needs.meta.outputs.version }}
+      build_singlefile: false
+
+  web-dispatch-st:
+    if: github.event_name == 'workflow_dispatch'
+    needs: meta
+    uses: ./.github/workflows/_build-web.yml
+    with:
+      target: sillytavern
       version: ${{ needs.meta.outputs.version }}
       build_singlefile: false
 
@@ -59,25 +69,33 @@ jobs:
       actions: read
       contents: read
     steps:
-      - name: Download web-dist artifact from successful CI run
+      - name: Download Luker & PureTavern web-dist artifacts from successful CI run
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ needs.meta.outputs.reuse_run_id }}
           REPO: ${{ github.repository }}
         run: |
-          mkdir -p dist/web
+          mkdir -p dist/web dist/sillytavern
           gh run download "$RUN_ID" --repo "$REPO" --name web-dist --dir dist/web
+          gh run download "$RUN_ID" --repo "$REPO" --name web-dist-sillytavern --dir dist/sillytavern
           test -f dist/web/index.html
+          test -f dist/sillytavern/index.html
       - uses: actions/upload-artifact@v4
         with:
           name: web-dist
           path: dist/web
           if-no-files-found: error
           retention-days: 2
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist-sillytavern
+          path: dist/sillytavern
+          if-no-files-found: error
+          retention-days: 2
 
   stage-pages:
-    needs: [meta, web-dispatch, stage-web-from-ci]
-    if: ${{ always() && needs.meta.result == 'success' && (needs.web-dispatch.result == 'success' || needs.stage-web-from-ci.result == 'success') }}
+    needs: [meta, web-dispatch, web-dispatch-st, stage-web-from-ci]
+    if: ${{ always() && needs.meta.result == 'success' && ((needs.web-dispatch.result == 'success' && needs.web-dispatch-st.result == 'success') || needs.stage-web-from-ci.result == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -85,6 +103,10 @@ jobs:
         with:
           name: web-dist
           path: dist/web
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist-sillytavern
+          path: dist/web/st
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

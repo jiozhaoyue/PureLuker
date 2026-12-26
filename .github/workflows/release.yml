@@ -61,6 +61,15 @@ jobs:
     needs: prepare
     uses: ./.github/workflows/_build-web.yml
     with:
+      target: luker
+      version: ${{ needs.prepare.outputs.version }}
+      build_singlefile: true
+
+  web-bundle-st:
+    needs: prepare
+    uses: ./.github/workflows/_build-web.yml
+    with:
+      target: sillytavern
       version: ${{ needs.prepare.outputs.version }}
       build_singlefile: true
 
@@ -80,12 +89,29 @@ jobs:
     needs: [prepare, web-bundle]
     uses: ./.github/workflows/_desktop.yml
     with:
+      target: luker
+      version: ${{ needs.prepare.outputs.version }}
+
+  desktop-st:
+    needs: [prepare, web-bundle-st]
+    uses: ./.github/workflows/_desktop.yml
+    with:
+      target: sillytavern
       version: ${{ needs.prepare.outputs.version }}
 
   mobile:
     needs: [prepare, web-bundle]
     uses: ./.github/workflows/_mobile-tauri.yml
     with:
+      target: luker
+      version: ${{ needs.prepare.outputs.version }}
+      build_type: ${{ github.event.inputs.mobile_build_type || 'release' }}
+
+  mobile-st:
+    needs: [prepare, web-bundle-st]
+    uses: ./.github/workflows/_mobile-tauri.yml
+    with:
+      target: sillytavern
       version: ${{ needs.prepare.outputs.version }}
       build_type: ${{ github.event.inputs.mobile_build_type || 'release' }}
 
@@ -111,7 +137,7 @@ jobs:
       reuse_web_dist: true
 
   publish-release:
-    needs: [prepare, web-bundle, docker, desktop, mobile, vscode, browser-ext, harmony]
+    needs: [prepare, web-bundle, web-bundle-st, docker, desktop, desktop-st, mobile, mobile-st, vscode, browser-ext, harmony]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -120,6 +146,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: release-web-assets
+          path: release-assets
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-web-assets-sillytavern
           path: release-assets
       - uses: actions/download-artifact@v4
         with:
@@ -132,7 +162,15 @@ jobs:
           path: release-assets
       - uses: actions/download-artifact@v4
         with:
+          name: android-apk-sillytavern
+          path: release-assets
+      - uses: actions/download-artifact@v4
+        with:
           name: ios-ipa
+          path: release-assets
+      - uses: actions/download-artifact@v4
+        with:
+          name: ios-ipa-sillytavern
           path: release-assets
       - uses: actions/download-artifact@v4
         with:

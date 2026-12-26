@@ -169,12 +169,16 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
       - name: Package release web zip
-        if: inputs.build_singlefile == true && inputs.target == 'luker' && inputs.version != ''
+        if: inputs.build_singlefile == true && inputs.version != ''
         env:
           VER: ${{ inputs.version || steps.meta.outputs.version }}
+          TARGET: ${{ inputs.target }}
+          OUT_REL: ${{ steps.paths.outputs.out_rel }}
         run: |
-          (cd dist/web && zip -rq "../PureLuker-${VER}-web.zip" .)
-          ls -lh dist/PureLuker-*.zip dist/PureLuker-*-singlefile-*.html
+          BRAND="PureLuker"
+          if [ "$TARGET" = "sillytavern" ]; then BRAND="PureTavern"; fi
+          (cd "$OUT_REL" && zip -rq "$GITHUB_WORKSPACE/dist/${BRAND}-${VER}-web.zip" .)
+          ls -lh "dist/${BRAND}-${VER}-web.zip" "dist/${BRAND}-"*-singlefile-*.html
       - uses: actions/upload-artifact@v4
         if: inputs.target == 'luker'
         with:
@@ -197,5 +201,15 @@ jobs:
             dist/PureLuker-*.zip
             dist/PureLuker-*-singlefile-lite.html
             dist/PureLuker-*-singlefile-full.html
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: inputs.build_singlefile == true && inputs.target == 'sillytavern' && inputs.version != ''
+        with:
+          name: release-web-assets-sillytavern
+          path: |
+            dist/PureTavern-*.zip
+            dist/PureTavern-*-singlefile-lite.html
+            dist/PureTavern-*-singlefile-full.html
           if-no-files-found: error
           retention-days: 7

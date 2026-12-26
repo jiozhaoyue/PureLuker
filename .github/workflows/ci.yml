@@ -88,12 +88,12 @@ jobs:
       run_full_singlefile_e2e: true
 
   web-sillytavern:
-    name: Web Matrix (SillyTavern)
+    name: Web Matrix (PureTavern Lite + Full)
     needs: fast-checks
     uses: ./.github/workflows/_build-web.yml
     with:
       target: sillytavern
-      build_singlefile: false
+      build_singlefile: true
       run_unit_tests: false
       e2e_modes: subpath-https,root-http,lan-http,singlefile-http,singlefile-file
       run_full_singlefile_e2e: false

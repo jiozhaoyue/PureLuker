@@ -10,6 +10,10 @@ on:
         required: false
         type: string
         default: release
+      target:
+        required: false
+        type: string
+        default: 'luker'
 
 permissions:
   contents: read
@@ -37,7 +41,7 @@ jobs:
           workspaces: src-tauri -> target
       - uses: actions/download-artifact@v4
         with:
-          name: web-dist
+          name: ${{ inputs.target == 'luker' && 'web-dist' || format('web-dist-{0}', inputs.target) }}
           path: dist/web
       - name: Setup Android SDK & NDK
         run: |
@@ -52,6 +56,20 @@ jobs:
             echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/27.2.12479018"
           } >> "$GITHUB_ENV"
           dirname "$SDKMANAGER" >> "$GITHUB_PATH"
+      - name: Configure Tauri product identity for target (${{ inputs.target }})
+        if: inputs.target == 'sillytavern'
+        run: |
+          node -e "
+            const fs = require('fs');
+            const p = 'src-tauri/tauri.conf.json';
+            const cfg = JSON.parse(fs.readFileSync(p, 'utf8'));
+            cfg.productName = 'PureTavern';
+            cfg.identifier = 'io.github.jiozhaoyue.puretavern';
+            if (cfg.app && Array.isArray(cfg.app.windows) && cfg.app.windows[0]) {
+              cfg.app.windows[0].title = 'PureTavern';
+            }
+            fs.writeFileSync(p, JSON.stringify(cfg, null, 2) + '\n');
+          "
       - name: Generate icons, init Tauri Android & inject Luker-aligned Adaptive Icon layers
         run: |
           set -euo pipefail
@@ -87,11 +105,12 @@ jobs:
         run: |
           mkdir -p out
           APK="$(find src-tauri/gen/android -name '*.apk' | head -n 1)"
-          cp "$APK" "out/PureLuker-${{ inputs.version }}-android-arm64.apk"
+          BRAND="PureLuker"; [ "${{ inputs.target }}" = "sillytavern" ] && BRAND="PureTavern"
+          cp "$APK" "out/${BRAND}-${{ inputs.version }}-android-arm64.apk"
           ls -lh out
       - uses: actions/upload-artifact@v4
         with:
-          name: android-apk
+          name: ${{ inputs.target == 'luker' && 'android-apk' || format('android-apk-{0}', inputs.target) }}
           path: out/*.apk
           if-no-files-found: error
 
@@ -113,8 +132,22 @@ jobs:
           workspaces: src-tauri -> target
       - uses: actions/download-artifact@v4
         with:
-          name: web-dist
+          name: ${{ inputs.target == 'luker' && 'web-dist' || format('web-dist-{0}', inputs.target) }}
           path: dist/web
+      - name: Configure Tauri product identity for target (${{ inputs.target }})
+        if: inputs.target == 'sillytavern'
+        run: |
+          node -e "
+            const fs = require('fs');
+            const p = 'src-tauri/tauri.conf.json';
+            const cfg = JSON.parse(fs.readFileSync(p, 'utf8'));
+            cfg.productName = 'PureTavern';
+            cfg.identifier = 'io.github.jiozhaoyue.puretavern';
+            if (cfg.app && Array.isArray(cfg.app.windows) && cfg.app.windows[0]) {
+              cfg.app.windows[0].title = 'PureTavern';
+            }
+            fs.writeFileSync(p, JSON.stringify(cfg, null, 2) + '\n');
+          "
       - name: Generate icons, init Tauri iOS & inject Light/Dark/Tinted AppIcon set
         run: |
           set -euo pipefail
@@ -150,7 +183,8 @@ jobs:
           fi
           IPA="$(find src-tauri/gen/apple -name '*.ipa' | head -n 1 || true)"
           if [ -n "$IPA" ]; then
-            cp "$IPA" "out/PureLuker-${VER}-ios-unsigned.ipa"
+            BRAND="PureLuker"; [ "${{ inputs.target }}" = "sillytavern" ] && BRAND="PureTavern"
+            cp "$IPA" "out/${BRAND}-${VER}-ios-unsigned.ipa"
           else
             APP="$(find src-tauri/gen/apple -name '*.app' -type d | head -n 1)"
             if [ -z "$APP" ]; then
@@ -161,11 +195,12 @@ jobs:
             STAGE="$(mktemp -d)"
             mkdir -p "$STAGE/Payload"
             cp -R "$APP" "$STAGE/Payload/"
-            (cd "$STAGE" && zip -rq "$OLDPWD/out/PureLuker-${VER}-ios-unsigned.ipa" Payload)
+            BRAND="PureLuker"; [ "${{ inputs.target }}" = "sillytavern" ] && BRAND="PureTavern"
+            (cd "$STAGE" && zip -rq "$OLDPWD/out/${BRAND}-${VER}-ios-unsigned.ipa" Payload)
           fi
           ls -lh out
       - uses: actions/upload-artifact@v4
         with:
-          name: ios-ipa
+          name: ${{ inputs.target == 'luker' && 'ios-ipa' || format('ios-ipa-{0}', inputs.target) }}
           path: out/*.ipa
           if-no-files-found: error
