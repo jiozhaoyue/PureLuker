@@ -14,6 +14,7 @@
 - **Release 下载（正式版 / 预览版）**: https://github.com/jiozhaoyue/PureLuker/releases
 - **Docker 镜像**: `ghcr.io/jiozhaoyue/pureluker`（`:latest`、`:rc`/`:beta`/`:alpha`、`:dev`）
 - **发版规则**: [RELEASING_cn.md](./RELEASING_cn.md) | [RELEASING.md](./RELEASING.md)
+- **宿主契约**: [docs/FrontendHostContract.md](./docs/FrontendHostContract.md)
 - **演进计划**: [PLAN.md](./PLAN.md)
 
 ## 快速开始

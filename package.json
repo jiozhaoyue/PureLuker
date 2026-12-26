@@ -13,6 +13,7 @@
     "test:e2e": "node scripts/e2e-verify.mjs",
     "test:proxies": "node scripts/test-proxies.mjs",
     "check:glue": "node scripts/check-glue-budget.mjs",
+    "check:rust-boundaries": "node scripts/check-rust-boundaries.mjs",
     "verify": "npm run typecheck && npm run scan-contracts && npm run build && npm run build:singlefile && npm run check:glue -- --strict && npm test && npm run test:e2e",
     "tauri": "npx --yes @tauri-apps/cli@2",
     "build:singlefile": "node scripts/build-singlefile.mjs"

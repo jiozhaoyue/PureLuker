@@ -56,24 +56,77 @@ jobs:
           fail-on-severity: high
 
   advisories:
-    name: Dependency Advisories (npm & cargo audit)
+    name: Dependency Advisories (npm & cargo audit PR)
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      BRANCH: chore/dependency-advisories
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
         with:
-          persist-credentials: false
+          ref: main
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
-      - name: Run npm audit (high/critical summary)
-        run: |
-          npm audit --omit=dev --audit-level=high || true
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-audit
-      - name: Run cargo audit on Tauri thin shell
+      - name: Audit dependencies and apply compatible Rust updates
+        id: audit
         run: |
-          cargo audit -f src-tauri/Cargo.lock || true
+          report="$RUNNER_TEMP/dependency-advisories.md"
+          set +e
+          node scripts/check-dependency-advisories.mjs --fix-rust --report "$report"
+          status=$?
+          set -e
+          test -f "$report"
+          if [ "$status" -ne 0 ] || ! git diff --quiet; then
+            remind=true
+          else
+            remind=false
+          fi
+          {
+            echo "remind=$remind"
+            echo "report=$report"
+          } >> "$GITHUB_OUTPUT"
+      - name: Open or refresh advisories PR
+        if: steps.audit.outputs.remind == 'true'
+        env:
+          REPORT: ${{ steps.audit.outputs.report }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -C "$BRANCH"
+          git add src-tauri/Cargo.lock
+          if git diff --cached --quiet; then
+            git commit --allow-empty -m "chore(deps): report dependency advisories"
+          else
+            git commit -m "fix(deps): apply RustSec-compatible updates"
+          fi
+          git push --force origin "$BRANCH"
+          {
+            cat "$REPORT"
+            echo
+            echo '---'
+            echo 'Opened by the weekly dependency audit. Close and reopen this PR to trigger CI checks.'
+          } > "$RUNNER_TEMP/body.md"
+          pr="$(gh pr list --head "$BRANCH" --base main --state open --json number --jq '.[0].number // empty')"
+          if [ -n "$pr" ]; then
+            gh pr edit "$pr" --body-file "$RUNNER_TEMP/body.md"
+            gh pr comment "$pr" --body "Refreshed by the weekly dependency audit on $(date -u +%F)."
+          else
+            gh pr create --base main --head "$BRANCH" --title "chore(deps): weekly dependency advisories" --body-file "$RUNNER_TEMP/body.md"
+          fi
+      - name: Close advisories PR once main is clean
+        if: steps.audit.outputs.remind == 'false'
+        run: |
+          pr="$(gh pr list --head "$BRANCH" --base main --state open --json number --jq '.[0].number // empty')"
+          if [ -n "$pr" ]; then
+            gh pr close "$pr" --delete-branch --comment "The weekly dependency audit found no known high/critical advisories on main."
+          fi

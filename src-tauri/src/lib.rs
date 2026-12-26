@@ -273,8 +273,12 @@ async fn host_wv_open(
     } else {
         let mut builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(parsed_url))
             .title(&req.id)
-            .visible(visible)
-            .inner_size(1100.0, 760.0);
+            .visible(visible);
+
+        #[cfg(not(mobile))]
+        {
+            builder = builder.inner_size(1100.0, 760.0);
+        }
 
         if matches!(req.user_agent_mode.as_deref(), Some("desktop") | Some("chrome")) {
             builder = builder.user_agent(

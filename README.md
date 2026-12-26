@@ -14,6 +14,7 @@
 - **Releases (Stable / Prerelease)**: https://github.com/jiozhaoyue/PureLuker/releases
 - **Docker Images**: `ghcr.io/jiozhaoyue/pureluker` (`:latest`, `:rc`/`:beta`/`:alpha`, `:dev`)
 - **Release Rules**: [RELEASING.md](./RELEASING.md) | [RELEASING_cn.md](./RELEASING_cn.md)
+- **Host Contract**: [docs/FrontendHostContract.md](./docs/FrontendHostContract.md)
 - **Roadmap / Plan**: [PLAN.md](./PLAN.md)
 
 ## Quick Start

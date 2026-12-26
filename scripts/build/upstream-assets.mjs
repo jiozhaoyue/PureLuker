@@ -356,5 +356,55 @@ export async function stageUpstreamAssets({
     } catch {}
   }
 
+  // 5. Prune verified zero-reference dev/legacy files and superseded NotoSans .woff fallbacks.
+  // In-place thin facades (scripts/**/*.js) and _assets/f/<hash>/* are intentionally retained:
+  // importmap targets _assets/f/ for immutable caching while in-place facades preserve relative
+  // imports from unbundled third-party community extensions.
+  const deadStaticFiles = [
+    'global.d.ts',
+    'jsconfig.json',
+    'lib-bundle-core.js',
+    'lib-bundle-optional.js',
+    'lib-bundle-codemirror.js',
+    'st.ico',
+    'st-launcher.ico',
+    'scripts/lib/edits/README.md',
+    'scripts/lib/edits/types.d.ts',
+    'scripts/vendor/diffpatch/index.d.ts',
+    'scripts/extensions/third-party/.gitkeep',
+    'scripts/skills/.gitkeep',
+  ];
+  let prunedCount = 0;
+  let prunedBytes = 0;
+  for (const rel of deadStaticFiles) {
+    const abs = path.join(distWeb, rel);
+    if (fs.existsSync(abs) && fs.statSync(abs).isFile()) {
+      prunedBytes += fs.statSync(abs).size;
+      fs.rmSync(abs, { force: true });
+      prunedCount++;
+    }
+  }
+  const notoDir = path.join(distWeb, 'webfonts', 'NotoSans');
+  const notoCss = path.join(notoDir, 'stylesheet.css');
+  if (fs.existsSync(notoDir) && fs.existsSync(notoCss)) {
+    for (const file of fs.readdirSync(notoDir)) {
+      if (!file.endsWith('.woff')) continue;
+      const abs = path.join(notoDir, file);
+      if (fs.statSync(abs).isFile()) {
+        prunedBytes += fs.statSync(abs).size;
+        fs.rmSync(abs, { force: true });
+        prunedCount++;
+      }
+    }
+    const origCss = fs.readFileSync(notoCss, 'utf8');
+    const nextCss = origCss.replace(/,\s*url\(['"]?[^'"\s)]+\.woff['"]?\)\s*format\(['"]woff['"]\)/gi, '');
+    if (nextCss !== origCss) {
+      fs.writeFileSync(notoCss, nextCss, 'utf8');
+    }
+  }
+  if (prunedCount > 0) {
+    console.log(`[build:${target.id}] Pruned ${prunedCount} zero-ref dev/legacy files & .woff fallbacks (${(prunedBytes / 1024 / 1024).toFixed(2)} MB saved).`);
+  }
+
   return { frontendManifest, bundledFacadeFiles };
 }

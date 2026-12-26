@@ -370,10 +370,55 @@ function checkUpstreamAssetReuse() {
   }
 }
 
+function checkNoDeadDevAssets() {
+  if (!fs.existsSync(DIST_WEB)) return;
+  const banned = [
+    'global.d.ts',
+    'jsconfig.json',
+    'lib-bundle-core.js',
+    'lib-bundle-optional.js',
+    'lib-bundle-codemirror.js',
+    'st.ico',
+    'st-launcher.ico',
+    'scripts/lib/edits/README.md',
+    'scripts/lib/edits/types.d.ts',
+    'scripts/vendor/diffpatch/index.d.ts',
+    'scripts/extensions/third-party/.gitkeep',
+    'scripts/skills/.gitkeep',
+  ];
+  for (const rel of banned) {
+    if (fs.existsSync(path.join(DIST_WEB, rel))) {
+      failures.push(`Dead dev/legacy asset leaked into ${path.relative(ROOT, DIST_WEB)}/${rel}`);
+    }
+  }
+  const notoDir = path.join(DIST_WEB, 'webfonts', 'NotoSans');
+  if (fs.existsSync(notoDir)) {
+    const leftoverWoff = fs.readdirSync(notoDir).filter((f) => f.endsWith('.woff'));
+    if (leftoverWoff.length > 0) {
+      failures.push(`Superseded NotoSans .woff fallbacks leaked into dist/web: ${leftoverWoff.length} file(s)`);
+    }
+  }
+  let totalFiles = 0;
+  let totalBytes = 0;
+  const walkStats = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walkStats(full);
+      else if (entry.isFile()) {
+        totalFiles++;
+        totalBytes += fs.statSync(full).size;
+      }
+    }
+  };
+  walkStats(DIST_WEB);
+  console.log(`[gate:${target.id}] ${path.relative(ROOT, DIST_WEB)} footprint: ${totalFiles} files / ${(totalBytes / 1024 / 1024).toFixed(2)} MB logical`);
+}
+
 checkSizeBudgets();
 checkNoHandwrittenBackendOrWheels();
 checkUpstreamAdapterContracts();
 checkUpstreamAssetReuse();
+checkNoDeadDevAssets();
 
 if (failures.length > 0) {
   console.error(`[gate:${target.id}] FAILED:\n - ` + failures.join('\n - '));

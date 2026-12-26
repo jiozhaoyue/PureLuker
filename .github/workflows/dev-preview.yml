@@ -1,7 +1,9 @@
 name: Dev Preview (Pages & Docker :dev)
 
 on:
-  push:
+  workflow_run:
+    workflows: ["CI (Full Matrix & Quality Gates)"]
+    types: [completed]
     branches: [main]
   workflow_dispatch:
 
@@ -17,6 +19,7 @@ concurrency:
 
 jobs:
   meta:
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -26,9 +29,12 @@ jobs:
       upstream_repo: ${{ steps.m.outputs.upstream_repo }}
       upstream_tag: ${{ steps.m.outputs.upstream_tag }}
       upstream_commit: ${{ steps.m.outputs.upstream_commit }}
+      head_sha: ${{ github.event.workflow_run.head_sha || github.sha }}
+      reuse_run_id: ${{ github.event.workflow_run.id || '' }}
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -36,16 +42,43 @@ jobs:
       - id: m
         run: node .github/scripts/release-meta.mjs
 
-  web:
+  web-dispatch:
+    if: github.event_name == 'workflow_dispatch'
     needs: meta
     uses: ./.github/workflows/_build-web.yml
     with:
       version: ${{ needs.meta.outputs.version }}
       build_singlefile: false
 
-  stage-pages:
-    needs: web
+  stage-web-from-ci:
+    if: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' }}
+    needs: meta
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Download web-dist artifact from successful CI run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ needs.meta.outputs.reuse_run_id }}
+        run: |
+          mkdir -p dist/web
+          gh run download "$RUN_ID" --name web-dist --dir dist/web
+          test -f dist/web/index.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: dist/web
+          if-no-files-found: error
+          retention-days: 2
+
+  stage-pages:
+    needs: [meta, web-dispatch, stage-web-from-ci]
+    if: ${{ always() && needs.meta.result == 'success' && (needs.web-dispatch.result == 'success' || needs.stage-web-from-ci.result == 'success') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -59,6 +92,7 @@ jobs:
   deploy-pages:
     needs: stage-pages
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -67,7 +101,8 @@ jobs:
         uses: actions/deploy-pages@v4
 
   docker-dev:
-    needs: [meta, web]
+    needs: [meta, web-dispatch, stage-web-from-ci]
+    if: ${{ always() && needs.meta.result == 'success' && (needs.web-dispatch.result == 'success' || needs.stage-web-from-ci.result == 'success') }}
     uses: ./.github/workflows/_docker.yml
     with:
       image: ${{ needs.meta.outputs.image }}
