@@ -16,8 +16,8 @@ permissions:
 
 jobs:
   probe:
-    name: Probe Deployments (})
-    runs-on: }
+    name: Probe Deployments (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
@@ -34,7 +34,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: deploy-report-}
+          name: deploy-report-${{ matrix.os }}
           path: out/deploy-report.json
           if-no-files-found: ignore
       - name: Open alert issue on required deployment failure
@@ -47,9 +47,9 @@ jobs:
               ? JSON.parse(fs.readFileSync("out/deploy-report.json", "utf8"))
               : null;
             const lines = report
-              ? report.results.filter(r => !r.healthy).map(r => `- **** (): `)
+              ? report.results.filter(r => !r.healthy).map(r => `- **${r.name}** (${r.url}): ${r.issues.join("; ")}`)
               : ["- Monitor failed before writing report. Check workflow logs."];
-            const body = `Automated cross-platform health check failed ().\n\n\n\nRun: ///actions/runs/`;
+            const body = `Automated cross-platform health check failed (${new Date().toISOString()}).\n\n${lines.join("\n")}\n\nRun: ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
             const { data: issues } = await github.rest.issues.listForRepo({
               ...context.repo,
               state: "open",
