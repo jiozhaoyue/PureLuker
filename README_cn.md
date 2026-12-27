@@ -88,3 +88,9 @@ PureLuker 与 Luker 及 [SillyTavern](https://github.com/SillyTavern/SillyTavern
 - 底层基于 **[SillyTavern](https://github.com/SillyTavern/SillyTavern)**（Cohee、RossAscends、Wolfsblvt 及全体贡献者）
 
 - [PureLuker 注入与补丁清单](docs/pl-injections.md)
+
+## 油猴脚本全周期稳定 URL
+
+- **预发布滚动通道 (`pre`)**: `https://github.com/jiozhaoyue/PureLuker/releases/download/pre/PureLuker.user.js`
+- **正式发布通道 (`latest`)**: `https://github.com/jiozhaoyue/PureLuker/releases/latest/download/PureLuker.user.js`
+- **VitePress 双语文档站**: `https://jiozhaoyue.github.io/PureLuker/docs/`

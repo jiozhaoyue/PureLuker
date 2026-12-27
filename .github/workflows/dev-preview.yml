@@ -107,6 +107,21 @@ jobs:
         with:
           name: web-dist-sillytavern
           path: dist/web/st
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.meta.outputs.head_sha }}
+          persist-credentials: false
+          path: repo-docs
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Build VitePress Docs
+        working-directory: repo-docs/docs
+        run: |
+          npm install
+          npm run build
+          mkdir -p ../../dist/web/docs
+          cp -r .vitepress/dist/* ../../dist/web/docs/
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

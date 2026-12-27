@@ -11,6 +11,10 @@ const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'))
 const lock = JSON.parse(fs.readFileSync(path.join(ROOT, target.lockFile || 'upstream.lock.json'), 'utf8'));
 const ver = pkg.version;
 const numericVer = String(ver).split('-')[0];
+const releaseChannel = (process.env.PURELUKER_RELEASE_CHANNEL || (String(ver).includes('-') ? 'pre' : 'stable')).toLowerCase() === 'pre' ? 'pre' : 'stable';
+const stableUserscriptUrl = releaseChannel === 'pre'
+  ? 'https://github.com/jiozhaoyue/PureLuker/releases/download/pre/PureLuker.user.js'
+  : 'https://github.com/jiozhaoyue/PureLuker/releases/latest/download/PureLuker.user.js';
 const brandName = target.brandName || 'PureLuker';
 const upstreamBrand = target.upstreamBrand || 'Luker';
 const dbName = target.dbName || 'pureluker';
@@ -69,8 +73,8 @@ function buildUserscriptHeader() {
     '// @license      AGPL-3.0-only',
     '// @homepageURL  https://github.com/jiozhaoyue/PureLuker',
     '// @supportURL   https://github.com/jiozhaoyue/PureLuker/issues',
-    '// @downloadURL  https://jiozhaoyue.github.io/PureLuker/pureluker-host.user.js',
-    '// @updateURL    https://jiozhaoyue.github.io/PureLuker/pureluker-host.user.js',
+    `// @downloadURL  ${stableUserscriptUrl}`,
+    `// @updateURL    ${stableUserscriptUrl}`,
     '// @match        http://*/*',
     '// @match        https://*/*',
     '// @run-at       document-start',
@@ -264,6 +268,7 @@ if (userscriptBytes > MAX_USERSCRIPT_BYTES) {
 }
 const userscriptOut = path.join(distDir, `PureLuker-${ver}-userscript.user.js`);
 fs.writeFileSync(userscriptOut, userscriptContent, 'utf8');
+fs.writeFileSync(path.join(distDir, 'PureLuker.user.js'), userscriptContent, 'utf8');
 const distWeb = path.join(distDir, 'web');
 if (fs.existsSync(distWeb)) {
   fs.writeFileSync(path.join(distWeb, 'pureluker-host.user.js'), userscriptContent, 'utf8');

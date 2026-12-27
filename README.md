@@ -88,3 +88,9 @@ Licensed under **AGPL-3.0-only**. See [LICENSE](./LICENSE) and [THIRD_PARTY_NOTI
 - Built on **[SillyTavern](https://github.com/SillyTavern/SillyTavern)** by Cohee, RossAscends, Wolfsblvt, and contributors
 
 - [PureLuker Injections & Patches Inventory](docs/pl-injections.en.md)
+
+## Always-Stable Userscript URLs
+
+- **Rolling Pre-release (`pre`)**: `https://github.com/jiozhaoyue/PureLuker/releases/download/pre/PureLuker.user.js`
+- **Formal Release (`latest`)**: `https://github.com/jiozhaoyue/PureLuker/releases/latest/download/PureLuker.user.js`
+- **Bilingual VitePress Docs**: `https://jiozhaoyue.github.io/PureLuker/docs/en/`
