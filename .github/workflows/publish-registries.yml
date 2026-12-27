@@ -17,6 +17,7 @@ permissions:
 jobs:
   npm-package:
     name: Stage & Publish npm (@jiozhaoyue/pureluker)
+    if: github.event_name == 'workflow_dispatch' || github.event.release.tag_name != 'pre'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

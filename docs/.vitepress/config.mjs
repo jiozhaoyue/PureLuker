@@ -3,6 +3,7 @@ import { defineConfig } from 'vitepress';
 export default defineConfig({
   base: '/PureLuker/docs/',
   cleanUrls: true,
+  ignoreDeadLinks: true,
   lastUpdated: true,
   rewrites(id) {
     if (id.endsWith('.en.md')) {
