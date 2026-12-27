@@ -10,7 +10,7 @@ import {
 } from './smart-fetch.js';
 import { installMultiWebViewGlue } from './multi-webview.js';
 import { installDynamicBranding } from './branding.js';
-import { installUpdateCenterAdapter } from './update-center-adapter.js';
+import { augmentWhatsNewPayload, installUpdateCenterAdapter } from './update-center-adapter.js';
 import { createHostSyncApi, type VfsSyncHandle } from './host-sync.js';
 import { createWebPlatformApi } from './web-platform.js';
 import {
@@ -342,6 +342,18 @@ if (HOST_MODE !== 'host') {
       fallbackNative
     ) {
       return fallbackNative();
+    }
+    if (apiPath === '/api/users/whats-new' && req.method === 'GET' && res.ok) {
+      try {
+        const raw = await res.clone().json();
+        const locale = new URLSearchParams(search).get('locale') || undefined;
+        const patched = augmentWhatsNewPayload(raw, { plVersion: appVersion, locale });
+        const headers = new Headers(res.headers);
+        headers.set('Content-Type', 'application/json; charset=utf-8');
+        return new Response(JSON.stringify(patched), { status: res.status, headers });
+      } catch {
+        return res;
+      }
     }
     return res;
   }

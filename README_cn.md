@@ -86,3 +86,5 @@ PureLuker 与 Luker 及 [SillyTavern](https://github.com/SillyTavern/SillyTavern
 
 - 上游核心与界面来自 **[Luker](https://github.com/funnycups/Luker)**
 - 底层基于 **[SillyTavern](https://github.com/SillyTavern/SillyTavern)**（Cohee、RossAscends、Wolfsblvt 及全体贡献者）
+
+- [PureLuker 注入与补丁清单](docs/pl-injections.md)

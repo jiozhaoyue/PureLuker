@@ -273,3 +273,73 @@ export function installUpdateCenterAdapter(): () => void {
 
   return () => obs.disconnect();
 }
+
+
+export const PURELUKER_INJECTIONS_DOC_ZH = 'https://github.com/jiozhaoyue/PureLuker/blob/main/docs/pl-injections.md';
+export const PURELUKER_INJECTIONS_DOC_EN = 'https://github.com/jiozhaoyue/PureLuker/blob/main/docs/pl-injections.en.md';
+
+export interface WhatsNewSectionLike {
+  version?: string | null;
+  heading?: string;
+  date?: string | null;
+  markdown?: string;
+  body?: string;
+  source?: string;
+}
+
+export interface WhatsNewPayloadLike {
+  show?: boolean;
+  sections?: WhatsNewSectionLike[];
+  [key: string]: unknown;
+}
+
+/**
+ * 在上游 Luker `/api/users/whats-new` 响应中前置注入 PureLuker 专属说明与注入清单文档链接。
+ * 幂等：重复调用不会重复插入。
+ */
+export function augmentWhatsNewPayload<T extends WhatsNewPayloadLike>(
+  payload: T,
+  opts: { plVersion?: string; locale?: string } = {},
+): T {
+  if (!payload || typeof payload !== 'object') return payload;
+  if (!Array.isArray(payload.sections)) return payload;
+  if (payload.sections.some((s) => s && s.source === 'pureluker')) return payload;
+
+  const isZh = typeof opts.locale === 'string'
+    ? opts.locale.toLowerCase().startsWith('zh')
+    : tLocale('zh', 'en') === 'zh';
+  const ver = String(opts.plVersion || '').trim();
+  const docUrl = isZh ? PURELUKER_INJECTIONS_DOC_ZH : PURELUKER_INJECTIONS_DOC_EN;
+
+  const heading = isZh
+    ? `PureLuker 注入层${ver ? ` (${ver})` : ''}`
+    : `PureLuker Injection Layer${ver ? ` (${ver})` : ''}`;
+
+  const body = isZh
+    ? [
+      '- 纯前端虚拟后端 + IndexedDB / OPFS 持久化与恢复点，免 Node 后端运行。',
+      '- 注入 `pages-auto` / `local-fs` 更新渠道、动态品牌链接与 `smart-fetch` CORS 适配。',
+      '- 首启自动屏蔽本地 `localhost:7860` SD 探测并补齐局域网 HTTP `crypto.randomUUID`。',
+      `- 完整注入与补丁清单：[docs/pl-injections.md](${docUrl})`,
+    ].join('\n')
+    : [
+      '- Pure-frontend virtual backend with IndexedDB / OPFS persistence and recovery points.',
+      '- Injects `pages-auto` / `local-fs` update rings, declarative brand links, and `smart-fetch` CORS transport.',
+      '- Suppresses first-run `localhost:7860` SD probe and polyfills `crypto.randomUUID` on LAN HTTP.',
+      `- Full injection inventory: [docs/pl-injections.en.md](${docUrl})`,
+    ].join('\n');
+
+  const plSection: WhatsNewSectionLike = {
+    version: ver || 'PureLuker',
+    heading,
+    date: null,
+    markdown: body,
+    body,
+    source: 'pureluker',
+  };
+
+  return {
+    ...payload,
+    sections: [plSection, ...payload.sections],
+  };
+}

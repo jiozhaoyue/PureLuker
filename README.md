@@ -86,3 +86,5 @@ Licensed under **AGPL-3.0-only**. See [LICENSE](./LICENSE) and [THIRD_PARTY_NOTI
 
 - Upstream runtime & UI by **[Luker](https://github.com/funnycups/Luker)**
 - Built on **[SillyTavern](https://github.com/SillyTavern/SillyTavern)** by Cohee, RossAscends, Wolfsblvt, and contributors
+
+- [PureLuker Injections & Patches Inventory](docs/pl-injections.en.md)
