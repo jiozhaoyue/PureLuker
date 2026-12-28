@@ -223,6 +223,79 @@ export function installTransportUi(
         </div>
         <span id="pl_sync_status" class="pl-us-status" role="status" aria-live="polite" style="margin-top:4px;"></span>
       </div>
+
+      <div id="pl_desktop_shell_row" class="luker-us-row" data-us-item data-us-keywords="desktop mobile shell port https ssl tls lan tray auth whitelist proxy 桌面 手机 壳 端口 证书 局域网 托盘 认证 白名单 代理" style="display:none;flex-direction:column;align-items:stretch;">
+        <div class="pl-us-inline" style="justify-content:space-between;">
+          <span class="luker-us-row-title">${tLocale('统一壳服务、HTTPS 与安全（桌面 / 手机）', 'Unified Shell Server, HTTPS & Security (Desktop / Mobile)')}</span>
+          <span id="pl_ds_status" class="pl-us-status"></span>
+        </div>
+        <div id="pl_ds_urls" class="pl-us-inline" style="margin-top:6px;font-size:12px;gap:6px;flex-wrap:wrap;"></div>
+        <form id="pl_ds_form" style="display:flex;flex-direction:column;gap:6px;margin-top:8px;">
+          <div class="pl-us-inline" style="gap:10px;">
+            <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer;">
+              <input id="pl_ds_enabled" type="checkbox" />
+              <span>${tLocale('启用本地服务', 'Enable Local Server')}</span>
+            </label>
+            <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer;">
+              <input id="pl_ds_lan" type="checkbox" />
+              <span>${tLocale('局域网监听 (0.0.0.0)', 'LAN Listen (0.0.0.0)')}</span>
+            </label>
+            <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer;">
+              <input id="pl_ds_https" type="checkbox" />
+              <span>${tLocale('启用 HTTPS', 'Enable HTTPS')}</span>
+            </label>
+            <label id="pl_ds_tray_wrap" style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer;">
+              <input id="pl_ds_tray" type="checkbox" />
+              <span>${tLocale('关闭最小化到托盘', 'Close to Tray')}</span>
+            </label>
+          </div>
+          <div class="pl-us-inline">
+            <label for="pl_ds_port" style="font-size:12px;">${tLocale('端口', 'Port')}</label>
+            <input id="pl_ds_port" class="text_pole margin0" type="number" min="1" max="65535" style="width:92px;" />
+            <label for="pl_ds_https_mode" style="font-size:12px;">${tLocale('HTTPS 证书', 'HTTPS Cert')}</label>
+            <select id="pl_ds_https_mode" class="text_pole margin0" style="width:auto;min-width:150px;">
+              <option value="self-signed">${tLocale('自动自签证书 (rcgen)', 'Auto Self-Signed (rcgen)')}</option>
+              <option value="custom">${tLocale('自定义 PEM 证书', 'Custom PEM Cert/Key')}</option>
+            </select>
+          </div>
+          <div id="pl_ds_custom_cert_box" class="pl-us-inline" style="display:none;">
+            <input id="pl_ds_cert_path" class="text_pole margin0" type="text" style="flex:1 1 160px;" placeholder="${tLocale('证书路径 (.pem / .crt)', 'Cert path (.pem / .crt)')}" />
+            <input id="pl_ds_key_path" class="text_pole margin0" type="text" style="flex:1 1 160px;" placeholder="${tLocale('私钥路径 (.key / .pem)', 'Key path (.key / .pem)')}" />
+          </div>
+          <div class="pl-us-inline" style="gap:10px;">
+            <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer;">
+              <input id="pl_ds_basic_auth" type="checkbox" />
+              <span>${tLocale('启用 HTTP Basic 认证', 'HTTP Basic Auth')}</span>
+            </label>
+            <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer;">
+              <input id="pl_ds_whitelist" type="checkbox" />
+              <span>${tLocale('启用 IP 白名单', 'IP Whitelist')}</span>
+            </label>
+            <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer;">
+              <input id="pl_ds_invalid_certs" type="checkbox" />
+              <span>${tLocale('上游允许自签证书', 'Allow Invalid Upstream TLS')}</span>
+            </label>
+          </div>
+          <div id="pl_ds_auth_box" class="pl-us-inline" style="display:none;">
+            <input id="pl_ds_auth_user" class="text_pole margin0" type="text" autocomplete="off" style="flex:1 1 130px;" placeholder="${tLocale('Basic 认证用户名', 'Basic Auth Username')}" />
+            <input id="pl_ds_auth_pass" class="text_pole margin0" type="password" autocomplete="off" style="flex:1 1 130px;" placeholder="${tLocale('Basic 认证密码', 'Basic Auth Password')}" />
+          </div>
+          <div id="pl_ds_wl_box" class="pl-us-inline" style="display:none;">
+            <input id="pl_ds_wl_ips" class="text_pole margin0" type="text" style="flex:1 1 220px;" placeholder="${tLocale('允许 IP / 前缀，逗号分隔（如 127.0.0.1,192.168.1.）', 'Allowed IPs/prefixes (e.g. 127.0.0.1,192.168.1.)')}" />
+          </div>
+          <div class="pl-us-inline">
+            <input id="pl_ds_upstream_proxy" class="text_pole margin0" type="text" style="flex:1 1 180px;" placeholder="${tLocale('上游代理 URL（可选，如 http://127.0.0.1:7897 或 socks5://...）', 'Upstream proxy URL (optional, http:// or socks5://)')}" />
+            <label for="pl_ds_timeout" style="font-size:12px;">${tLocale('超时(秒)', 'Timeout(s)')}</label>
+            <input id="pl_ds_timeout" class="text_pole margin0" type="number" min="10" max="600" style="width:76px;" />
+          </div>
+          <div class="pl-us-inline">
+            <button id="pl_ds_save" class="menu_button margin0" type="submit">${tLocale('保存并热重启服务', 'Save & Hot-Restart')}</button>
+            <button id="pl_ds_restart" class="menu_button margin0" type="button">${tLocale('重启服务', 'Restart Server')}</button>
+            <button id="pl_ds_open_browser" class="menu_button margin0" type="button">${tLocale('在浏览器打开', 'Open in Browser')}</button>
+          </div>
+          <span id="pl_ds_cert_hint" class="pl-us-status" style="font-size:11px;"></span>
+        </form>
+      </div>
     `;
 
     const modeSelect = card.querySelector<HTMLSelectElement>('#pl_transport_mode')!;
@@ -396,6 +469,186 @@ export function installTransportUi(
     hostToggleBtn.addEventListener('click', () => {
       getHostApi()?.toggle?.();
     });
+
+    const tauriInvoke =
+      typeof (globalThis as any).__TAURI_INTERNALS__?.invoke === 'function'
+        ? (globalThis as any).__TAURI_INTERNALS__.invoke.bind((globalThis as any).__TAURI_INTERNALS__)
+        : typeof (globalThis as any).__TAURI__?.core?.invoke === 'function'
+          ? (globalThis as any).__TAURI__.core.invoke.bind((globalThis as any).__TAURI__.core)
+          : null;
+
+    if (tauriInvoke) {
+      const dsRow = card.querySelector<HTMLElement>('#pl_desktop_shell_row')!;
+      const dsStatus = card.querySelector<HTMLElement>('#pl_ds_status')!;
+      const dsUrls = card.querySelector<HTMLElement>('#pl_ds_urls')!;
+      const dsForm = card.querySelector<HTMLFormElement>('#pl_ds_form')!;
+      const dsEnabled = card.querySelector<HTMLInputElement>('#pl_ds_enabled')!;
+      const dsLan = card.querySelector<HTMLInputElement>('#pl_ds_lan')!;
+      const dsHttps = card.querySelector<HTMLInputElement>('#pl_ds_https')!;
+      const dsTrayWrap = card.querySelector<HTMLElement>('#pl_ds_tray_wrap')!;
+      const dsTray = card.querySelector<HTMLInputElement>('#pl_ds_tray')!;
+      const dsPort = card.querySelector<HTMLInputElement>('#pl_ds_port')!;
+      const dsHttpsMode = card.querySelector<HTMLSelectElement>('#pl_ds_https_mode')!;
+      const dsCustomBox = card.querySelector<HTMLElement>('#pl_ds_custom_cert_box')!;
+      const dsCertPath = card.querySelector<HTMLInputElement>('#pl_ds_cert_path')!;
+      const dsKeyPath = card.querySelector<HTMLInputElement>('#pl_ds_key_path')!;
+      const dsBasicAuth = card.querySelector<HTMLInputElement>('#pl_ds_basic_auth')!;
+      const dsWhitelist = card.querySelector<HTMLInputElement>('#pl_ds_whitelist')!;
+      const dsInvalidCerts = card.querySelector<HTMLInputElement>('#pl_ds_invalid_certs')!;
+      const dsAuthBox = card.querySelector<HTMLElement>('#pl_ds_auth_box')!;
+      const dsAuthUser = card.querySelector<HTMLInputElement>('#pl_ds_auth_user')!;
+      const dsAuthPass = card.querySelector<HTMLInputElement>('#pl_ds_auth_pass')!;
+      const dsWlBox = card.querySelector<HTMLElement>('#pl_ds_wl_box')!;
+      const dsWlIps = card.querySelector<HTMLInputElement>('#pl_ds_wl_ips')!;
+      const dsUpstreamProxy = card.querySelector<HTMLInputElement>('#pl_ds_upstream_proxy')!;
+      const dsTimeout = card.querySelector<HTMLInputElement>('#pl_ds_timeout')!;
+      const dsRestart = card.querySelector<HTMLButtonElement>('#pl_ds_restart')!;
+      const dsOpenBrowser = card.querySelector<HTMLButtonElement>('#pl_ds_open_browser')!;
+      const dsCertHint = card.querySelector<HTMLElement>('#pl_ds_cert_hint')!;
+      let currentLocalUrl = '';
+
+      const syncCustomVisibility = () => {
+        dsCustomBox.style.display = dsHttps.checked && dsHttpsMode.value === 'custom' ? 'flex' : 'none';
+        dsAuthBox.style.display = dsBasicAuth.checked ? 'flex' : 'none';
+        dsWlBox.style.display = dsWhitelist.checked ? 'flex' : 'none';
+      };
+      dsHttps.addEventListener('change', syncCustomVisibility);
+      dsHttpsMode.addEventListener('change', syncCustomVisibility);
+      dsBasicAuth.addEventListener('change', syncCustomVisibility);
+      dsWhitelist.addEventListener('change', syncCustomVisibility);
+
+      const renderDesktopState = (snap: any) => {
+        if (!snap?.unified && !snap?.desktop) return;
+        dsRow.style.display = 'flex';
+        dsTrayWrap.style.display = snap.desktop ? 'inline-flex' : 'none';
+        dsOpenBrowser.style.display = snap.desktop ? '' : 'none';
+        const cfg = snap.config || {};
+        const st = snap.status || {};
+        dsEnabled.checked = Boolean(cfg.server_enabled);
+        dsLan.checked = Boolean(cfg.listen_lan);
+        dsHttps.checked = Boolean(cfg.https_enabled);
+        dsTray.checked = Boolean(cfg.close_to_tray);
+        dsPort.value = String(cfg.port || 8080);
+        dsHttpsMode.value = cfg.https_mode === 'custom' ? 'custom' : 'self-signed';
+        dsCertPath.value = String(cfg.ssl_cert_path || '');
+        dsKeyPath.value = String(cfg.ssl_key_path || '');
+        dsBasicAuth.checked = Boolean(cfg.basic_auth_enabled);
+        dsAuthUser.value = String(cfg.basic_auth_username || '');
+        dsAuthPass.value = String(cfg.basic_auth_password || '');
+        dsWhitelist.checked = Boolean(cfg.whitelist_enabled);
+        dsWlIps.value = Array.isArray(cfg.whitelist_ips) ? cfg.whitelist_ips.join(', ') : '127.0.0.1, ::1';
+        dsInvalidCerts.checked = Boolean(cfg.accept_invalid_certs);
+        dsUpstreamProxy.value = String(cfg.upstream_proxy_url || '');
+        dsTimeout.value = String(cfg.request_timeout_secs || 120);
+        syncCustomVisibility();
+
+        currentLocalUrl = st.local_url || '';
+        dsOpenBrowser.disabled = !currentLocalUrl;
+
+        if (st.last_error) {
+          dsStatus.textContent = `${tLocale('启动失败', 'Failed')}: ${st.last_error}`;
+          dsStatus.className = 'pl-us-status pl-err';
+        } else if (st.running) {
+          const proto = st.https ? 'HTTPS' : 'HTTP';
+          const probed = st.active_port && st.requested_port && st.active_port !== st.requested_port
+            ? tLocale(`（原端口 ${st.requested_port} 占用，已顺延）`, ` (probed from ${st.requested_port})`)
+            : '';
+          dsStatus.textContent = `${proto} ${tLocale('运行中', 'Running')} :${st.active_port}${probed}`;
+          dsStatus.className = 'pl-us-status pl-ok';
+        } else {
+          dsStatus.textContent = tLocale('本地服务已停用（仅 WebView 内置源）', 'Local server disabled (WebView only)');
+          dsStatus.className = 'pl-us-status';
+        }
+
+        const urls: string[] = [];
+        if (st.local_url) urls.push(st.local_url);
+        if (Array.isArray(st.lan_urls)) {
+          for (const u of st.lan_urls) {
+            if (u && !urls.includes(u)) urls.push(u);
+          }
+        }
+        dsUrls.innerHTML = '';
+        for (const u of urls) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'menu_button margin0';
+          btn.style.fontSize = '11px';
+          btn.textContent = `${u} 📋`;
+          btn.title = tLocale('点击复制地址', 'Click to copy URL');
+          btn.addEventListener('click', () => {
+            void navigator.clipboard?.writeText(u);
+            dsCertHint.textContent = `${tLocale('已复制', 'Copied')}: ${u}`;
+          });
+          dsUrls.appendChild(btn);
+        }
+
+        dsCertHint.textContent = st.cert_path
+          ? `${tLocale('当前证书', 'Active cert')}: ${st.cert_path}`
+          : '';
+      };
+
+      void tauriInvoke('desktop_shell_get_state')
+        .then(renderDesktopState)
+        .catch(() => {});
+
+      dsForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const portNum = Math.max(1, Math.min(65535, Number(dsPort.value) || 8080));
+        dsStatus.textContent = tLocale('正在保存并热重启服务…', 'Saving & restarting…');
+        void tauriInvoke('desktop_shell_update_config', {
+          config: {
+            server_enabled: dsEnabled.checked,
+            port: portNum,
+            listen_lan: dsLan.checked,
+            https_enabled: dsHttps.checked,
+            https_mode: dsHttpsMode.value,
+            ssl_cert_path: dsCertPath.value.trim(),
+            ssl_key_path: dsKeyPath.value.trim(),
+            basic_auth_enabled: dsBasicAuth.checked,
+            basic_auth_username: dsAuthUser.value.trim(),
+            basic_auth_password: dsAuthPass.value,
+            whitelist_enabled: dsWhitelist.checked,
+            whitelist_ips: dsWlIps.value.split(',').map((x) => x.trim()).filter(Boolean),
+            upstream_proxy_url: dsUpstreamProxy.value.trim(),
+            accept_invalid_certs: dsInvalidCerts.checked,
+            request_timeout_secs: Math.max(10, Math.min(600, Number(dsTimeout.value) || 120)),
+            close_to_tray: dsTray.checked,
+          },
+        })
+          .then(renderDesktopState)
+          .catch((err: unknown) => {
+            dsStatus.textContent = `${tLocale('保存失败', 'Save failed')}: ${err instanceof Error ? err.message : String(err)}`;
+            dsStatus.className = 'pl-us-status pl-err';
+          });
+      });
+
+      dsRestart.addEventListener('click', () => {
+        dsStatus.textContent = tLocale('正在重启服务…', 'Restarting server…');
+        void tauriInvoke('desktop_shell_restart_server')
+          .then(renderDesktopState)
+          .catch((err: unknown) => {
+            dsStatus.textContent = `${tLocale('重启失败', 'Restart failed')}: ${err instanceof Error ? err.message : String(err)}`;
+            dsStatus.className = 'pl-us-status pl-err';
+          });
+      });
+
+      dsOpenBrowser.addEventListener('click', () => {
+        if (!currentLocalUrl) return;
+        void tauriInvoke('desktop_shell_open_external', { url: currentLocalUrl }).catch(() => {});
+      });
+
+      // Desktop reload shortcuts (F5 / Ctrl+R / Ctrl+Shift+R) matching Luker desktop shell
+      if (!(globalThis as any).__PL_DESKTOP_SHORTCUTS_BOUND__) {
+        (globalThis as any).__PL_DESKTOP_SHORTCUTS_BOUND__ = true;
+        window.addEventListener('keydown', (ev: KeyboardEvent) => {
+          if (ev.altKey || ev.metaKey) return;
+          if (ev.key === 'F5' || (ev.ctrlKey && ev.key.toLowerCase() === 'r')) {
+            ev.preventDefault();
+            window.location.reload();
+          }
+        });
+      }
+    }
 
     if (target.afterNode) {
       target.afterNode.after(card);

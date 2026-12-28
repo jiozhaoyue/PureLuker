@@ -8,6 +8,7 @@
  */
 import fs from 'node:fs';
 import http from 'node:http';
+import https from 'node:https';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -47,6 +48,9 @@ function parseArgs(argv) {
     dir: '',
     proxy: false,
     proxyPort: Number(process.env.PURELUKER_PROXY_PORT || 8787),
+    https: process.env.PURELUKER_HTTPS === '1' || process.env.PURELUKER_HTTPS === 'true',
+    cert: process.env.PURELUKER_SSL_CERT || '',
+    key: process.env.PURELUKER_SSL_KEY || '',
     help: false,
     license: false,
   };
@@ -55,6 +59,11 @@ function parseArgs(argv) {
     if (a === '-h' || a === '--help') opts.help = true;
     else if (a === '--license') opts.license = true;
     else if (a === '--proxy') opts.proxy = true;
+    else if (a === '--https') opts.https = true;
+    else if (a === '--cert' && argv[i + 1]) { opts.cert = path.resolve(argv[++i]); opts.https = true; }
+    else if (a.startsWith('--cert=')) { opts.cert = path.resolve(a.slice(7)); opts.https = true; }
+    else if (a === '--key' && argv[i + 1]) { opts.key = path.resolve(argv[++i]); opts.https = true; }
+    else if (a.startsWith('--key=')) { opts.key = path.resolve(a.slice(6)); opts.https = true; }
     else if (a === '--host' && argv[i + 1]) opts.host = argv[++i];
     else if (a.startsWith('--host=')) opts.host = a.slice(7);
     else if (a === '--port' && argv[i + 1]) opts.port = Number(argv[++i]);
@@ -104,7 +113,10 @@ if (opts.help) {
     '',
     'Options:',
     '  --host <ip>           Bind host (default: 127.0.0.1)',
-    '  --port <port>         HTTP port (default: 8080)',
+    '  --port <port>         HTTP/HTTPS port (default: 8080)',
+    '  --https               Enable HTTPS (requires --cert and --key PEM files)',
+    '  --cert <path>         TLS certificate PEM file path',
+    '  --key <path>          TLS private key PEM file path',
     '  --dir <path>          Custom static web root directory',
     '  --proxy               Also start bundled stateless CORS proxy (node)',
     '  --proxy-port <port>   CORS proxy port (default: 8787)',
@@ -151,7 +163,7 @@ if (opts.proxy) {
   });
 }
 
-const server = http.createServer((req, res) => {
+const requestHandler = (req, res) => {
   const rawPath = (req.url || '/').split('?')[0];
   let rel;
   try {
@@ -215,7 +227,24 @@ const server = http.createServer((req, res) => {
     'Cache-Control': rel.startsWith('_assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
   });
   fs.createReadStream(null, { fd, autoClose: true }).pipe(res);
-});
+};
+
+let server;
+if (opts.https) {
+  if (!opts.cert || !opts.key) {
+    console.error('--https requires --cert <cert.pem> and --key <key.pem>');
+    process.exit(2);
+  }
+  server = https.createServer(
+    {
+      cert: fs.readFileSync(opts.cert),
+      key: fs.readFileSync(opts.key),
+    },
+    requestHandler,
+  );
+} else {
+  server = http.createServer(requestHandler);
+}
 
 const shutdown = () => {
   try { proxyChild?.kill('SIGTERM'); } catch {}
@@ -228,7 +257,8 @@ server.listen(opts.port, opts.host, () => {
   const addr = server.address();
   const actualPort = typeof addr === 'object' && addr ? addr.port : opts.port;
   console.log(`[pureluker] Serving ${webRoot}`);
-  console.log(`[pureluker] Open:   http://${opts.host}:${actualPort}/`);
-  if (stRoot) console.log(`[pureluker] PureTavern (/st/): http://${opts.host}:${actualPort}/st/`);
+  const scheme = opts.https ? 'https' : 'http';
+  console.log(`[pureluker] Open:   ${scheme}://${opts.host}:${actualPort}/`);
+  if (stRoot) console.log(`[pureluker] PureTavern (/st/): ${scheme}://${opts.host}:${actualPort}/st/`);
   console.log('[pureluker] License: AGPL-3.0-only | Source: https://github.com/jiozhaoyue/PureLuker');
 });

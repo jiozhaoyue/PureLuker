@@ -107,6 +107,10 @@ function checkCargoDependenciesAndVersion() {
   console.log(`[rust-boundaries] Cargo direct deps (${deps.size}): ${[...deps].sort().join(', ')}`);
 }
 
+// Desktop-only static/TLS server & shell config modules may use std::fs and std::net::TcpListener
+// strictly for serving bundled assets and persisting shell-config.json / TLS PEM certs.
+const DESKTOP_SHELL_IO_FILES = new Set(['shell_config.rs', 'shell_server.rs']);
+
 function checkRustSourceRules() {
   const rsDir = path.join(SRC_TAURI, 'src');
   for (const file of fs.readdirSync(rsDir)) {
@@ -115,6 +119,12 @@ function checkRustSourceRules() {
     const text = fs.readFileSync(full, 'utf8');
     const stripped = text.replace(/\/\/.*$/gm, '');
     for (const [label, re] of FORBIDDEN_SOURCE_PATTERNS) {
+      if (
+        DESKTOP_SHELL_IO_FILES.has(file) &&
+        (label.startsWith('host filesystem IO') || label.startsWith('raw TCP listener'))
+      ) {
+        continue;
+      }
       if (re.test(stripped)) {
         failures.push(`src-tauri/src/${file} violates thin-shell boundary: ${label}`);
       }

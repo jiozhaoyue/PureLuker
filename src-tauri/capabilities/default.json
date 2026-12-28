@@ -13,6 +13,11 @@
     "allow-host-wv-close",
     "allow-host-wv-inject-script",
     "allow-host-wv-post-message",
-    "allow-host-wv-emit-host"
+    "allow-host-wv-emit-host",
+    "allow-desktop-shell-get-state",
+    "allow-desktop-shell-update-config",
+    "allow-desktop-shell-restart-server",
+    "allow-desktop-shell-open-external",
+    "allow-desktop-shell-get-lan-ips"
   ]
 }

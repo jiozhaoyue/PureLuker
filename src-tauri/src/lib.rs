@@ -7,6 +7,14 @@ use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
+mod shell_config;
+mod shell_server;
+#[cfg(not(mobile))]
+mod desktop_tray;
+
+use shell_config::{apply_cli_overrides, detect_lan_ipv4s, load_config, save_config, ShellConfig};
+use shell_server::{ShellServerStatus, UnifiedShellState};
+
 fn shared_http_client() -> &'static reqwest::Client {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     CLIENT.get_or_init(|| {
@@ -15,6 +23,21 @@ fn shared_http_client() -> &'static reqwest::Client {
             .build()
             .unwrap_or_else(|_| reqwest::Client::new())
     })
+}
+
+fn build_http_client_for_shell(cfg: &ShellConfig) -> Result<reqwest::Client, String> {
+    if cfg.upstream_proxy_url.is_empty() && !cfg.accept_invalid_certs {
+        return Ok(shared_http_client().clone());
+    }
+    let mut b = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(30))
+        .danger_accept_invalid_certs(cfg.accept_invalid_certs);
+    if !cfg.upstream_proxy_url.is_empty() {
+        let proxy = reqwest::Proxy::all(&cfg.upstream_proxy_url)
+            .map_err(|e| format!("invalid upstream proxy url: {e}"))?;
+        b = b.proxy(proxy);
+    }
+    b.build().map_err(|e| format!("failed to build http client: {e}"))
 }
 
 fn drain_valid_utf8(pending: &mut Vec<u8>) -> String {
@@ -148,13 +171,17 @@ fn build_headers(map: &Option<HashMap<String, String>>) -> HeaderMap {
 
 /// Thin-shell HTTP forwarder: zero provider/business logic in Rust.
 #[tauri::command]
-async fn pureluker_http_forward(req: ThinProxyRequest) -> Result<ThinProxyResponse, String> {
-    let client = shared_http_client();
+async fn pureluker_http_forward(
+    shell: tauri::State<'_, UnifiedShellState>,
+    req: ThinProxyRequest,
+) -> Result<ThinProxyResponse, String> {
+    let cfg = shell.config.lock().map_err(|_| "config lock poisoned".to_string())?.clone();
+    let client = build_http_client_for_shell(&cfg)?;
     let method = reqwest::Method::from_str(req.method.as_deref().unwrap_or("POST"))
         .map_err(|e| format!("invalid method: {e}"))?;
     let mut builder = client
         .request(method, &req.url)
-        .timeout(Duration::from_secs(120))
+        .timeout(Duration::from_secs(cfg.request_timeout_secs))
         .headers(build_headers(&req.headers));
     if let Some(b64) = req.body_base64 {
         builder = builder.body(decode_base64(&b64)?);
@@ -177,8 +204,13 @@ async fn pureluker_http_forward(req: ThinProxyRequest) -> Result<ThinProxyRespon
 
 /// Thin-shell SSE stream forwarder: emits `pureluker://stream` chunks back to the WebView.
 #[tauri::command]
-async fn pureluker_sse_forward(app: AppHandle, req: ThinProxyRequest) -> Result<u16, String> {
-    let client = shared_http_client();
+async fn pureluker_sse_forward(
+    app: AppHandle,
+    shell: tauri::State<'_, UnifiedShellState>,
+    req: ThinProxyRequest,
+) -> Result<u16, String> {
+    let cfg = shell.config.lock().map_err(|_| "config lock poisoned".to_string())?.clone();
+    let client = build_http_client_for_shell(&cfg)?;
     let method = reqwest::Method::from_str(req.method.as_deref().unwrap_or("POST"))
         .map_err(|e| format!("invalid method: {e}"))?;
     let mut builder = client.request(method, &req.url).headers(build_headers(&req.headers));
@@ -384,10 +416,126 @@ async fn host_wv_emit_host(app: AppHandle, id: String, payload: String) -> Resul
         .map_err(|e| e.to_string())
 }
 
+#[derive(Debug, Serialize)]
+pub struct UnifiedShellSnapshot {
+    pub unified: bool,
+    pub desktop: bool,
+    pub platform: &'static str,
+    pub config: ShellConfig,
+    pub status: ShellServerStatus,
+    pub lan_ips: Vec<String>,
+}
+
+fn current_platform() -> &'static str {
+    if cfg!(target_os = "android") {
+        "android"
+    } else if cfg!(target_os = "ios") {
+        "ios"
+    } else if cfg!(target_os = "macos") {
+        "macos"
+    } else if cfg!(target_os = "windows") {
+        "windows"
+    } else {
+        "linux"
+    }
+}
+
+#[tauri::command]
+async fn desktop_shell_get_state(
+    state: tauri::State<'_, UnifiedShellState>,
+) -> Result<UnifiedShellSnapshot, String> {
+    let config = state.config.lock().map_err(|_| "config lock poisoned".to_string())?.clone();
+    let status = state.status.lock().map_err(|_| "status lock poisoned".to_string())?.clone();
+    Ok(UnifiedShellSnapshot {
+        unified: true,
+        desktop: !cfg!(mobile),
+        platform: current_platform(),
+        config,
+        status,
+        lan_ips: detect_lan_ipv4s(),
+    })
+}
+
+#[tauri::command]
+async fn desktop_shell_update_config(
+    app: AppHandle,
+    state: tauri::State<'_, UnifiedShellState>,
+    config: ShellConfig,
+) -> Result<UnifiedShellSnapshot, String> {
+    let normalized = config.normalized();
+    save_config(&app, &normalized)?;
+    let status = state.apply_and_restart(&app, normalized.clone());
+    Ok(UnifiedShellSnapshot {
+        unified: true,
+        desktop: !cfg!(mobile),
+        platform: current_platform(),
+        config: normalized,
+        status,
+        lan_ips: detect_lan_ipv4s(),
+    })
+}
+
+#[tauri::command]
+async fn desktop_shell_restart_server(
+    app: AppHandle,
+    state: tauri::State<'_, UnifiedShellState>,
+) -> Result<UnifiedShellSnapshot, String> {
+    let cfg = state.config.lock().map_err(|_| "config lock poisoned".to_string())?.clone();
+    let status = state.apply_and_restart(&app, cfg.clone());
+    Ok(UnifiedShellSnapshot {
+        unified: true,
+        desktop: !cfg!(mobile),
+        platform: current_platform(),
+        config: cfg,
+        status,
+        lan_ips: detect_lan_ipv4s(),
+    })
+}
+
+#[tauri::command]
+async fn desktop_shell_open_external(url: String) -> Result<(), String> {
+    let parsed = url.parse::<tauri::Url>().map_err(|e| format!("invalid url: {e}"))?;
+    if parsed.scheme() != "http" && parsed.scheme() != "https" {
+        return Err("only http/https urls are permitted".into());
+    }
+    #[cfg(not(mobile))]
+    {
+        return open::that(parsed.as_str()).map_err(|e| format!("failed to open external url: {e}"));
+    }
+    #[cfg(mobile)]
+    {
+        Err("external browser open on mobile is handled via clipboard/window.open".into())
+    }
+}
+
+#[tauri::command]
+async fn desktop_shell_get_lan_ips() -> Result<Vec<String>, String> {
+    Ok(detect_lan_ipv4s())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .manage(MultiWvState::default())
+        .manage(UnifiedShellState::default())
+        .setup(|app| {
+            let handle = app.handle();
+            let cfg = apply_cli_overrides(load_config(handle));
+            let state = handle.state::<UnifiedShellState>();
+            let _ = state.apply_and_restart(handle, cfg);
+            #[cfg(not(mobile))]
+            {
+                let _ = desktop_tray::setup_tray(handle);
+            }
+            Ok(())
+        });
+
+    #[cfg(not(mobile))]
+    let builder = builder.on_window_event(|window, event| {
+        desktop_tray::handle_window_event(window, event);
+    });
+
+    builder
         .invoke_handler(tauri::generate_handler![
             pureluker_http_forward,
             pureluker_sse_forward,
@@ -397,7 +545,12 @@ pub fn run() {
             host_wv_close,
             host_wv_inject_script,
             host_wv_post_message,
-            host_wv_emit_host
+            host_wv_emit_host,
+            desktop_shell_get_state,
+            desktop_shell_update_config,
+            desktop_shell_restart_server,
+            desktop_shell_open_external,
+            desktop_shell_get_lan_ips
         ])
         .run(tauri::generate_context!())
         .expect("error while running PureLuker");

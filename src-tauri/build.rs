@@ -11,6 +11,11 @@ fn main() {
                 "host_wv_inject_script",
                 "host_wv_post_message",
                 "host_wv_emit_host",
+                "desktop_shell_get_state",
+                "desktop_shell_update_config",
+                "desktop_shell_restart_server",
+                "desktop_shell_open_external",
+                "desktop_shell_get_lan_ips",
             ]),
         ),
     )
