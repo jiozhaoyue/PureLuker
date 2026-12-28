@@ -21,6 +21,7 @@ export default defineConfig({
         nav: [
           { text: '首页', link: '/' },
           { text: '内置扩展与注入', link: '/pl-injections' },
+          { text: '安装包与分发渠道', link: '/packaging' },
           { text: '兼容性矩阵', link: '/CompatibilityMatrix' },
           { text: '宿主契约', link: '/FrontendHostContract' },
         ],
@@ -30,6 +31,7 @@ export default defineConfig({
             items: [
               { text: '概览与稳定脚本 URL', link: '/' },
               { text: 'PureLuker 内置扩展与注入说明', link: '/pl-injections' },
+              { text: '安装包与全平台分发渠道', link: '/packaging' },
               { text: '兼容性矩阵', link: '/CompatibilityMatrix' },
               { text: 'Frontend Host Contract', link: '/FrontendHostContract' },
             ],
@@ -49,6 +51,8 @@ export default defineConfig({
         nav: [
           { text: 'Home', link: '/en/' },
           { text: 'Built-in Injections', link: '/en/pl-injections' },
+              { text: 'Packages & Distribution Channels', link: '/en/packaging' },
+          { text: 'Packages & Channels', link: '/en/packaging' },
           { text: 'Compatibility Matrix', link: '/CompatibilityMatrix' },
           { text: 'Host Contract', link: '/FrontendHostContract' },
         ],

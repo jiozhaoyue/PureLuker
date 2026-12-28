@@ -1,0 +1,5 @@
+Types: deb
+URIs: https://jiozhaoyue.github.io/pureluker-repo/apt
+Suites: stable
+Components: main
+Trusted: yes

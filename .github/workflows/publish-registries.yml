@@ -36,11 +36,15 @@ jobs:
           node scripts/fetch-upstream.mjs --target=luker
           (cd .upstream && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
           node scripts/build.mjs --target=luker
+          node scripts/fetch-upstream.mjs --target=sillytavern
+          (cd .upstream-sillytavern && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
+          node scripts/build.mjs --target=sillytavern
       - name: Stage npm CLI package & verify tarball
         run: |
           set -euo pipefail
-          rm -rf packages/pureluker-cli/web packages/pureluker-cli/proxy
+          rm -rf packages/pureluker-cli/web packages/pureluker-cli/st packages/pureluker-cli/proxy
           cp -R dist/web packages/pureluker-cli/web
+          if [ -d dist/sillytavern ]; then cp -R dist/sillytavern packages/pureluker-cli/st; fi
           mkdir -p packages/pureluker-cli/proxy
           cp proxy/node/server.mjs packages/pureluker-cli/proxy/server.mjs
           cp LICENSE packages/pureluker-cli/LICENSE

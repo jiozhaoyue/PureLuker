@@ -1,4 +1,4 @@
-name: Reusable - Desktop Tauri 2 (6 Targets)
+name: Reusable - Desktop Tauri 2 (6 Targets + Full Linux Packages)
 
 on:
   workflow_call:
@@ -24,28 +24,40 @@ jobs:
             rust_target: ''
             args: ''
             name: linux-x64
+            arch: x86_64
+            nfpm_arch: amd64
           - os: ubuntu-24.04-arm
             rust_target: ''
             args: ''
             name: linux-arm64
+            arch: aarch64
+            nfpm_arch: arm64
           - os: windows-latest
             rust_target: ''
             args: ''
             name: windows-x64
+            arch: x64
+            nfpm_arch: ''
           - os: windows-latest
             rust_target: aarch64-pc-windows-msvc
             args: '--target aarch64-pc-windows-msvc'
             name: windows-arm64
+            arch: arm64
+            nfpm_arch: ''
           - os: macos-latest
             rust_target: aarch64-apple-darwin
             args: '--target aarch64-apple-darwin'
             name: macos-arm64
+            arch: aarch64
+            nfpm_arch: ''
           - os: macos-latest
             rust_target: x86_64-apple-darwin
             args: '--target x86_64-apple-darwin'
             name: macos-x64
+            arch: x64
+            nfpm_arch: ''
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -71,7 +83,7 @@ jobs:
             }
             fs.writeFileSync(p, JSON.stringify(cfg, null, 2) + '\n');
           "
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd427848d6e58f1 # stable
         with:
           targets: ${{ matrix.rust_target }}
       - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
@@ -81,7 +93,7 @@ jobs:
         if: startsWith(matrix.os, 'ubuntu')
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf rpm
       - name: Generate Tauri icons from rounded dark-plate cutout
         run: npx --yes @tauri-apps/cli@2 icon assets/icons/desktop-icon.png -o src-tauri/icons
       - name: Build Tauri desktop bundle (${{ inputs.target }} / ${{ matrix.name }})
@@ -102,6 +114,163 @@ jobs:
             fi
           fi
           npx --yes @tauri-apps/cli@2 build "${ARGS[@]}"
+      - name: Build extra Linux packages (Arch .pkg.tar.zst, Alpine .apk, Portable .tar.gz)
+        if: startsWith(matrix.os, 'ubuntu')
+        shell: bash
+        env:
+          TARGET_KEY: ${{ inputs.target }}
+          APP_VER: ${{ inputs.version }}
+          LINUX_ARCH: ${{ matrix.arch }}
+          NFPM_ARCH: ${{ matrix.nfpm_arch }}
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          if [ "$TARGET_KEY" = "sillytavern" ]; then
+            PRODUCT="PureTavern"
+            PKG_NAME="puretavern"
+            APP_ID="io.github.jiozhaoyue.puretavern"
+            DESC="Backend-free static Web/PWA and thin WebView shell for SillyTavern (AGPL-3.0-only)"
+          else
+            PRODUCT="PureLuker"
+            PKG_NAME="pureluker"
+            APP_ID="io.github.jiozhaoyue.pureluker"
+            DESC="Backend-free static Web/PWA and thin WebView shell for funnycups/Luker (AGPL-3.0-only)"
+          fi
+          BIN_PATH="src-tauri/target/release/pureluker"
+          test -x "$BIN_PATH"
+
+          NFPM_VER="2.41.1"
+          NFPM_ARCHIVE="nfpm_${NFPM_VER}_Linux_${LINUX_ARCH}.tar.gz"
+          curl -fsSL -m 15 --speed-limit 102400 --speed-time 15 "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VER}/${NFPM_ARCHIVE}" -o "/tmp/${NFPM_ARCHIVE}"
+          tar -xzf "/tmp/${NFPM_ARCHIVE}" -C /tmp nfpm
+          chmod +x /tmp/nfpm
+
+          STAGE_DIR="/tmp/pkg-stage-${PKG_NAME}"
+          rm -rf "$STAGE_DIR"
+          mkdir -p "$STAGE_DIR"
+          cp "$BIN_PATH" "$STAGE_DIR/${PKG_NAME}"
+          chmod 755 "$STAGE_DIR/${PKG_NAME}"
+          cp assets/icons/desktop-icon.png "$STAGE_DIR/${PKG_NAME}.png"
+          cp LICENSE "$STAGE_DIR/LICENSE"
+          cp THIRD_PARTY_NOTICES.txt "$STAGE_DIR/THIRD_PARTY_NOTICES.txt"
+          cp "packaging/flatpak/${APP_ID}.metainfo.xml" "$STAGE_DIR/${APP_ID}.metainfo.xml"
+
+          cat <<DESKTOP > "$STAGE_DIR/${PKG_NAME}.desktop"
+          [Desktop Entry]
+          Name=${PRODUCT}
+          Comment=${DESC}
+          Exec=/usr/bin/${PKG_NAME}
+          Icon=${PKG_NAME}
+          Type=Application
+          Categories=Utility;Network;
+          StartupWMClass=${PKG_NAME}
+          Terminal=false
+          DESKTOP
+
+          ARCH_VER="${APP_VER//-/.}"
+          cat <<NFPM > "$STAGE_DIR/nfpm-arch.yaml"
+          name: "${PKG_NAME}"
+          arch: "${NFPM_ARCH}"
+          platform: "linux"
+          version: "${ARCH_VER}"
+          release: "1"
+          section: "utils"
+          priority: "optional"
+          maintainer: "PureLuker Contributors <https://github.com/jiozhaoyue/PureLuker>"
+          description: "${DESC}"
+          homepage: "https://github.com/jiozhaoyue/PureLuker"
+          license: "AGPL-3.0-only"
+          depends:
+            - webkit2gtk-4.1
+            - gtk3
+            - libayatana-appindicator
+            - librsvg
+          contents:
+            - src: ${STAGE_DIR}/${PKG_NAME}
+              dst: /usr/bin/${PKG_NAME}
+              file_info:
+                mode: 0755
+            - src: ${STAGE_DIR}/${PKG_NAME}.desktop
+              dst: /usr/share/applications/${PKG_NAME}.desktop
+            - src: ${STAGE_DIR}/${PKG_NAME}.png
+              dst: /usr/share/icons/hicolor/512x512/apps/${PKG_NAME}.png
+            - src: ${STAGE_DIR}/${APP_ID}.metainfo.xml
+              dst: /usr/share/metainfo/${APP_ID}.metainfo.xml
+            - src: ${STAGE_DIR}/LICENSE
+              dst: /usr/share/licenses/${PKG_NAME}/LICENSE
+            - src: ${STAGE_DIR}/THIRD_PARTY_NOTICES.txt
+              dst: /usr/share/licenses/${PKG_NAME}/THIRD_PARTY_NOTICES.txt
+          NFPM
+          /tmp/nfpm package --config "$STAGE_DIR/nfpm-arch.yaml" --packager archlinux --target "out/${PRODUCT}-${APP_VER}-${LINUX_ARCH}.pkg.tar.zst"
+
+          ALPINE_VER="${APP_VER//-/_}"
+          cat <<NFPM_APK > "$STAGE_DIR/nfpm-alpine.yaml"
+          name: "${PKG_NAME}"
+          arch: "${NFPM_ARCH}"
+          platform: "linux"
+          version: "${ALPINE_VER}"
+          release: "0"
+          maintainer: "PureLuker Contributors <https://github.com/jiozhaoyue/PureLuker>"
+          description: "${DESC}"
+          homepage: "https://github.com/jiozhaoyue/PureLuker"
+          license: "AGPL-3.0-only"
+          depends:
+            - webkit2gtk-4.1
+            - gtk+3.0
+            - librsvg
+          contents:
+            - src: ${STAGE_DIR}/${PKG_NAME}
+              dst: /usr/bin/${PKG_NAME}
+              file_info:
+                mode: 0755
+            - src: ${STAGE_DIR}/${PKG_NAME}.desktop
+              dst: /usr/share/applications/${PKG_NAME}.desktop
+            - src: ${STAGE_DIR}/${PKG_NAME}.png
+              dst: /usr/share/icons/hicolor/512x512/apps/${PKG_NAME}.png
+            - src: ${STAGE_DIR}/${APP_ID}.metainfo.xml
+              dst: /usr/share/metainfo/${APP_ID}.metainfo.xml
+            - src: ${STAGE_DIR}/LICENSE
+              dst: /usr/share/licenses/${PKG_NAME}/LICENSE
+            - src: ${STAGE_DIR}/THIRD_PARTY_NOTICES.txt
+              dst: /usr/share/licenses/${PKG_NAME}/THIRD_PARTY_NOTICES.txt
+          NFPM_APK
+          /tmp/nfpm package --config "$STAGE_DIR/nfpm-alpine.yaml" --packager apk --target "out/${PRODUCT}-${APP_VER}-alpine-${LINUX_ARCH}.apk"
+
+          PORTABLE_DIR="/tmp/${PRODUCT}-${APP_VER}-linux-${LINUX_ARCH}"
+          rm -rf "$PORTABLE_DIR"
+          mkdir -p "$PORTABLE_DIR"
+          cp "$STAGE_DIR/${PKG_NAME}" "$PORTABLE_DIR/"
+          cp "$STAGE_DIR/${PKG_NAME}.desktop" "$PORTABLE_DIR/"
+          cp "$STAGE_DIR/${PKG_NAME}.png" "$PORTABLE_DIR/"
+          cp "$STAGE_DIR/${APP_ID}.metainfo.xml" "$PORTABLE_DIR/"
+          cp LICENSE THIRD_PARTY_NOTICES.txt "$PORTABLE_DIR/"
+          cat <<'INST' > "$PORTABLE_DIR/install.sh"
+          #!/usr/bin/env bash
+          set -euo pipefail
+          PREFIX="${PREFIX:-$HOME/.local}"
+          DIR="$(cd "$(dirname "$0")" && pwd)"
+          BIN="$(find "$DIR" -maxdepth 1 -type f -executable \( -name pureluker -o -name puretavern \) | head -n1)"
+          NAME="$(basename "$BIN")"
+          install -Dm755 "$BIN" "$PREFIX/bin/$NAME"
+          install -Dm644 "$DIR/${NAME}.png" "$PREFIX/share/icons/hicolor/512x512/apps/${NAME}.png"
+          sed "s|Exec=/usr/bin/${NAME}|Exec=${PREFIX}/bin/${NAME}|g" "$DIR/${NAME}.desktop" > "/tmp/${NAME}.desktop"
+          install -Dm644 "/tmp/${NAME}.desktop" "$PREFIX/share/applications/${NAME}.desktop"
+          install -Dm644 "$DIR/LICENSE" "$PREFIX/share/licenses/${NAME}/LICENSE"
+          install -Dm644 "$DIR/THIRD_PARTY_NOTICES.txt" "$PREFIX/share/licenses/${NAME}/THIRD_PARTY_NOTICES.txt"
+          echo "Installed ${NAME} to ${PREFIX}/bin/${NAME}"
+          INST
+          cat <<'UNINST' > "$PORTABLE_DIR/uninstall.sh"
+          #!/usr/bin/env bash
+          set -euo pipefail
+          PREFIX="${PREFIX:-$HOME/.local}"
+          for NAME in pureluker puretavern; do
+            rm -f "$PREFIX/bin/$NAME" "$PREFIX/share/applications/${NAME}.desktop" "$PREFIX/share/icons/hicolor/512x512/apps/${NAME}.png"
+            rm -rf "$PREFIX/share/licenses/${NAME}"
+          done
+          echo "Uninstalled from ${PREFIX}"
+          UNINST
+          chmod +x "$PORTABLE_DIR/install.sh" "$PORTABLE_DIR/uninstall.sh"
+          tar -C /tmp -czf "out/${PRODUCT}-${APP_VER}-linux-${LINUX_ARCH}.tar.gz" "$(basename "$PORTABLE_DIR")"
       - name: Stage desktop artifacts (exclude build helper AppImages)
         shell: bash
         run: |

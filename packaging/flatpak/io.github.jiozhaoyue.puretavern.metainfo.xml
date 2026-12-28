@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.jiozhaoyue.puretavern</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>AGPL-3.0-only</project_license>
+  <name>PureTavern</name>
+  <summary>Backend-free static Web/PWA and thin WebView shell for SillyTavern</summary>
+  <description>
+    <p>PureTavern runs upstream SillyTavern client-side with IndexedDB VFS, standard CORS APIs, and thin multi-platform shells.</p>
+  </description>
+  <launchable type="desktop-id">io.github.jiozhaoyue.puretavern.desktop</launchable>
+  <url type="homepage">https://github.com/jiozhaoyue/PureLuker</url>
+  <url type="bugtracker">https://github.com/jiozhaoyue/PureLuker/issues</url>
+  <url type="vcs-browser">https://github.com/jiozhaoyue/PureLuker</url>
+  <developer id="io.github.jiozhaoyue">
+    <name>PureLuker Contributors</name>
+  </developer>
+  <content_rating type="oars-1.1" />
+  <releases>
+    <release version="0.1.0-rc.3" date="2026-12-23" />
+  </releases>
+</component>

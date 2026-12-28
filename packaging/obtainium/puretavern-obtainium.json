@@ -1,0 +1,7 @@
+{
+  "id": "io.github.jiozhaoyue.puretavern",
+  "url": "https://github.com/jiozhaoyue/PureLuker",
+  "author": "jiozhaoyue",
+  "name": "PureTavern",
+  "additionalSettings": "{\"includePrereleases\":true,\"apkFilterRegEx\":\"PureTavern-.*-android-arm64\\\\.apk$\",\"verifyLatestTag\":true,\"about\":\"AGPL-3.0-only. Corresponding source: https://github.com/jiozhaoyue/PureLuker. Latest asset: PureTavern-0.1.0-rc.3-android-arm64.apk\"}"
+}

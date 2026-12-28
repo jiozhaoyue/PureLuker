@@ -1,0 +1,9 @@
+apiVersion: v2
+name: pureluker
+description: Backend-free static Web/PWA container for PureLuker & PureTavern (AGPL-3.0-only)
+type: application
+version: 0.1.0-rc.3
+appVersion: "0.1.0-rc.3"
+home: https://github.com/jiozhaoyue/PureLuker
+sources:
+  - https://github.com/jiozhaoyue/PureLuker

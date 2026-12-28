@@ -99,6 +99,20 @@ jobs:
       target: sillytavern
       version: ${{ needs.prepare.outputs.version }}
 
+  flatpak:
+    needs: [prepare, desktop]
+    uses: ./.github/workflows/_flatpak.yml
+    with:
+      target: luker
+      version: ${{ needs.prepare.outputs.version }}
+
+  flatpak-st:
+    needs: [prepare, desktop-st]
+    uses: ./.github/workflows/_flatpak.yml
+    with:
+      target: sillytavern
+      version: ${{ needs.prepare.outputs.version }}
+
   mobile:
     needs: [prepare, web-bundle]
     uses: ./.github/workflows/_mobile-tauri.yml
@@ -153,7 +167,7 @@ jobs:
       reuse_singlefile: true
 
   publish-release:
-    needs: [prepare, web-bundle, web-bundle-st, docker, desktop, desktop-st, mobile, mobile-st, vscode, browser-ext, harmony, mapp-luker, mapp-sillytavern]
+    needs: [prepare, web-bundle, web-bundle-st, docker, desktop, desktop-st, flatpak, flatpak-st, mobile, mobile-st, vscode, browser-ext, harmony, mapp-luker, mapp-sillytavern]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -170,6 +184,11 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           pattern: desktop-*
+          merge-multiple: true
+          path: release-assets
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: flatpak-*
           merge-multiple: true
           path: release-assets
       - uses: actions/download-artifact@v4

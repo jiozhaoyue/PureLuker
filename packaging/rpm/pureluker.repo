@@ -1,0 +1,5 @@
+[pureluker]
+name=PureLuker & PureTavern Repository
+baseurl=https://jiozhaoyue.github.io/pureluker-repo/rpm/$basearch
+enabled=1
+gpgcheck=0

@@ -1,0 +1,1 @@
+PureLuker runs upstream funnycups/Luker completely client-side with an IndexedDB virtual filesystem, standard CORS APIs, and thin multi-platform shells. Complete corresponding source code is published under AGPL-3.0-only at https://github.com/jiozhaoyue/PureLuker.

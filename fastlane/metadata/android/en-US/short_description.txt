@@ -1,0 +1,1 @@
+Backend-free static Web/PWA and thin WebView shell for Luker (AGPL-3.0-only).

@@ -1,0 +1,1 @@
+PureLuker 以纯前端 IndexedDB VFS 与标准 CORS API 在客户端完整运行 Luker / SillyTavern，提供免后端多端薄壳。完整源码依 AGPL-3.0-only 开源于 https://github.com/jiozhaoyue/PureLuker。

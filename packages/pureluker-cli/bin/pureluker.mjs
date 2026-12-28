@@ -80,6 +80,14 @@ function resolveWebRoot(explicitDir) {
   return staged;
 }
 
+function resolveStRoot() {
+  const staged = path.join(pkgRoot, 'st');
+  if (fs.existsSync(path.join(staged, 'index.html'))) return staged;
+  const repoDist = path.resolve(pkgRoot, '..', '..', 'dist', 'sillytavern');
+  if (fs.existsSync(path.join(repoDist, 'index.html'))) return repoDist;
+  return null;
+}
+
 function resolveProxyScript() {
   const staged = path.join(pkgRoot, 'proxy', 'server.mjs');
   if (fs.existsSync(staged)) return staged;
@@ -124,6 +132,7 @@ if (!Number.isInteger(opts.port) || opts.port < 0 || opts.port > 65535) {
 }
 
 const webRoot = resolveWebRoot(opts.dir);
+const stRoot = resolveStRoot();
 if (!fs.existsSync(path.join(webRoot, 'index.html'))) {
   console.error(`Static web bundle not found at: ${webRoot}\nRun "npm run build" in the PureLuker repository or pass --dir <path>.`);
   process.exit(1);
@@ -157,9 +166,20 @@ const server = http.createServer((req, res) => {
     res.end('Bad Request');
     return;
   }
-  if (!rel || rel.endsWith('/')) rel += 'index.html';
-  const resolvedRoot = path.resolve(webRoot);
-  let filePath = path.resolve(resolvedRoot, rel);
+  let activeRoot = webRoot;
+  let subRel = rel;
+  if (stRoot && (rel === 'st' || rel.startsWith('st/'))) {
+    if (rel === 'st') {
+      res.writeHead(302, { Location: '/st/' });
+      res.end();
+      return;
+    }
+    activeRoot = stRoot;
+    subRel = rel.slice(3);
+  }
+  if (!subRel || subRel.endsWith('/')) subRel += 'index.html';
+  const resolvedRoot = path.resolve(activeRoot);
+  let filePath = path.resolve(resolvedRoot, subRel);
   const relCheck = path.relative(resolvedRoot, filePath);
   if (relCheck.startsWith('..') || path.isAbsolute(relCheck)) {
     res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
@@ -209,5 +229,6 @@ server.listen(opts.port, opts.host, () => {
   const actualPort = typeof addr === 'object' && addr ? addr.port : opts.port;
   console.log(`[pureluker] Serving ${webRoot}`);
   console.log(`[pureluker] Open:   http://${opts.host}:${actualPort}/`);
+  if (stRoot) console.log(`[pureluker] PureTavern (/st/): http://${opts.host}:${actualPort}/st/`);
   console.log('[pureluker] License: AGPL-3.0-only | Source: https://github.com/jiozhaoyue/PureLuker');
 });

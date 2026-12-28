@@ -1,0 +1,7 @@
+PRGNAM="pureluker-bin"
+VERSION="0.1.0-rc.3"
+HOMEPAGE="https://github.com/jiozhaoyue/PureLuker"
+DOWNLOAD="https://github.com/jiozhaoyue/PureLuker/releases/download/v0.1.0-rc.3/PureLuker-0.1.0-rc.3-linux-x86_64.tar.gz"
+DOWNLOAD_x86_64="https://github.com/jiozhaoyue/PureLuker/releases/download/v0.1.0-rc.3/PureLuker-0.1.0-rc.3-linux-x86_64.tar.gz"
+REQUIRES="webkit2gtk"
+MAINTAINER="PureLuker Contributors"

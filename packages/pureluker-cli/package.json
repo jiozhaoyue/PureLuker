@@ -11,6 +11,7 @@
     "bin",
     "proxy",
     "web",
+    "st",
     "LICENSE",
     "THIRD_PARTY_NOTICES.txt",
     "README.md"

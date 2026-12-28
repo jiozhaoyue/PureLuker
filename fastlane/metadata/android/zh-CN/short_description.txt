@@ -1,0 +1,1 @@
+纯前端免后端 Luker 静态 Web/PWA 与全平台薄壳（AGPL-3.0-only）。

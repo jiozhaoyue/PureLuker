@@ -1,0 +1,103 @@
+name: Reusable - Flatpak Bundle (Linux x86_64 & aarch64)
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+      target:
+        required: false
+        type: string
+        default: 'luker'
+
+permissions:
+  contents: read
+
+jobs:
+  flatpak:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            arch: x86_64
+            desktop_artifact: linux-x64
+          - os: ubuntu-24.04-arm
+            arch: aarch64
+            desktop_artifact: linux-arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: desktop-${{ inputs.target }}-${{ matrix.desktop_artifact }}
+          path: /tmp/desktop-in
+      - name: Install flatpak toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y --noninteractive flathub org.gnome.Platform//47 org.gnome.Sdk//47
+      - name: Build single-file Flatpak bundle
+        shell: bash
+        env:
+          TARGET_KEY: ${{ inputs.target }}
+          APP_VER: ${{ inputs.version }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          if [ "$TARGET_KEY" = "sillytavern" ]; then
+            PRODUCT="PureTavern"
+            PKG_NAME="puretavern"
+            APP_ID="io.github.jiozhaoyue.puretavern"
+          else
+            PRODUCT="PureLuker"
+            PKG_NAME="pureluker"
+            APP_ID="io.github.jiozhaoyue.pureluker"
+          fi
+          mkdir -p /tmp/fp-src out
+          TARBALL="$(find /tmp/desktop-in -maxdepth 1 -name "${PRODUCT}-*-linux-${ARCH}.tar.gz" | head -n1)"
+          test -f "$TARBALL"
+          tar -xzf "$TARBALL" -C /tmp/fp-src --strip-components=1
+
+          cat <<EOF > /tmp/fp-build.yml
+          app-id: ${APP_ID}
+          runtime: org.gnome.Platform
+          runtime-version: '47'
+          sdk: org.gnome.Sdk
+          command: ${PKG_NAME}
+          finish-args:
+            - --share=ipc
+            - --share=network
+            - --socket=wayland
+            - --socket=fallback-x11
+            - --device=dri
+          modules:
+            - name: ${PKG_NAME}
+              buildsystem: simple
+              build-commands:
+                - install -Dm755 ${PKG_NAME} /app/bin/${PKG_NAME}
+                - install -Dm644 ${PKG_NAME}.png /app/share/icons/hicolor/512x512/apps/${APP_ID}.png
+                - sed "s|Icon=${PKG_NAME}|Icon=${APP_ID}|g; s|Exec=/usr/bin/${PKG_NAME}|Exec=${PKG_NAME}|g" ${PKG_NAME}.desktop > /tmp/${APP_ID}.desktop
+                - install -Dm644 /tmp/${APP_ID}.desktop /app/share/applications/${APP_ID}.desktop
+                - install -Dm644 ${APP_ID}.metainfo.xml /app/share/metainfo/${APP_ID}.metainfo.xml
+                - install -Dm644 LICENSE /app/share/licenses/${APP_ID}/LICENSE
+                - install -Dm644 THIRD_PARTY_NOTICES.txt /app/share/licenses/${APP_ID}/THIRD_PARTY_NOTICES.txt
+              sources:
+                - type: dir
+                  path: /tmp/fp-src
+          EOF
+
+          flatpak-builder --user --force-clean --repo=/tmp/fp-repo /tmp/fp-builddir /tmp/fp-build.yml
+          flatpak build-bundle /tmp/fp-repo "out/${PRODUCT}-${APP_VER}-${ARCH}.flatpak" "${APP_ID}" --arch="${ARCH}"
+          ls -lh out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flatpak-${{ inputs.target }}-${{ matrix.arch }}
+          path: out/*.flatpak
+          if-no-files-found: error
+          retention-days: 7

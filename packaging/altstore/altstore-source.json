@@ -1,7 +1,7 @@
 {
   "name": "PureLuker",
   "identifier": "io.github.jiozhaoyue.pureluker.source",
-  "subtitle": "Open-source thin WebView shell for funnycups/Luker (AGPL-3.0-only)",
+  "subtitle": "Open-source thin WebView shells for Luker & SillyTavern (AGPL-3.0-only)",
   "description": "Corresponding source: https://github.com/jiozhaoyue/PureLuker (upstream funnycups/Luker @ v2.10.0). Unsigned sideload IPA only.",
   "website": "https://jiozhaoyue.github.io/PureLuker/",
   "sourceURL": "https://jiozhaoyue.github.io/PureLuker/altstore-source.json",
@@ -19,6 +19,26 @@
           "date": "2026-12-23",
           "localizedDescription": "Release v0.1.0-rc.3 (upstream funnycups/Luker v2.10.0).",
           "downloadURL": "https://github.com/jiozhaoyue/PureLuker/releases/download/v0.1.0-rc.3/PureLuker-0.1.0-rc.3-ios-unsigned.ipa"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {}
+      }
+    },
+    {
+      "name": "PureTavern",
+      "bundleIdentifier": "io.github.jiozhaoyue.puretavern",
+      "developerName": "PureLuker Contributors",
+      "subtitle": "Backend-free SillyTavern thin shell (AGPL-3.0-only)",
+      "localizedDescription": "Pure frontend, backend-free Web/PWA shell for SillyTavern. Source code: https://github.com/jiozhaoyue/PureLuker",
+      "iconURL": "https://raw.githubusercontent.com/jiozhaoyue/PureLuker/v0.1.0-rc.3/assets/icons/ios-light-1024.png",
+      "versions": [
+        {
+          "version": "0.1.0-rc.3",
+          "date": "2026-12-23",
+          "localizedDescription": "Release v0.1.0-rc.3 (PureTavern target).",
+          "downloadURL": "https://github.com/jiozhaoyue/PureLuker/releases/download/v0.1.0-rc.3/PureTavern-0.1.0-rc.3-ios-unsigned.ipa"
         }
       ],
       "appPermissions": {

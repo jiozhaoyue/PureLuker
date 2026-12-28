@@ -1,0 +1,26 @@
+pkgbase = puretavern-bin
+	pkgdesc = Backend-free static Web/PWA and thin WebView shell for SillyTavern (AGPL-3.0-only)
+	pkgver = 0.1.0_rc.3
+	pkgrel = 1
+	url = https://github.com/jiozhaoyue/PureLuker
+	arch = x86_64
+	arch = aarch64
+	license = AGPL-3.0-only
+	depends = fuse2
+	depends = glibc
+	depends = zlib
+	provides = puretavern
+	conflicts = puretavern
+	options = !strip
+	source = LICENSE-v0.1.0-rc.3::https://raw.githubusercontent.com/jiozhaoyue/PureLuker/v0.1.0-rc.3/LICENSE
+	source = THIRD_PARTY_NOTICES-v0.1.0-rc.3.txt::https://raw.githubusercontent.com/jiozhaoyue/PureLuker/v0.1.0-rc.3/THIRD_PARTY_NOTICES.txt
+	source = puretavern-v0.1.0-rc.3.png::https://raw.githubusercontent.com/jiozhaoyue/PureLuker/v0.1.0-rc.3/assets/icons/desktop-icon.png
+	sha256sums = SKIP
+	sha256sums = SKIP
+	sha256sums = SKIP
+	source_x86_64 = https://github.com/jiozhaoyue/PureLuker/releases/download/v0.1.0-rc.3/PureTavern_0.1.0-rc.3_amd64.AppImage
+	sha256sums_x86_64 = SKIP
+	source_aarch64 = https://github.com/jiozhaoyue/PureLuker/releases/download/v0.1.0-rc.3/PureTavern_0.1.0-rc.3_aarch64.AppImage
+	sha256sums_aarch64 = SKIP
+
+pkgname = puretavern-bin

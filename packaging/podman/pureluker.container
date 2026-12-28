@@ -1,0 +1,14 @@
+[Unit]
+Description=PureLuker / PureTavern Static Web Container (AGPL-3.0-only)
+After=network-online.target
+
+[Container]
+Image=ghcr.io/jiozhaoyue/pureluker:latest
+PublishPort=127.0.0.1:8080:8080
+AutoUpdate=registry
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target
