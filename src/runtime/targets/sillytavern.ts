@@ -13,10 +13,12 @@ if (typeof (globalThis as any).clearImmediate !== 'function') {
 
 import { initConfig } from '../../../.upstream-sillytavern/src/config-init.js';
 import type { BootedBackend } from './luker.js';
+import { readMultiUserConfig, writeMultiUserConfig, applySafeModeIfRequested, restoreSafeModeBackup, hasSafeModeBackup } from './runtime-config-helpers.js';
 
 export async function bootSillyTavernBackend(opts: {
   dbName: string;
   overlayFiles: Record<string, string>;
+  onVaultLocked?: (helpers: { unlock: (passphrase: string) => Promise<boolean>; wipe: () => Promise<void> }) => Promise<void>;
 }): Promise<BootedBackend> {
   const decodedOverlay: Record<string, Uint8Array> = {};
   for (const [p, b64] of Object.entries(opts.overlayFiles)) {
@@ -24,6 +26,25 @@ export async function bootSillyTavernBackend(opts: {
   }
   vfs.mountReadOnlyFiles(decodedOverlay);
   await vfs.hydrate(opts.dbName);
+  if (vfs.getVaultStatus() === 'locked') {
+    if (typeof opts.onVaultLocked === 'function') {
+      await opts.onVaultLocked({
+        unlock: async (passphrase: string) => {
+          try {
+            await vfs.unlockVault(passphrase);
+            return vfs.getVaultStatus() === 'unlocked';
+          } catch {
+            return false;
+          }
+        },
+        wipe: async () => {
+          await vfs.wipeVault();
+        },
+      });
+    } else {
+      throw new Error('PURELUKER_VAULT_LOCKED');
+    }
+  }
 
   const dataRoot = '/app/data';
   if (!vfs.existsSync(dataRoot)) vfs.mkdirSync(dataRoot, { recursive: true });
@@ -42,7 +63,7 @@ export async function bootSillyTavernBackend(opts: {
     enableKeepAlive: true,
     whitelistMode: false,
     basicAuthMode: false,
-    enableUserAccounts: false,
+    enableUserAccounts: readMultiUserConfig(vfs, '/app/config.yaml').enableUserAccounts,
     disableCsrf: true,
     enableCorsProxy: true,
     requestProxyEnabled: false,
@@ -79,6 +100,7 @@ export async function bootSillyTavernBackend(opts: {
     const seedPath = vfs.existsSync('/app/default/content/settings.json') ? '/app/default/content/settings.json' : null;
     vfs.writeFileSync(defaultSettingsPath, seedPath ? vfs.readFileSync(seedPath) : '{}');
   }
+  const safeModeActive = applySafeModeIfRequested(vfs, defaultSettingsPath);
   const qrDir = '/app/data/default-user/QuickReplies';
   if (!vfs.existsSync(qrDir)) vfs.mkdirSync(qrDir, { recursive: true });
   const qrFiles = (vfs.readdirSync(qrDir) as string[]).filter((f) => f.endsWith('.json'));
@@ -138,6 +160,32 @@ export async function bootSillyTavernBackend(opts: {
   const pluginReports = await loadBrowserServerPlugins(app as any, '/app/plugins');
   app.get('/api/pureluker/plugins', (_req: any, res: any) => {
     res.json({ plugins: pluginReports });
+  });
+  app.get('/api/pureluker/multi-user-config', (_req: any, res: any) => {
+    res.json({
+      ...readMultiUserConfig(vfs, cliArgs.configPath),
+      activeRuntimeEnabled: Boolean(cliArgs.enableUserAccounts),
+      safeModeActive,
+      hasSafeModeBackup: hasSafeModeBackup(vfs),
+      vaultStatus: vfs.getVaultStatus(),
+    });
+  });
+  app.post('/api/pureluker/multi-user-config', async (req: any, res: any) => {
+    const updated = writeMultiUserConfig(
+      vfs,
+      {
+        enableUserAccounts: typeof req.body?.enableUserAccounts === 'boolean' ? req.body.enableUserAccounts : undefined,
+        enableDiscreetLogin: typeof req.body?.enableDiscreetLogin === 'boolean' ? req.body.enableDiscreetLogin : undefined,
+      },
+      cliArgs.configPath,
+    );
+    await vfs.flush();
+    res.json({ ...updated, requiresReload: true });
+  });
+  app.post('/api/pureluker/safe-mode/restore', async (_req: any, res: any) => {
+    const restored = restoreSafeModeBackup(vfs, defaultSettingsPath);
+    await vfs.flush();
+    res.json({ restored, requiresReload: restored });
   });
   app.use(routeErrorsMod.routeErrorMiddleware);
 

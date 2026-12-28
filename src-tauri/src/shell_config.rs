@@ -1,10 +1,15 @@
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Manager};
 
 pub const DEFAULT_PORT: u16 = 8080;
 pub const PORT_PROBE_COUNT: u16 = 50;
+
+static CUSTOM_CONFIG_DIR_CLI: OnceLock<Option<PathBuf>> = OnceLock::new();
+static SAFE_MODE_CLI: OnceLock<bool> = OnceLock::new();
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -24,12 +29,25 @@ pub struct ShellConfig {
     pub basic_auth_password: String,
     pub whitelist_enabled: bool,
     pub whitelist_ips: Vec<String>,
+    // Gated LAN CORS reverse proxy (/__pureluker_cors)
+    pub lan_cors_proxy_enabled: bool,
+    pub allow_private_upstream: bool,
     // Upstream HTTP/SSE forwarder controls
     pub upstream_proxy_url: String,
     pub accept_invalid_certs: bool,
     pub request_timeout_secs: u64,
+    pub custom_user_agent: String,
+    // TT-style outbound endpoint authorization gate
+    pub endpoint_guard_enabled: bool,
+    pub allowed_outbound_hosts: Vec<String>,
+    // Unified UI & keep-alive controls
+    pub webview_zoom: f64,
+    pub wake_lock_enabled: bool,
+    pub open_external_links_in_browser: bool,
     // Desktop-only UX (gracefully ignored on mobile)
     pub close_to_tray: bool,
+    pub auto_start: bool,
+    pub start_minimized: bool,
 }
 
 impl Default for ShellConfig {
@@ -47,10 +65,20 @@ impl Default for ShellConfig {
             basic_auth_password: String::new(),
             whitelist_enabled: false,
             whitelist_ips: vec!["127.0.0.1".to_string(), "::1".to_string()],
+            lan_cors_proxy_enabled: false,
+            allow_private_upstream: false,
             upstream_proxy_url: String::new(),
             accept_invalid_certs: false,
             request_timeout_secs: 120,
+            custom_user_agent: String::new(),
+            endpoint_guard_enabled: false,
+            allowed_outbound_hosts: Vec::new(),
+            webview_zoom: 1.0,
+            wake_lock_enabled: false,
+            open_external_links_in_browser: true,
             close_to_tray: cfg!(not(any(target_os = "linux", target_os = "android", target_os = "ios"))),
+            auto_start: false,
+            start_minimized: false,
         }
     }
 }
@@ -67,7 +95,12 @@ impl ShellConfig {
         self.ssl_key_path = self.ssl_key_path.trim().to_string();
         self.basic_auth_username = self.basic_auth_username.trim().to_string();
         self.upstream_proxy_url = self.upstream_proxy_url.trim().to_string();
+        self.custom_user_agent = self.custom_user_agent.trim().to_string();
         self.request_timeout_secs = self.request_timeout_secs.clamp(10, 600);
+        if !self.webview_zoom.is_finite() {
+            self.webview_zoom = 1.0;
+        }
+        self.webview_zoom = self.webview_zoom.clamp(0.5, 2.5);
         self.whitelist_ips = self
             .whitelist_ips
             .into_iter()
@@ -77,6 +110,14 @@ impl ShellConfig {
         if self.whitelist_ips.is_empty() {
             self.whitelist_ips = vec!["127.0.0.1".to_string(), "::1".to_string()];
         }
+        self.allowed_outbound_hosts = self
+            .allowed_outbound_hosts
+            .into_iter()
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| !s.is_empty())
+            .collect();
+        self.allowed_outbound_hosts.sort();
+        self.allowed_outbound_hosts.dedup();
         self
     }
 
@@ -87,9 +128,76 @@ impl ShellConfig {
             "127.0.0.1"
         }
     }
+
+    /// True if at least one network-layer access gate (Basic Auth or IP Whitelist) is active.
+    pub fn has_lan_security_gate(&self) -> bool {
+        (self.basic_auth_enabled && !self.basic_auth_username.is_empty()) || self.whitelist_enabled
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WindowGeometry {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+    pub maximized: bool,
+}
+
+fn cli_custom_config_dir() -> Option<PathBuf> {
+    CUSTOM_CONFIG_DIR_CLI
+        .get_or_init(|| {
+            let args: Vec<String> = std::env::args().skip(1).collect();
+            let mut i = 0;
+            while i < args.len() {
+                if let Some(val) = args[i].strip_prefix("--config-dir=") {
+                    if !val.trim().is_empty() {
+                        return Some(PathBuf::from(val.trim()));
+                    }
+                } else if args[i] == "--config-dir" && i + 1 < args.len() {
+                    let val = args[i + 1].trim();
+                    if !val.is_empty() {
+                        return Some(PathBuf::from(val));
+                    }
+                }
+                i += 1;
+            }
+            None
+        })
+        .clone()
+}
+
+pub fn cli_safe_mode_requested() -> bool {
+    *SAFE_MODE_CLI.get_or_init(|| std::env::args().skip(1).any(|a| a == "--safe-mode"))
+}
+
+pub fn detect_portable_dir() -> Option<PathBuf> {
+    #[cfg(not(mobile))]
+    {
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(parent) = exe.parent() {
+                let flag_file = parent.join("portable.flag");
+                let portable_dir = parent.join("portable");
+                if flag_file.is_file() || portable_dir.is_dir() {
+                    return Some(parent.join("pureluker-portable-data"));
+                }
+            }
+        }
+    }
+    None
+}
+
+pub fn is_portable_mode() -> bool {
+    detect_portable_dir().is_some()
 }
 
 pub fn config_dir(app: &AppHandle) -> PathBuf {
+    if let Some(cli_dir) = cli_custom_config_dir() {
+        return cli_dir;
+    }
+    if let Some(p_dir) = detect_portable_dir() {
+        return p_dir;
+    }
     app.path()
         .app_config_dir()
         .unwrap_or_else(|_| std::env::temp_dir().join("pureluker-shell"))
@@ -101,6 +209,54 @@ pub fn config_file_path(app: &AppHandle) -> PathBuf {
 
 pub fn certs_dir(app: &AppHandle) -> PathBuf {
     config_dir(app).join("certs")
+}
+
+pub fn window_state_path(app: &AppHandle) -> PathBuf {
+    config_dir(app).join("window-state.json")
+}
+
+pub fn launch_history_path(app: &AppHandle) -> PathBuf {
+    config_dir(app).join("launch-history.json")
+}
+
+/// Records current startup timestamp; triggers TT-style Safe Mode when >= 5 launches occur within 180s.
+pub fn record_launch_and_check_safe_mode(app: &AppHandle) -> bool {
+    if cli_safe_mode_requested() {
+        return true;
+    }
+    let path = launch_history_path(app);
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let mut timestamps: Vec<u64> = fs::read_to_string(&path)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default();
+    timestamps.retain(|&t| now.saturating_sub(t) <= 180);
+    timestamps.push(now);
+    let triggered = timestamps.len() >= 5;
+    if triggered {
+        timestamps.clear();
+    }
+    let _ = ensure_parent_dir(&path);
+    if let Ok(json) = serde_json::to_string(&timestamps) {
+        let _ = fs::write(&path, json);
+    }
+    triggered
+}
+
+pub fn load_window_geometry(app: &AppHandle) -> Option<WindowGeometry> {
+    let raw = fs::read_to_string(window_state_path(app)).ok()?;
+    serde_json::from_str::<WindowGeometry>(&raw).ok()
+}
+
+pub fn save_window_geometry(app: &AppHandle, geom: &WindowGeometry) {
+    let path = window_state_path(app);
+    let _ = ensure_parent_dir(&path);
+    if let Ok(json) = serde_json::to_string_pretty(geom) {
+        let _ = fs::write(&path, json);
+    }
 }
 
 pub fn load_config(app: &AppHandle) -> ShellConfig {
@@ -137,6 +293,8 @@ pub fn apply_cli_overrides(mut cfg: ShellConfig) -> ShellConfig {
             cfg.https_enabled = true;
         } else if a == "--accept-invalid-certs" {
             cfg.accept_invalid_certs = true;
+        } else if a == "--start-minimized" {
+            cfg.start_minimized = true;
         } else if let Some(val) = a.strip_prefix("--port=") {
             if let Ok(p) = val.parse::<u16>() {
                 if p > 0 {
@@ -184,6 +342,12 @@ pub fn apply_cli_overrides(mut cfg: ShellConfig) -> ShellConfig {
             cfg.whitelist_ips = val.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
         } else if let Some(val) = a.strip_prefix("--proxy=") {
             cfg.upstream_proxy_url = val.to_string();
+        } else if let Some(val) = a.strip_prefix("--zoom=") {
+            if let Ok(z) = val.parse::<f64>() {
+                cfg.webview_zoom = z;
+            }
+        } else if let Some(val) = a.strip_prefix("--user-agent=") {
+            cfg.custom_user_agent = val.to_string();
         }
         i += 1;
     }

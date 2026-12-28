@@ -2,7 +2,9 @@
   "$schema": "https://schema.tauri.app/config/2",
   "identifier": "default",
   "description": "Default capability for PureLuker main WebView shell",
-  "windows": ["main"],
+  "windows": [
+    "main"
+  ],
   "permissions": [
     "core:default",
     "allow-pureluker-http-forward",
@@ -18,6 +20,11 @@
     "allow-desktop-shell-update-config",
     "allow-desktop-shell-restart-server",
     "allow-desktop-shell-open-external",
-    "allow-desktop-shell-get-lan-ips"
+    "allow-desktop-shell-get-lan-ips",
+    "allow-desktop-shell-get-logs",
+    "allow-desktop-shell-clear-logs",
+    "allow-desktop-shell-allow-outbound-host",
+    "allow-desktop-shell-set-zoom",
+    "allow-desktop-shell-get-ca-cert-pem"
   ]
 }

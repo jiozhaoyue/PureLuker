@@ -10,6 +10,7 @@ import {
   listGitHubExtensionBranchesViaCorsApi,
 } from '../shims/github-archive-installer.js';
 import * as path from '../shims/path.js';
+import { readMultiUserConfig, writeMultiUserConfig, applySafeModeIfRequested, restoreSafeModeBackup, hasSafeModeBackup } from './runtime-config-helpers.js';
 
 if (!(globalThis as any).global) (globalThis as any).global = globalThis;
 if (typeof (globalThis as any).setImmediate !== 'function') {
@@ -39,6 +40,7 @@ function hasCorsTransportAvailable(): boolean {
 export async function bootLukerBackend(opts: {
   dbName: string;
   overlayFiles: Record<string, string>;
+  onVaultLocked?: (helpers: { unlock: (passphrase: string) => Promise<boolean>; wipe: () => Promise<void> }) => Promise<void>;
 }): Promise<BootedBackend> {
   const decodedOverlay: Record<string, Uint8Array> = {};
   for (const [p, b64] of Object.entries(opts.overlayFiles)) {
@@ -46,6 +48,25 @@ export async function bootLukerBackend(opts: {
   }
   vfs.mountReadOnlyFiles(decodedOverlay);
   await vfs.hydrate(opts.dbName);
+  if (vfs.getVaultStatus() === 'locked') {
+    if (typeof opts.onVaultLocked === 'function') {
+      await opts.onVaultLocked({
+        unlock: async (passphrase: string) => {
+          try {
+            await vfs.unlockVault(passphrase);
+            return vfs.getVaultStatus() === 'unlocked';
+          } catch {
+            return false;
+          }
+        },
+        wipe: async () => {
+          await vfs.wipeVault();
+        },
+      });
+    } else {
+      throw new Error('PURELUKER_VAULT_LOCKED');
+    }
+  }
 
   const dataRoot = '/app/data';
   if (!vfs.existsSync(dataRoot)) vfs.mkdirSync(dataRoot, { recursive: true });
@@ -68,7 +89,7 @@ export async function bootLukerBackend(opts: {
     backupsPath: '/app/backups',
     whitelistMode: false,
     basicAuthMode: false,
-    enableUserAccounts: false,
+    enableUserAccounts: readMultiUserConfig(vfs, '/app/config.yaml').enableUserAccounts,
     disableCsrf: true,
     disableCsrfProtection: true,
   };
@@ -134,6 +155,7 @@ export async function bootLukerBackend(opts: {
     }
   }
 
+  const safeModeActive = applySafeModeIfRequested(vfs, defaultSettingsPath);
   // Guarantee default user avatar exists inside default-user/User Avatars/ for /thumbnail?type=persona
   const defaultUserAvatarDst = '/app/data/default-user/User Avatars/user-default.png';
   if (!vfs.existsSync(defaultUserAvatarDst)) {
@@ -307,6 +329,32 @@ export async function bootLukerBackend(opts: {
   const pluginReports = await loadBrowserServerPlugins(app as any, cliArgs.serverPluginsPath);
   app.get('/api/pureluker/plugins', (_req: any, res: any) => {
     res.json({ plugins: pluginReports });
+  });
+  app.get('/api/pureluker/multi-user-config', (_req: any, res: any) => {
+    res.json({
+      ...readMultiUserConfig(vfs, cliArgs.configPath),
+      activeRuntimeEnabled: Boolean(cliArgs.enableUserAccounts),
+      safeModeActive,
+      hasSafeModeBackup: hasSafeModeBackup(vfs),
+      vaultStatus: vfs.getVaultStatus(),
+    });
+  });
+  app.post('/api/pureluker/multi-user-config', async (req: any, res: any) => {
+    const updated = writeMultiUserConfig(
+      vfs,
+      {
+        enableUserAccounts: typeof req.body?.enableUserAccounts === 'boolean' ? req.body.enableUserAccounts : undefined,
+        enableDiscreetLogin: typeof req.body?.enableDiscreetLogin === 'boolean' ? req.body.enableDiscreetLogin : undefined,
+      },
+      cliArgs.configPath,
+    );
+    await vfs.flush();
+    res.json({ ...updated, requiresReload: true });
+  });
+  app.post('/api/pureluker/safe-mode/restore', async (_req: any, res: any) => {
+    const restored = restoreSafeModeBackup(vfs, defaultSettingsPath);
+    await vfs.flush();
+    res.json({ restored, requiresReload: restored });
   });
   apply404Middleware();
 

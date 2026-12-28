@@ -16,6 +16,11 @@ fn main() {
                 "desktop_shell_restart_server",
                 "desktop_shell_open_external",
                 "desktop_shell_get_lan_ips",
+                "desktop_shell_get_logs",
+                "desktop_shell_clear_logs",
+                "desktop_shell_allow_outbound_host",
+                "desktop_shell_set_zoom",
+                "desktop_shell_get_ca_cert_pem",
             ]),
         ),
     )

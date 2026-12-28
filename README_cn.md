@@ -53,6 +53,13 @@ PureLuker 与 Luker 及 [SillyTavern](https://github.com/SillyTavern/SillyTavern
 
 覆盖静态 Web/PWA、Docker 镜像（`ghcr.io/jiozhaoyue/pureluker`）、桌面端（Tauri）、VS Code 扩展及移动端（Android / iOS / 鸿蒙）。注：如需配合第三方 Chrome/Edge/Firefox 浏览器扩展使用，请在真实浏览器中运行 PureLuker（桌面/移动端 WebView 不支持加载浏览器扩展）。
 
+### 统一壳、多用户工作区与本地静态加密
+
+- **桌面与手机统一壳（Tauri v2）** — 内嵌纯 Rust HTTP/HTTPS 服务（`rustls` + 持久化自签 Root CA `/__pureluker_ca.crt` 与局域网 IP 变更自动重签叶子证书）、端口占用自动顺延、局域网 `0.0.0.0` 共享、HTTP Basic 认证、IP 白名单、受控局域网 CORS 反代（`/__pureluker_cors`）、出站端点白名单守卫、上游 HTTP/SOCKS5 代理、界面缩放与自定义 User-Agent、200 条访问/错误日志抽屉、桌面托盘/开机自启/窗口状态记忆/便携模式（`portable.flag` 或 `--config-dir`），以及 Android 原生前台服务防休眠 WakeLock。
+- **本地多用户工作区与安全模式** — 在**用户设置 → PureLuker 运行时与数据**一键开启原版 `/login` 登录页、隐身登录与按用户隔离目录；安全模式（`--safe-mode`、`?safe_mode=1` 或 180 秒内连续启动 5 次触发）自动备份 `settings.json` 并停用第三方扩展与自定义 CSS，支持一键恢复。
+- **可选本地 AES-GCM 静态加密保险库** — 默认关闭；开启后采用 WebCrypto 信封加密（PBKDF2-SHA256 + 256-bit DEK + SHA-256 哈希键名），支持毫秒级改密重封装与空闲自动锁定；解锁后对所有扩展与标准快照保持 100% 透明兼容。
+
+
 ## 快速开始
 
 - **网页直连（即开即用）** — 直接访问 [jiozhaoyue.github.io/PureLuker](https://jiozhaoyue.github.io/PureLuker/)。

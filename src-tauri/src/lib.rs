@@ -12,8 +12,9 @@ mod shell_server;
 #[cfg(not(mobile))]
 mod desktop_tray;
 
-use shell_config::{apply_cli_overrides, detect_lan_ipv4s, load_config, save_config, ShellConfig};
-use shell_server::{ShellServerStatus, UnifiedShellState};
+use shell_config::{apply_cli_overrides, config_dir, detect_lan_ipv4s, is_portable_mode, load_config, record_launch_and_check_safe_mode, save_config, ShellConfig};
+use shell_server::{read_ca_cert_pem, ShellLogEntry, ShellServerStatus, UnifiedShellState};
+use std::sync::atomic::Ordering;
 
 fn shared_http_client() -> &'static reqwest::Client {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
@@ -38,6 +39,25 @@ fn build_http_client_for_shell(cfg: &ShellConfig) -> Result<reqwest::Client, Str
         b = b.proxy(proxy);
     }
     b.build().map_err(|e| format!("failed to build http client: {e}"))
+}
+
+
+fn check_outbound_endpoint_guard(cfg: &ShellConfig, url: &str) -> Result<(), String> {
+    if !cfg.endpoint_guard_enabled {
+        return Ok(());
+    }
+    let parsed = reqwest::Url::parse(url).map_err(|e| format!("invalid url: {e}"))?;
+    let host = parsed.host_str().unwrap_or("").to_ascii_lowercase();
+    if host.is_empty() || host == "localhost" || host == "127.0.0.1" || host == "::1" {
+        return Ok(());
+    }
+    let allowed = cfg.allowed_outbound_hosts.iter().any(|h| {
+        h == "*" || h == &host || (h.starts_with("*.") && host.ends_with(&h[1..]))
+    });
+    if !allowed {
+        return Err(format!("PURELUKER_ENDPOINT_AUTH_REQUIRED:{host}"));
+    }
+    Ok(())
 }
 
 fn drain_valid_utf8(pending: &mut Vec<u8>) -> String {
@@ -176,6 +196,7 @@ async fn pureluker_http_forward(
     req: ThinProxyRequest,
 ) -> Result<ThinProxyResponse, String> {
     let cfg = shell.config.lock().map_err(|_| "config lock poisoned".to_string())?.clone();
+    check_outbound_endpoint_guard(&cfg, &req.url)?;
     let client = build_http_client_for_shell(&cfg)?;
     let method = reqwest::Method::from_str(req.method.as_deref().unwrap_or("POST"))
         .map_err(|e| format!("invalid method: {e}"))?;
@@ -210,6 +231,7 @@ async fn pureluker_sse_forward(
     req: ThinProxyRequest,
 ) -> Result<u16, String> {
     let cfg = shell.config.lock().map_err(|_| "config lock poisoned".to_string())?.clone();
+    check_outbound_endpoint_guard(&cfg, &req.url)?;
     let client = build_http_client_for_shell(&cfg)?;
     let method = reqwest::Method::from_str(req.method.as_deref().unwrap_or("POST"))
         .map_err(|e| format!("invalid method: {e}"))?;
@@ -421,6 +443,9 @@ pub struct UnifiedShellSnapshot {
     pub unified: bool,
     pub desktop: bool,
     pub platform: &'static str,
+    pub portable_mode: bool,
+    pub safe_mode: bool,
+    pub config_dir: String,
     pub config: ShellConfig,
     pub status: ShellServerStatus,
     pub lan_ips: Vec<String>,
@@ -440,20 +465,48 @@ fn current_platform() -> &'static str {
     }
 }
 
+fn apply_desktop_runtime_prefs(app: &AppHandle, cfg: &ShellConfig) {
+    #[cfg(not(mobile))]
+    {
+        if let Some(win) = app.get_webview_window("main") {
+            let _ = win.set_zoom(cfg.webview_zoom);
+        }
+        use tauri_plugin_autostart::ManagerExt;
+        let autostart = app.autolaunch();
+        if cfg.auto_start {
+            let _ = autostart.enable();
+        } else {
+            let _ = autostart.disable();
+        }
+    }
+    #[cfg(mobile)]
+    {
+        let _ = (app, cfg);
+    }
+}
+
+fn build_snapshot(app: &AppHandle, state: &UnifiedShellState, config: ShellConfig, status: ShellServerStatus) -> UnifiedShellSnapshot {
+    UnifiedShellSnapshot {
+        unified: true,
+        desktop: !cfg!(mobile),
+        platform: current_platform(),
+        portable_mode: is_portable_mode(),
+        safe_mode: state.safe_mode.load(Ordering::SeqCst),
+        config_dir: config_dir(app).to_string_lossy().to_string(),
+        config,
+        status,
+        lan_ips: detect_lan_ipv4s(),
+    }
+}
+
 #[tauri::command]
 async fn desktop_shell_get_state(
+    app: AppHandle,
     state: tauri::State<'_, UnifiedShellState>,
 ) -> Result<UnifiedShellSnapshot, String> {
     let config = state.config.lock().map_err(|_| "config lock poisoned".to_string())?.clone();
     let status = state.status.lock().map_err(|_| "status lock poisoned".to_string())?.clone();
-    Ok(UnifiedShellSnapshot {
-        unified: true,
-        desktop: !cfg!(mobile),
-        platform: current_platform(),
-        config,
-        status,
-        lan_ips: detect_lan_ipv4s(),
-    })
+    Ok(build_snapshot(&app, &state, config, status))
 }
 
 #[tauri::command]
@@ -463,16 +516,13 @@ async fn desktop_shell_update_config(
     config: ShellConfig,
 ) -> Result<UnifiedShellSnapshot, String> {
     let normalized = config.normalized();
+    if normalized.lan_cors_proxy_enabled && normalized.listen_lan && !normalized.has_lan_security_gate() {
+        return Err("局域网模式下开启 CORS 反代必须至少开启 Basic Auth 或 IP 白名单之一".into());
+    }
     save_config(&app, &normalized)?;
+    apply_desktop_runtime_prefs(&app, &normalized);
     let status = state.apply_and_restart(&app, normalized.clone());
-    Ok(UnifiedShellSnapshot {
-        unified: true,
-        desktop: !cfg!(mobile),
-        platform: current_platform(),
-        config: normalized,
-        status,
-        lan_ips: detect_lan_ipv4s(),
-    })
+    Ok(build_snapshot(&app, &state, normalized, status))
 }
 
 #[tauri::command]
@@ -482,14 +532,7 @@ async fn desktop_shell_restart_server(
 ) -> Result<UnifiedShellSnapshot, String> {
     let cfg = state.config.lock().map_err(|_| "config lock poisoned".to_string())?.clone();
     let status = state.apply_and_restart(&app, cfg.clone());
-    Ok(UnifiedShellSnapshot {
-        unified: true,
-        desktop: !cfg!(mobile),
-        platform: current_platform(),
-        config: cfg,
-        status,
-        lan_ips: detect_lan_ipv4s(),
-    })
+    Ok(build_snapshot(&app, &state, cfg, status))
 }
 
 #[tauri::command]
@@ -513,22 +556,101 @@ async fn desktop_shell_get_lan_ips() -> Result<Vec<String>, String> {
     Ok(detect_lan_ipv4s())
 }
 
+#[tauri::command]
+async fn desktop_shell_get_logs(
+    state: tauri::State<'_, UnifiedShellState>,
+) -> Result<Vec<ShellLogEntry>, String> {
+    Ok(state.get_logs())
+}
+
+#[tauri::command]
+async fn desktop_shell_clear_logs(
+    state: tauri::State<'_, UnifiedShellState>,
+) -> Result<(), String> {
+    state.clear_logs();
+    Ok(())
+}
+
+#[tauri::command]
+async fn desktop_shell_allow_outbound_host(
+    app: AppHandle,
+    state: tauri::State<'_, UnifiedShellState>,
+    host: String,
+) -> Result<Vec<String>, String> {
+    let clean = host.trim().to_ascii_lowercase();
+    if clean.is_empty() {
+        return Err("host cannot be empty".into());
+    }
+    let mut cfg = state.config.lock().map_err(|_| "config lock poisoned".to_string())?.clone();
+    if !cfg.allowed_outbound_hosts.contains(&clean) {
+        cfg.allowed_outbound_hosts.push(clean.clone());
+    }
+    cfg = cfg.normalized();
+    save_config(&app, &cfg)?;
+    if let Ok(mut guard) = state.config.lock() {
+        *guard = cfg.clone();
+    }
+    state.log("info", format!("Allowed outbound endpoint host: {clean}"));
+    Ok(cfg.allowed_outbound_hosts)
+}
+
+#[tauri::command]
+async fn desktop_shell_set_zoom(
+    app: AppHandle,
+    state: tauri::State<'_, UnifiedShellState>,
+    zoom: f64,
+) -> Result<f64, String> {
+    let clamped = if zoom.is_finite() { zoom.clamp(0.5, 2.5) } else { 1.0 };
+    let mut cfg = state.config.lock().map_err(|_| "config lock poisoned".to_string())?.clone();
+    cfg.webview_zoom = clamped;
+    save_config(&app, &cfg)?;
+    if let Ok(mut guard) = state.config.lock() {
+        *guard = cfg.clone();
+    }
+    #[cfg(not(mobile))]
+    {
+        if let Some(win) = app.get_webview_window("main") {
+            let _ = win.set_zoom(clamped);
+        }
+    }
+    Ok(clamped)
+}
+
+#[tauri::command]
+async fn desktop_shell_get_ca_cert_pem(app: AppHandle) -> Result<String, String> {
+    read_ca_cert_pem(&app)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default()
         .manage(MultiWvState::default())
-        .manage(UnifiedShellState::default())
-        .setup(|app| {
-            let handle = app.handle();
-            let cfg = apply_cli_overrides(load_config(handle));
-            let state = handle.state::<UnifiedShellState>();
-            let _ = state.apply_and_restart(handle, cfg);
-            #[cfg(not(mobile))]
-            {
-                let _ = desktop_tray::setup_tray(handle);
-            }
-            Ok(())
-        });
+        .manage(UnifiedShellState::default());
+
+    #[cfg(not(mobile))]
+    let builder = builder.plugin(tauri_plugin_autostart::init(
+        tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+        None,
+    ));
+
+    let builder = builder.setup(|app| {
+        let handle = app.handle();
+        let safe_mode = record_launch_and_check_safe_mode(handle);
+        let cfg = apply_cli_overrides(load_config(handle));
+        let state = handle.state::<UnifiedShellState>();
+        state.safe_mode.store(safe_mode, Ordering::SeqCst);
+        if safe_mode {
+            state.log("warn", "Safe Mode activated (rapid crash loop or --safe-mode flag)");
+        }
+        let _ = state.apply_and_restart(handle, cfg.clone());
+        apply_desktop_runtime_prefs(handle, &cfg);
+        #[cfg(not(mobile))]
+        {
+            let _ = desktop_tray::setup_tray(handle);
+            desktop_tray::restore_window_state(handle, cfg.start_minimized);
+        }
+        Ok(())
+    });
 
     #[cfg(not(mobile))]
     let builder = builder.on_window_event(|window, event| {
@@ -550,7 +672,12 @@ pub fn run() {
             desktop_shell_update_config,
             desktop_shell_restart_server,
             desktop_shell_open_external,
-            desktop_shell_get_lan_ips
+            desktop_shell_get_lan_ips,
+            desktop_shell_get_logs,
+            desktop_shell_clear_logs,
+            desktop_shell_allow_outbound_host,
+            desktop_shell_set_zoom,
+            desktop_shell_get_ca_cert_pem
         ])
         .run(tauri::generate_context!())
         .expect("error while running PureLuker");

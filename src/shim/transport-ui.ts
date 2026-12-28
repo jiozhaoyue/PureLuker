@@ -8,6 +8,7 @@ import type { RemoteBackendClient } from './remote-backend-client.js';
 import type { NativeBackendClient } from './native-backend-client.js';
 import type { HostSyncApi } from './host-sync.js';
 import { tLocale } from './i18n.js';
+import { applyShellRuntimePreferences, getIdleAutoLockMinutes, setIdleAutoLockMinutes } from './shell-overlays.js';
 import {
   detectActiveCorsTransport,
   getConfiguredProxy,
@@ -224,6 +225,58 @@ export function installTransportUi(
         <span id="pl_sync_status" class="pl-us-status" role="status" aria-live="polite" style="margin-top:4px;"></span>
       </div>
 
+      <div id="pl_multiuser_row" class="luker-us-row" data-us-item data-us-keywords="multi user account login discreet safe mode 多用户 账号 登录 隐身 安全模式" style="flex-direction:column;align-items:stretch;">
+        <div class="pl-us-inline" style="justify-content:space-between;">
+          <span class="luker-us-row-title">${tLocale('本地多用户工作区与安全模式', 'Local Multi-User Workspaces & Safe Mode')}</span>
+          <span id="pl_mu_status" class="pl-us-status"></span>
+        </div>
+        <div class="pl-us-inline" style="margin-top:6px;gap:10px;">
+          <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer;">
+            <input id="pl_mu_enabled" type="checkbox" />
+            <span>${tLocale('启用多用户登录界面', 'Enable Multi-User Login UI')}</span>
+          </label>
+          <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer;">
+            <input id="pl_mu_discreet" type="checkbox" />
+            <span>${tLocale('隐身登录（隐藏用户列表）', 'Discreet Login')}</span>
+          </label>
+          <button id="pl_mu_save" class="menu_button margin0" type="button">${tLocale('保存并刷新', 'Save & Reload')}</button>
+        </div>
+        <div id="pl_safemode_bar" class="pl-us-inline" style="display:none;margin-top:6px;padding:6px 8px;border-radius:6px;background:rgba(158,106,3,0.18);border:1px solid rgba(242,204,96,0.35);">
+          <span id="pl_safemode_label" style="font-size:12px;color:#f2cc60;flex:1;">${tLocale('检测到安全模式配置快照，可一键恢复扩展与自定义 CSS。', 'Safe Mode settings snapshot available to restore extensions & custom CSS.')}</span>
+          <button id="pl_safemode_restore" class="menu_button margin0" type="button">${tLocale('一键恢复快照', 'Restore Snapshot')}</button>
+        </div>
+      </div>
+
+      <div id="pl_vault_row" class="luker-us-row" data-us-item data-us-keywords="vault encrypt aes gcm passphrase lock 加密 保险库 口令 锁定" style="flex-direction:column;align-items:stretch;">
+        <div class="pl-us-inline" style="justify-content:space-between;">
+          <span class="luker-us-row-title">${tLocale('本地静态加密保险库（AES-GCM，默认关闭）', 'Local At-Rest Encryption Vault (AES-GCM, Default Off)')}</span>
+          <span id="pl_vault_status" class="pl-us-status"></span>
+        </div>
+        <div id="pl_vault_enable_box" class="pl-us-inline" style="margin-top:6px;">
+          <input id="pl_vault_pass" class="text_pole margin0" type="password" autocomplete="new-password" style="flex:1 1 130px;" placeholder="${tLocale('设置保险库口令（至少 4 位）', 'Set vault passphrase (min 4 chars)')}" />
+          <input id="pl_vault_pass2" class="text_pole margin0" type="password" autocomplete="new-password" style="flex:1 1 130px;" placeholder="${tLocale('确认口令', 'Confirm passphrase')}" />
+          <button id="pl_vault_enable_btn" class="menu_button margin0" type="button">${tLocale('启用加密', 'Enable Vault')}</button>
+        </div>
+        <div id="pl_vault_active_box" style="display:none;flex-direction:column;gap:6px;margin-top:6px;">
+          <div class="pl-us-inline">
+            <label for="pl_vault_idle" style="font-size:12px;">${tLocale('空闲自动锁定', 'Idle Auto-Lock')}</label>
+            <select id="pl_vault_idle" class="text_pole margin0" style="width:auto;">
+              <option value="0">${tLocale('关闭', 'Off')}</option>
+              <option value="15">${tLocale('15 分钟', '15 min')}</option>
+              <option value="30">${tLocale('30 分钟', '30 min')}</option>
+              <option value="60">${tLocale('60 分钟', '60 min')}</option>
+            </select>
+            <button id="pl_vault_lock_now" class="menu_button margin0" type="button">${tLocale('立即锁定', 'Lock Now')}</button>
+            <button id="pl_vault_disable_btn" class="menu_button margin0" type="button">${tLocale('解密回退明文', 'Disable Encryption')}</button>
+          </div>
+          <div class="pl-us-inline">
+            <input id="pl_vault_new_pass" class="text_pole margin0" type="password" autocomplete="new-password" style="flex:1 1 150px;" placeholder="${tLocale('新口令（毫秒级改密重封装）', 'New passphrase (instant re-wrap)')}" />
+            <button id="pl_vault_rekey_btn" class="menu_button margin0" type="button">${tLocale('修改口令', 'Change Passphrase')}</button>
+          </div>
+        </div>
+        <span id="pl_vault_msg" class="pl-us-status" style="margin-top:4px;font-size:11px;"></span>
+      </div>
+
       <div id="pl_desktop_shell_row" class="luker-us-row" data-us-item data-us-keywords="desktop mobile shell port https ssl tls lan tray auth whitelist proxy 桌面 手机 壳 端口 证书 局域网 托盘 认证 白名单 代理" style="display:none;flex-direction:column;align-items:stretch;">
         <div class="pl-us-inline" style="justify-content:space-between;">
           <span class="luker-us-row-title">${tLocale('统一壳服务、HTTPS 与安全（桌面 / 手机）', 'Unified Shell Server, HTTPS & Security (Desktop / Mobile)')}</span>
@@ -288,12 +341,64 @@ export function installTransportUi(
             <label for="pl_ds_timeout" style="font-size:12px;">${tLocale('超时(秒)', 'Timeout(s)')}</label>
             <input id="pl_ds_timeout" class="text_pole margin0" type="number" min="10" max="600" style="width:76px;" />
           </div>
+          <div class="pl-us-inline" style="gap:10px;">
+            <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer;">
+              <input id="pl_ds_cors_proxy" type="checkbox" />
+              <span>${tLocale('局域网 CORS 反代 (/__pureluker_cors)', 'LAN CORS Proxy (/__pureluker_cors)')}</span>
+            </label>
+            <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer;">
+              <input id="pl_ds_private_up" type="checkbox" />
+              <span>${tLocale('允许反代内网目标', 'Allow Private Upstreams')}</span>
+            </label>
+            <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer;">
+              <input id="pl_ds_wakelock" type="checkbox" />
+              <span>${tLocale('防休眠保活 (WakeLock)', 'Keep-Alive WakeLock')}</span>
+            </label>
+          </div>
+          <div class="pl-us-inline" style="gap:10px;">
+            <label id="pl_ds_autostart_wrap" style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer;">
+              <input id="pl_ds_autostart" type="checkbox" />
+              <span>${tLocale('开机自启', 'Launch at Login')}</span>
+            </label>
+            <label id="pl_ds_startmin_wrap" style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer;">
+              <input id="pl_ds_startmin" type="checkbox" />
+              <span>${tLocale('启动最小化到托盘', 'Start Minimized')}</span>
+            </label>
+            <label id="pl_ds_extlink_wrap" style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer;">
+              <input id="pl_ds_extlink" type="checkbox" />
+              <span>${tLocale('外链在系统浏览器打开', 'Open External Links in Browser')}</span>
+            </label>
+            <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer;">
+              <input id="pl_ds_ep_guard" type="checkbox" />
+              <span>${tLocale('出站端点白名单守卫', 'Outbound Endpoint Guard')}</span>
+            </label>
+          </div>
+          <div id="pl_ds_ep_box" class="pl-us-inline" style="display:none;">
+            <input id="pl_ds_ep_hosts" class="text_pole margin0" type="text" style="flex:1 1 220px;" placeholder="${tLocale('已授权出站域名，逗号分隔（如 api.openai.com, *.anthropic.com）', 'Allowed outbound hosts (e.g. api.openai.com, *.anthropic.com)')}" />
+          </div>
+          <div class="pl-us-inline">
+            <label for="pl_ds_zoom" style="font-size:12px;">${tLocale('界面缩放', 'Zoom')}</label>
+            <input id="pl_ds_zoom" class="text_pole margin0" type="number" step="0.05" min="0.5" max="2.0" style="width:76px;" />
+            <input id="pl_ds_ua" class="text_pole margin0" type="text" style="flex:1 1 180px;" placeholder="${tLocale('自定义 User-Agent（可选，留空默认）', 'Custom User-Agent (optional)')}" />
+          </div>
           <div class="pl-us-inline">
             <button id="pl_ds_save" class="menu_button margin0" type="submit">${tLocale('保存并热重启服务', 'Save & Hot-Restart')}</button>
             <button id="pl_ds_restart" class="menu_button margin0" type="button">${tLocale('重启服务', 'Restart Server')}</button>
             <button id="pl_ds_open_browser" class="menu_button margin0" type="button">${tLocale('在浏览器打开', 'Open in Browser')}</button>
+            <button id="pl_ds_export_ca" class="menu_button margin0" type="button">${tLocale('导出 Root CA (.crt)', 'Export Root CA (.crt)')}</button>
+            <button id="pl_ds_logs_toggle" class="menu_button margin0" type="button">${tLocale('访问日志', 'Shell Logs')}</button>
           </div>
           <span id="pl_ds_cert_hint" class="pl-us-status" style="font-size:11px;"></span>
+          <div id="pl_ds_logs_drawer" style="display:none;flex-direction:column;gap:4px;margin-top:6px;">
+            <div class="pl-us-inline" style="justify-content:space-between;">
+              <span style="font-size:11px;opacity:0.8;">${tLocale('最近 200 条壳访问/错误日志', 'Recent 200 Shell Access/Error Logs')}</span>
+              <div class="pl-us-inline" style="gap:4px;">
+                <button id="pl_ds_logs_refresh" class="menu_button margin0" type="button" style="font-size:11px;">${tLocale('刷新', 'Refresh')}</button>
+                <button id="pl_ds_logs_clear" class="menu_button margin0" type="button" style="font-size:11px;">${tLocale('清空', 'Clear')}</button>
+              </div>
+            </div>
+            <pre id="pl_ds_logs_pre" style="margin:0;padding:8px;border-radius:6px;background:#0d1117;border:1px solid #30363d;color:#c9d1d9;font-size:11px;max-height:180px;overflow:auto;white-space:pre-wrap;word-break:break-all;"></pre>
+          </div>
         </form>
       </div>
     `;
@@ -470,6 +575,176 @@ export function installTransportUi(
       getHostApi()?.toggle?.();
     });
 
+
+    // Multi-user & Safe Mode controls
+    const muEnabled = card.querySelector<HTMLInputElement>('#pl_mu_enabled')!;
+    const muDiscreet = card.querySelector<HTMLInputElement>('#pl_mu_discreet')!;
+    const muSaveBtn = card.querySelector<HTMLButtonElement>('#pl_mu_save')!;
+    const muStatus = card.querySelector<HTMLElement>('#pl_mu_status')!;
+    const safeModeBar = card.querySelector<HTMLElement>('#pl_safemode_bar')!;
+    const safeModeRestoreBtn = card.querySelector<HTMLButtonElement>('#pl_safemode_restore')!;
+
+    void fetch('/api/pureluker/multi-user-config')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: any) => {
+        if (!data) return;
+        muEnabled.checked = Boolean(data.enableUserAccounts);
+        muDiscreet.checked = Boolean(data.enableDiscreetLogin);
+        muStatus.textContent = data.enableUserAccounts
+          ? tLocale('多用户已开启', 'Multi-User Active')
+          : tLocale('单用户模式', 'Single-User Mode');
+        if (data.hasSafeModeBackup || (globalThis as any).__PURELUKER_SAFE_MODE__) {
+          safeModeBar.style.display = 'flex';
+        }
+      })
+      .catch(() => {});
+
+    muSaveBtn.addEventListener('click', () => {
+      muSaveBtn.disabled = true;
+      muStatus.textContent = tLocale('正在保存…', 'Saving…');
+      void fetch('/api/pureluker/multi-user-config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          enableUserAccounts: muEnabled.checked,
+          enableDiscreetLogin: muDiscreet.checked,
+        }),
+      })
+        .then((r) => {
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          muStatus.textContent = tLocale('已保存，正在刷新…', 'Saved, reloading…');
+          setTimeout(() => location.reload(), 250);
+        })
+        .catch((err: unknown) => {
+          muStatus.textContent = `${tLocale('保存失败', 'Failed')}: ${err instanceof Error ? err.message : String(err)}`;
+          muSaveBtn.disabled = false;
+        });
+    });
+
+    safeModeRestoreBtn.addEventListener('click', () => {
+      safeModeRestoreBtn.disabled = true;
+      void fetch('/api/pureluker/safe-mode/restore', { method: 'POST' })
+        .then((r) => {
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          location.href = location.pathname;
+        })
+        .catch(() => {
+          safeModeRestoreBtn.disabled = false;
+        });
+    });
+
+    // Local AES-GCM Vault controls
+    const vaultStatusEl = card.querySelector<HTMLElement>('#pl_vault_status')!;
+    const vaultEnableBox = card.querySelector<HTMLElement>('#pl_vault_enable_box')!;
+    const vaultActiveBox = card.querySelector<HTMLElement>('#pl_vault_active_box')!;
+    const vaultPass = card.querySelector<HTMLInputElement>('#pl_vault_pass')!;
+    const vaultPass2 = card.querySelector<HTMLInputElement>('#pl_vault_pass2')!;
+    const vaultEnableBtn = card.querySelector<HTMLButtonElement>('#pl_vault_enable_btn')!;
+    const vaultIdleSel = card.querySelector<HTMLSelectElement>('#pl_vault_idle')!;
+    const vaultLockNowBtn = card.querySelector<HTMLButtonElement>('#pl_vault_lock_now')!;
+    const vaultDisableBtn = card.querySelector<HTMLButtonElement>('#pl_vault_disable_btn')!;
+    const vaultNewPass = card.querySelector<HTMLInputElement>('#pl_vault_new_pass')!;
+    const vaultRekeyBtn = card.querySelector<HTMLButtonElement>('#pl_vault_rekey_btn')!;
+    const vaultMsg = card.querySelector<HTMLElement>('#pl_vault_msg')!;
+
+    const getVfsHandle = async (): Promise<any> => {
+      const b = await (globalThis as any).__PURELUKER_BACKEND__?.getBackend?.();
+      return b?.vfs || null;
+    };
+
+    const refreshVaultUi = async () => {
+      try {
+        const vfsHandle = await getVfsHandle();
+        const st = typeof vfsHandle?.getVaultStatus === 'function' ? vfsHandle.getVaultStatus() : 'disabled';
+        if (st === 'unlocked') {
+          vaultStatusEl.textContent = tLocale('已启用（当前已解锁）', 'Enabled (Unlocked)');
+          vaultStatusEl.dataset.status = 'connected';
+          vaultEnableBox.style.display = 'none';
+          vaultActiveBox.style.display = 'flex';
+          vaultIdleSel.value = String(getIdleAutoLockMinutes());
+        } else {
+          vaultStatusEl.textContent = tLocale('未启用（明文存储）', 'Disabled (Plaintext)');
+          vaultStatusEl.dataset.status = '';
+          vaultEnableBox.style.display = 'flex';
+          vaultActiveBox.style.display = 'none';
+        }
+      } catch {}
+    };
+    void refreshVaultUi();
+
+    vaultIdleSel.addEventListener('change', () => {
+      setIdleAutoLockMinutes(Number(vaultIdleSel.value) || 0);
+      vaultMsg.textContent = tLocale('空闲自动锁定设置已保存', 'Idle auto-lock updated');
+    });
+
+    vaultEnableBtn.addEventListener('click', () => {
+      const p1 = vaultPass.value;
+      const p2 = vaultPass2.value;
+      if (p1.length < 4) {
+        vaultMsg.textContent = tLocale('口令至少需要 4 个字符', 'Passphrase must be at least 4 characters');
+        return;
+      }
+      if (p1 !== p2) {
+        vaultMsg.textContent = tLocale('两次输入的口令不一致', 'Passphrases do not match');
+        return;
+      }
+      vaultEnableBtn.disabled = true;
+      vaultMsg.textContent = tLocale('正在加密本地 IndexedDB…', 'Encrypting local IndexedDB…');
+      void getVfsHandle()
+        .then((v) => v?.enableVault?.(p1))
+        .then(() => {
+          vaultPass.value = '';
+          vaultPass2.value = '';
+          vaultMsg.textContent = tLocale('已开启本地 AES-GCM 静态加密', 'Local AES-GCM encryption enabled');
+          return refreshVaultUi();
+        })
+        .catch((err: unknown) => {
+          vaultMsg.textContent = `${tLocale('启用失败', 'Enable failed')}: ${err instanceof Error ? err.message : String(err)}`;
+        })
+        .finally(() => { vaultEnableBtn.disabled = false; });
+    });
+
+    vaultLockNowBtn.addEventListener('click', () => {
+      void getVfsHandle().then((v) => {
+        v?.lockVault?.();
+        location.reload();
+      });
+    });
+
+    vaultRekeyBtn.addEventListener('click', () => {
+      const np = vaultNewPass.value;
+      if (np.length < 4) {
+        vaultMsg.textContent = tLocale('新口令至少 4 位', 'New passphrase must be at least 4 chars');
+        return;
+      }
+      vaultRekeyBtn.disabled = true;
+      void getVfsHandle()
+        .then((v) => v?.changeVaultPassphrase?.(np))
+        .then(() => {
+          vaultNewPass.value = '';
+          vaultMsg.textContent = tLocale('口令已重封装更新', 'Vault passphrase updated');
+        })
+        .catch((err: unknown) => {
+          vaultMsg.textContent = `${tLocale('改密失败', 'Rekey failed')}: ${err instanceof Error ? err.message : String(err)}`;
+        })
+        .finally(() => { vaultRekeyBtn.disabled = false; });
+    });
+
+    vaultDisableBtn.addEventListener('click', () => {
+      vaultDisableBtn.disabled = true;
+      vaultMsg.textContent = tLocale('正在解密回退为明文存储…', 'Decrypting back to plaintext…');
+      void getVfsHandle()
+        .then((v) => v?.disableVault?.())
+        .then(() => {
+          vaultMsg.textContent = tLocale('已关闭加密并恢复明文存储', 'Encryption disabled; restored plaintext');
+          return refreshVaultUi();
+        })
+        .catch((err: unknown) => {
+          vaultMsg.textContent = `${tLocale('关闭失败', 'Disable failed')}: ${err instanceof Error ? err.message : String(err)}`;
+        })
+        .finally(() => { vaultDisableBtn.disabled = false; });
+    });
+
     const tauriInvoke =
       typeof (globalThis as any).__TAURI_INTERNALS__?.invoke === 'function'
         ? (globalThis as any).__TAURI_INTERNALS__.invoke.bind((globalThis as any).__TAURI_INTERNALS__)
@@ -505,22 +780,47 @@ export function installTransportUi(
       const dsRestart = card.querySelector<HTMLButtonElement>('#pl_ds_restart')!;
       const dsOpenBrowser = card.querySelector<HTMLButtonElement>('#pl_ds_open_browser')!;
       const dsCertHint = card.querySelector<HTMLElement>('#pl_ds_cert_hint')!;
+      const dsCorsProxy = card.querySelector<HTMLInputElement>('#pl_ds_cors_proxy')!;
+      const dsPrivateUp = card.querySelector<HTMLInputElement>('#pl_ds_private_up')!;
+      const dsWakeLock = card.querySelector<HTMLInputElement>('#pl_ds_wakelock')!;
+      const dsAutoStartWrap = card.querySelector<HTMLElement>('#pl_ds_autostart_wrap')!;
+      const dsAutoStart = card.querySelector<HTMLInputElement>('#pl_ds_autostart')!;
+      const dsStartMinWrap = card.querySelector<HTMLElement>('#pl_ds_startmin_wrap')!;
+      const dsStartMin = card.querySelector<HTMLInputElement>('#pl_ds_startmin')!;
+      const dsExtLinkWrap = card.querySelector<HTMLElement>('#pl_ds_extlink_wrap')!;
+      const dsExtLink = card.querySelector<HTMLInputElement>('#pl_ds_extlink')!;
+      const dsEpGuard = card.querySelector<HTMLInputElement>('#pl_ds_ep_guard')!;
+      const dsEpBox = card.querySelector<HTMLElement>('#pl_ds_ep_box')!;
+      const dsEpHosts = card.querySelector<HTMLInputElement>('#pl_ds_ep_hosts')!;
+      const dsZoom = card.querySelector<HTMLInputElement>('#pl_ds_zoom')!;
+      const dsUa = card.querySelector<HTMLInputElement>('#pl_ds_ua')!;
+      const dsExportCa = card.querySelector<HTMLButtonElement>('#pl_ds_export_ca')!;
+      const dsLogsToggle = card.querySelector<HTMLButtonElement>('#pl_ds_logs_toggle')!;
+      const dsLogsDrawer = card.querySelector<HTMLElement>('#pl_ds_logs_drawer')!;
+      const dsLogsRefresh = card.querySelector<HTMLButtonElement>('#pl_ds_logs_refresh')!;
+      const dsLogsClear = card.querySelector<HTMLButtonElement>('#pl_ds_logs_clear')!;
+      const dsLogsPre = card.querySelector<HTMLElement>('#pl_ds_logs_pre')!;
       let currentLocalUrl = '';
 
       const syncCustomVisibility = () => {
         dsCustomBox.style.display = dsHttps.checked && dsHttpsMode.value === 'custom' ? 'flex' : 'none';
         dsAuthBox.style.display = dsBasicAuth.checked ? 'flex' : 'none';
         dsWlBox.style.display = dsWhitelist.checked ? 'flex' : 'none';
+        dsEpBox.style.display = dsEpGuard.checked ? 'flex' : 'none';
       };
       dsHttps.addEventListener('change', syncCustomVisibility);
       dsHttpsMode.addEventListener('change', syncCustomVisibility);
       dsBasicAuth.addEventListener('change', syncCustomVisibility);
       dsWhitelist.addEventListener('change', syncCustomVisibility);
+      dsEpGuard.addEventListener('change', syncCustomVisibility);
 
       const renderDesktopState = (snap: any) => {
         if (!snap?.unified && !snap?.desktop) return;
         dsRow.style.display = 'flex';
         dsTrayWrap.style.display = snap.desktop ? 'inline-flex' : 'none';
+        dsAutoStartWrap.style.display = snap.desktop ? 'inline-flex' : 'none';
+        dsStartMinWrap.style.display = snap.desktop ? 'inline-flex' : 'none';
+        dsExtLinkWrap.style.display = snap.desktop ? 'inline-flex' : 'none';
         dsOpenBrowser.style.display = snap.desktop ? '' : 'none';
         const cfg = snap.config || {};
         const st = snap.status || {};
@@ -540,6 +840,17 @@ export function installTransportUi(
         dsInvalidCerts.checked = Boolean(cfg.accept_invalid_certs);
         dsUpstreamProxy.value = String(cfg.upstream_proxy_url || '');
         dsTimeout.value = String(cfg.request_timeout_secs || 120);
+        dsCorsProxy.checked = Boolean(cfg.lan_cors_proxy_enabled);
+        dsPrivateUp.checked = Boolean(cfg.allow_private_upstream);
+        dsWakeLock.checked = Boolean(cfg.wake_lock_enabled);
+        dsAutoStart.checked = Boolean(cfg.auto_start);
+        dsStartMin.checked = Boolean(cfg.start_minimized);
+        dsExtLink.checked = Boolean(cfg.open_external_links_in_browser ?? true);
+        dsEpGuard.checked = Boolean(cfg.endpoint_guard_enabled);
+        dsEpHosts.value = Array.isArray(cfg.allowed_outbound_hosts) ? cfg.allowed_outbound_hosts.join(', ') : '';
+        dsZoom.value = String(cfg.webview_zoom || 1.0);
+        dsUa.value = String(cfg.custom_user_agent || '');
+        applyShellRuntimePreferences(snap, tauriInvoke);
         syncCustomVisibility();
 
         currentLocalUrl = st.local_url || '';
@@ -582,9 +893,11 @@ export function installTransportUi(
           dsUrls.appendChild(btn);
         }
 
-        dsCertHint.textContent = st.cert_path
-          ? `${tLocale('当前证书', 'Active cert')}: ${st.cert_path}`
-          : '';
+        const hints: string[] = [];
+        if (snap.portable_mode) hints.push(tLocale('便携模式', 'Portable Mode'));
+        if (snap.config_dir) hints.push(`${tLocale('配置目录', 'Config Dir')}: ${snap.config_dir}`);
+        if (st.cert_path) hints.push(`${tLocale('证书', 'Cert')}: ${st.cert_path}`);
+        dsCertHint.textContent = hints.join(' · ');
       };
 
       void tauriInvoke('desktop_shell_get_state')
@@ -613,6 +926,16 @@ export function installTransportUi(
             accept_invalid_certs: dsInvalidCerts.checked,
             request_timeout_secs: Math.max(10, Math.min(600, Number(dsTimeout.value) || 120)),
             close_to_tray: dsTray.checked,
+            lan_cors_proxy_enabled: dsCorsProxy.checked,
+            allow_private_upstream: dsPrivateUp.checked,
+            wake_lock_enabled: dsWakeLock.checked,
+            auto_start: dsAutoStart.checked,
+            start_minimized: dsStartMin.checked,
+            open_external_links_in_browser: dsExtLink.checked,
+            endpoint_guard_enabled: dsEpGuard.checked,
+            allowed_outbound_hosts: dsEpHosts.value.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean),
+            webview_zoom: Math.max(0.5, Math.min(2.0, Number(dsZoom.value) || 1.0)),
+            custom_user_agent: dsUa.value.trim(),
           },
         })
           .then(renderDesktopState)
@@ -635,6 +958,49 @@ export function installTransportUi(
       dsOpenBrowser.addEventListener('click', () => {
         if (!currentLocalUrl) return;
         void tauriInvoke('desktop_shell_open_external', { url: currentLocalUrl }).catch(() => {});
+      });
+
+      dsExportCa.addEventListener('click', () => {
+        void tauriInvoke('desktop_shell_get_ca_cert_pem')
+          .then((pem: string) => {
+            const blob = new Blob([pem], { type: 'application/x-x509-ca-cert' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'pureluker-ca.crt';
+            a.click();
+            URL.revokeObjectURL(url);
+            dsCertHint.textContent = tLocale('已导出 pureluker-ca.crt（导入系统/手机信任后消除 HTTPS 红锁）', 'Exported pureluker-ca.crt (trust in OS/phone to clear HTTPS warning)');
+          })
+          .catch((err: unknown) => {
+            dsCertHint.textContent = `${tLocale('导出 CA 失败', 'Export CA failed')}: ${err instanceof Error ? err.message : String(err)}`;
+          });
+      });
+
+      const refreshLogs = () => {
+        void tauriInvoke('desktop_shell_get_logs')
+          .then((entries: any[]) => {
+            if (!Array.isArray(entries) || entries.length === 0) {
+              dsLogsPre.textContent = tLocale('暂无日志', 'No logs yet');
+              return;
+            }
+            dsLogsPre.textContent = entries
+              .map((e) => `[${new Date((e.ts_ms || 0)).toISOString()}] [${e.level || 'info'}] ${e.peer || ''} ${e.method || ''} ${e.path || ''} ${e.status || ''} ${e.message || ''}`.trim())
+              .join('\n');
+          })
+          .catch(() => {
+            dsLogsPre.textContent = tLocale('读取日志失败', 'Failed to read logs');
+          });
+      };
+
+      dsLogsToggle.addEventListener('click', () => {
+        const open = dsLogsDrawer.style.display !== 'none';
+        dsLogsDrawer.style.display = open ? 'none' : 'flex';
+        if (!open) refreshLogs();
+      });
+      dsLogsRefresh.addEventListener('click', refreshLogs);
+      dsLogsClear.addEventListener('click', () => {
+        void tauriInvoke('desktop_shell_clear_logs').then(refreshLogs).catch(() => {});
       });
 
       // Desktop reload shortcuts (F5 / Ctrl+R / Ctrl+Shift+R) matching Luker desktop shell

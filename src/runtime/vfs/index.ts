@@ -3,6 +3,7 @@ import { EventEmitter } from 'events';
 import { openDB, type IDBPDatabase } from 'idb';
 import * as path from '../shims/path.js';
 import { Readable, Writable } from '../shims/stream.js';
+import { VfsVault, VAULT_META_KEY, type VaultMetaRecord, type EncryptedEntryRecord, type PlaintextEntryPayload, type VaultStatus } from './vault.js';
 
 export interface VfsMeta {
   mtimeMs: number;
@@ -100,6 +101,7 @@ export class PureLukerVfs {
   private lifecycleHooked = false;
   private fds = new Map<number, { path: string; pos: number; flags: string }>();
   private nextFd = 10;
+  private vault = new VfsVault();
 
   norm(p: string | URL | Buffer): string {
     let s = '';
@@ -143,24 +145,19 @@ export class PureLukerVfs {
       });
       this.lastFlushError = null;
       this.hookBrowserLifecycleFlush();
-      const entries = (await this.db.getAll('vfs')) as PersistedEntry[];
-      for (const e of entries) {
-        const p = this.norm(e.path);
-        if (e.kind === 'tombstone') {
-          this.tombstones.add(p);
-          this.overlayFiles.delete(p);
-          this.overlayDirs.delete(p);
-        } else if (e.kind === 'dir') {
-          this.tombstones.delete(p);
-          this.overlayDirs.add(p);
-          this.ensureParentDirs(p, this.overlayDirs);
-          this.metas.set(p, { mtimeMs: e.mtimeMs, birthtimeMs: e.birthtimeMs, mode: 0o040755 });
-        } else if (e.kind === 'file' && e.bytes) {
-          this.tombstones.delete(p);
-          this.overlayFiles.set(p, e.bytes instanceof Uint8Array ? e.bytes : new Uint8Array(e.bytes));
-          this.ensureParentDirs(p, this.overlayDirs);
-          this.metas.set(p, { mtimeMs: e.mtimeMs, birthtimeMs: e.birthtimeMs, mode: 0o100644 });
-        }
+      const rawEntries = (await this.db.getAll('vfs')) as Array<PersistedEntry | VaultMetaRecord | EncryptedEntryRecord>;
+      const vaultMeta = rawEntries.find((e) => e.path === VAULT_META_KEY && (e as any).kind === 'vault-meta') as VaultMetaRecord | undefined;
+      if (vaultMeta) {
+        this.vault.loadMeta(vaultMeta);
+        this.overlayFiles.clear();
+        this.overlayDirs.clear();
+        this.tombstones.clear();
+        return;
+      }
+      this.vault.loadMeta(null);
+      for (const raw of rawEntries) {
+        if ((raw as any).kind === 'enc' || (raw as any).kind === 'vault-meta') continue;
+        this.applyHydratedEntry(raw as PersistedEntry);
       }
     } catch (err) {
       this.db = null;
@@ -219,28 +216,64 @@ export class PureLukerVfs {
     const batch = Array.from(this.dirtyVersions.entries());
     const run = async () => {
       if (!this.db) return;
-      const tx = this.db.transaction('vfs', 'readwrite');
-      const store = tx.objectStore('vfs');
-      for (const [p] of batch) {
-        if (this.tombstones.has(p)) {
-          await store.put({ path: p, kind: 'tombstone', mtimeMs: Date.now(), birthtimeMs: Date.now() } satisfies PersistedEntry);
-        } else if (this.overlayFiles.has(p)) {
-          const meta = this.metas.get(p) || { mtimeMs: Date.now(), birthtimeMs: Date.now(), mode: 0o100644 };
-          await store.put({
-            path: p,
-            kind: 'file',
-            bytes: this.overlayFiles.get(p),
-            mtimeMs: meta.mtimeMs,
-            birthtimeMs: meta.birthtimeMs,
-          } satisfies PersistedEntry);
-        } else if (this.overlayDirs.has(p)) {
-          const meta = this.metas.get(p) || { mtimeMs: Date.now(), birthtimeMs: Date.now(), mode: 0o040755 };
-          await store.put({ path: p, kind: 'dir', mtimeMs: meta.mtimeMs, birthtimeMs: meta.birthtimeMs } satisfies PersistedEntry);
-        } else {
-          await store.delete(p);
+      const vaultStatus = this.vault.getStatus();
+      if (vaultStatus === 'locked') return;
+      if (vaultStatus === 'unlocked') {
+        const prepared: Array<{ op: 'put'; rec: EncryptedEntryRecord } | { op: 'delete'; key: string }> = [];
+        for (const [p] of batch) {
+          if (this.tombstones.has(p)) {
+            const rec = await this.vault.encryptEntry({ path: p, kind: 'tombstone', mtimeMs: Date.now(), birthtimeMs: Date.now() });
+            prepared.push({ op: 'put', rec });
+          } else if (this.overlayFiles.has(p)) {
+            const meta = this.metas.get(p) || { mtimeMs: Date.now(), birthtimeMs: Date.now(), mode: 0o100644 };
+            const rec = await this.vault.encryptEntry({
+              path: p,
+              kind: 'file',
+              bytes: this.overlayFiles.get(p),
+              mtimeMs: meta.mtimeMs,
+              birthtimeMs: meta.birthtimeMs,
+            });
+            prepared.push({ op: 'put', rec });
+          } else if (this.overlayDirs.has(p)) {
+            const meta = this.metas.get(p) || { mtimeMs: Date.now(), birthtimeMs: Date.now(), mode: 0o040755 };
+            const rec = await this.vault.encryptEntry({ path: p, kind: 'dir', mtimeMs: meta.mtimeMs, birthtimeMs: meta.birthtimeMs });
+            prepared.push({ op: 'put', rec });
+          } else {
+            const key = await this.vault.hashPath(p);
+            prepared.push({ op: 'delete', key });
+          }
         }
+        const tx = this.db.transaction('vfs', 'readwrite');
+        const store = tx.objectStore('vfs');
+        for (const item of prepared) {
+          if (item.op === 'put') await store.put(item.rec);
+          else await store.delete(item.key);
+        }
+        await tx.done;
+      } else {
+        const tx = this.db.transaction('vfs', 'readwrite');
+        const store = tx.objectStore('vfs');
+        for (const [p] of batch) {
+          if (this.tombstones.has(p)) {
+            await store.put({ path: p, kind: 'tombstone', mtimeMs: Date.now(), birthtimeMs: Date.now() } satisfies PersistedEntry);
+          } else if (this.overlayFiles.has(p)) {
+            const meta = this.metas.get(p) || { mtimeMs: Date.now(), birthtimeMs: Date.now(), mode: 0o100644 };
+            await store.put({
+              path: p,
+              kind: 'file',
+              bytes: this.overlayFiles.get(p),
+              mtimeMs: meta.mtimeMs,
+              birthtimeMs: meta.birthtimeMs,
+            } satisfies PersistedEntry);
+          } else if (this.overlayDirs.has(p)) {
+            const meta = this.metas.get(p) || { mtimeMs: Date.now(), birthtimeMs: Date.now(), mode: 0o040755 };
+            await store.put({ path: p, kind: 'dir', mtimeMs: meta.mtimeMs, birthtimeMs: meta.birthtimeMs } satisfies PersistedEntry);
+          } else {
+            await store.delete(p);
+          }
+        }
+        await tx.done;
       }
-      await tx.done;
       // Clear only entries whose write version has not advanced during async flush
       for (const [p, ver] of batch) {
         if (this.dirtyVersions.get(p) === ver) {
@@ -270,6 +303,145 @@ export class PureLukerVfs {
       this.flushPromise = null;
     });
     await this.flushPromise;
+  }
+
+
+  private applyHydratedEntry(e: PlaintextEntryPayload): void {
+    const p = this.norm(e.path);
+    if (e.kind === 'tombstone') {
+      this.tombstones.add(p);
+      this.overlayFiles.delete(p);
+      this.overlayDirs.delete(p);
+    } else if (e.kind === 'dir') {
+      this.tombstones.delete(p);
+      this.overlayDirs.add(p);
+      this.ensureParentDirs(p, this.overlayDirs);
+      this.metas.set(p, { mtimeMs: e.mtimeMs, birthtimeMs: e.birthtimeMs, mode: 0o040755 });
+    } else if (e.kind === 'file' && e.bytes) {
+      this.tombstones.delete(p);
+      this.overlayFiles.set(p, e.bytes instanceof Uint8Array ? e.bytes : new Uint8Array(e.bytes));
+      this.ensureParentDirs(p, this.overlayDirs);
+      this.metas.set(p, { mtimeMs: e.mtimeMs, birthtimeMs: e.birthtimeMs, mode: 0o100644 });
+    }
+  }
+
+  getVaultStatus(): VaultStatus {
+    return this.vault.getStatus();
+  }
+
+  private collectCurrentPlaintextEntries(): PlaintextEntryPayload[] {
+    const out: PlaintextEntryPayload[] = [];
+    const now = Date.now();
+    for (const p of this.tombstones) {
+      out.push({ path: p, kind: 'tombstone', mtimeMs: now, birthtimeMs: now });
+    }
+    for (const p of this.overlayDirs) {
+      if (this.tombstones.has(p)) continue;
+      const meta = this.metas.get(p) || { mtimeMs: now, birthtimeMs: now, mode: 0o040755 };
+      out.push({ path: p, kind: 'dir', mtimeMs: meta.mtimeMs, birthtimeMs: meta.birthtimeMs });
+    }
+    for (const [p, bytes] of this.overlayFiles.entries()) {
+      if (this.tombstones.has(p)) continue;
+      const meta = this.metas.get(p) || { mtimeMs: now, birthtimeMs: now, mode: 0o100644 };
+      out.push({ path: p, kind: 'file', bytes, mtimeMs: meta.mtimeMs, birthtimeMs: meta.birthtimeMs });
+    }
+    return out;
+  }
+
+  async enableVault(passphrase: string): Promise<void> {
+    if (this.vault.getStatus() !== 'disabled') {
+      throw new Error('Vault is already enabled');
+    }
+    await this.flush();
+    const meta = await this.vault.createNew(passphrase);
+    if (!this.db) return;
+    const entries = this.collectCurrentPlaintextEntries();
+    const encrypted: EncryptedEntryRecord[] = [];
+    for (const entry of entries) {
+      encrypted.push(await this.vault.encryptEntry(entry));
+    }
+    const tx = this.db.transaction('vfs', 'readwrite');
+    const store = tx.objectStore('vfs');
+    await store.clear();
+    await store.put(meta);
+    for (const rec of encrypted) {
+      await store.put(rec);
+    }
+    await tx.done;
+    this.dirtyVersions.clear();
+  }
+
+  async unlockVault(passphrase: string): Promise<void> {
+    if (this.vault.getStatus() !== 'locked') return;
+    await this.vault.unlock(passphrase);
+    if (!this.db) return;
+    const rawEntries = (await this.db.getAll('vfs')) as Array<PersistedEntry | VaultMetaRecord | EncryptedEntryRecord>;
+    this.overlayFiles.clear();
+    this.overlayDirs.clear();
+    this.tombstones.clear();
+    for (const raw of rawEntries) {
+      if ((raw as any).kind === 'enc') {
+        const plain = await this.vault.decryptEntry(raw as EncryptedEntryRecord);
+        this.applyHydratedEntry(plain);
+      }
+    }
+  }
+
+  async lockVault(): Promise<void> {
+    if (this.vault.getStatus() !== 'unlocked') return;
+    await this.flush();
+    this.vault.clearMemory();
+    this.overlayFiles.clear();
+    this.overlayDirs.clear();
+    this.tombstones.clear();
+    this.dirtyVersions.clear();
+  }
+
+  async changeVaultPassphrase(oldPassphrase: string, newPassphrase: string): Promise<void> {
+    if (this.vault.getStatus() === 'disabled') {
+      throw new Error('Vault is not enabled');
+    }
+    const updatedMeta = await this.vault.changePassphrase(oldPassphrase, newPassphrase);
+    if (!this.db) return;
+    const tx = this.db.transaction('vfs', 'readwrite');
+    await tx.objectStore('vfs').put(updatedMeta);
+    await tx.done;
+  }
+
+  async disableVault(passphrase: string): Promise<void> {
+    if (this.vault.getStatus() !== 'unlocked') {
+      throw new Error('Vault must be unlocked before disabling');
+    }
+    const ok = await this.vault.verifyPassphrase(passphrase);
+    if (!ok) {
+      throw new Error('Invalid vault passphrase');
+    }
+    await this.flush();
+    const entries = this.collectCurrentPlaintextEntries();
+    if (this.db) {
+      const tx = this.db.transaction('vfs', 'readwrite');
+      const store = tx.objectStore('vfs');
+      await store.clear();
+      for (const e of entries) {
+        await store.put(e satisfies PersistedEntry);
+      }
+      await tx.done;
+    }
+    this.vault.loadMeta(null);
+    this.dirtyVersions.clear();
+  }
+
+  async wipeVault(): Promise<void> {
+    if (this.db) {
+      const tx = this.db.transaction('vfs', 'readwrite');
+      await tx.objectStore('vfs').clear();
+      await tx.done;
+    }
+    this.vault.loadMeta(null);
+    this.overlayFiles.clear();
+    this.overlayDirs.clear();
+    this.tombstones.clear();
+    this.dirtyVersions.clear();
   }
 
   private hasFile(p: string): boolean {

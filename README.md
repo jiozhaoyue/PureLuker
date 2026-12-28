@@ -53,6 +53,13 @@ Export or import your entire IndexedDB workspace as a JSON snapshot anytime, or 
 
 Shipped as static Web/PWA, Docker static image (`ghcr.io/jiozhaoyue/pureluker`), Desktop (Tauri), VS Code extension, and mobile wrappers (Android / iOS / HarmonyOS). Note: third-party Chrome/Edge/Firefox browser extensions require running PureLuker in a real browser rather than an embedded WebView.
 
+### Unified Shell, Multi-User Workspaces & Local Encryption
+
+- **Unified Desktop & Mobile Shell (Tauri v2)** — Embedded pure-Rust HTTP/HTTPS server (`rustls` + persistent Root CA `/__pureluker_ca.crt` with auto-reissued leaf certs on LAN IP changes), automatic port probing, LAN `0.0.0.0` sharing, HTTP Basic Auth, IP whitelist, gated LAN CORS proxy (`/__pureluker_cors`), outbound endpoint allowlist guard, upstream HTTP/SOCKS5 proxy, WebView zoom & custom User-Agent, 200-entry access/error log drawer, desktop tray/autostart/window-state/portable mode (`portable.flag` / `--config-dir`), and Android native Foreground Service WakeLock.
+- **Local Multi-User Workspaces & Safe Mode** — Toggle upstream `/login`, discreet login, and per-user `/app/data/<handle>/` isolation in **User Settings → PureLuker Runtime & Data**; Safe Mode (`--safe-mode`, `?safe_mode=1`, or 5 rapid launches in 180s) snapshots `settings.json` and disables 3rd-party extensions & custom CSS with 1-click restore.
+- **Optional Local AES-GCM Vault** — Default-off envelope encryption (WebCrypto PBKDF2-SHA256 + 256-bit DEK + SHA-256 hashed IndexedDB keys) with instant passphrase re-wrap, idle auto-lock, and 100% transparent plaintext compatibility for extensions and standard snapshots once unlocked.
+
+
 ## Getting Started
 
 - **Web App (Instant)** — Open [jiozhaoyue.github.io/PureLuker](https://jiozhaoyue.github.io/PureLuker/) in your browser.

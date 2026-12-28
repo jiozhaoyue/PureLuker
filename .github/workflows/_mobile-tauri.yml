@@ -94,6 +94,7 @@ jobs:
           </adaptive-icon>
           EOF
           cp "$RES/mipmap-anydpi-v26/ic_launcher.xml" "$RES/mipmap-anydpi-v26/ic_launcher_round.xml"
+          node scripts/patch-android-keepalive.mjs src-tauri/gen/android
       - name: Build Android APK (aarch64, ${{ inputs.build_type }})
         run: |
           if [ "${{ inputs.build_type }}" = "debug" ]; then

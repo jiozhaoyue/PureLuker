@@ -82,8 +82,8 @@ jobs:
               build-commands:
                 - install -Dm755 ${PKG_NAME} /app/bin/${PKG_NAME}
                 - install -Dm644 ${PKG_NAME}.png /app/share/icons/hicolor/512x512/apps/${APP_ID}.png
-                - sed "s|Icon=${PKG_NAME}|Icon=${APP_ID}|g; s|Exec=/usr/bin/${PKG_NAME}|Exec=${PKG_NAME}|g" ${PKG_NAME}.desktop > /tmp/${APP_ID}.desktop
-                - install -Dm644 /tmp/${APP_ID}.desktop /app/share/applications/${APP_ID}.desktop
+                - sed "s|Icon=${PKG_NAME}|Icon=${APP_ID}|g; s|Exec=/usr/bin/${PKG_NAME}|Exec=${PKG_NAME}|g" ${PKG_NAME}.desktop > ./${APP_ID}.desktop
+                - install -Dm644 ./${APP_ID}.desktop /app/share/applications/${APP_ID}.desktop
                 - install -Dm644 ${APP_ID}.metainfo.xml /app/share/metainfo/${APP_ID}.metainfo.xml
                 - install -Dm644 LICENSE /app/share/licenses/${APP_ID}/LICENSE
                 - install -Dm644 THIRD_PARTY_NOTICES.txt /app/share/licenses/${APP_ID}/THIRD_PARTY_NOTICES.txt

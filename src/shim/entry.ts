@@ -2,6 +2,7 @@ import { GenerationTransportState } from './transport-state.js';
 import { RemoteBackendClient } from './remote-backend-client.js';
 import { NativeBackendClient } from './native-backend-client.js';
 import { installTransportUi } from './transport-ui.js';
+import { showVaultUnlockModal, showBootErrorFallback, installIdleAutoLock, applyShellRuntimePreferences } from './shell-overlays.js';
 import {
   installGlobalSmartFetch,
   smartFetchResponse,
@@ -139,7 +140,48 @@ function getBackend(): Promise<BootedBackendLike> {
       if (typeof boot !== 'function') {
         throw new Error('pureluker-backend.js missing bootBackend export');
       }
-      return await boot({ dbName: TARGET_DB_NAME, overlayFiles });
+      // Check Safe Mode flag from URL (?safe_mode=1) or Tauri unified shell state
+      try {
+        const sp = new URLSearchParams(globalThis.location?.search || '');
+        if (sp.get('safe_mode') === '1') {
+          g.__PURELUKER_SAFE_MODE__ = true;
+        }
+        const tauriInvoke =
+          typeof (g as any).__TAURI_INTERNALS__?.invoke === 'function'
+            ? (g as any).__TAURI_INTERNALS__.invoke.bind((g as any).__TAURI_INTERNALS__)
+            : typeof (g as any).__TAURI__?.core?.invoke === 'function'
+              ? (g as any).__TAURI__.core.invoke.bind((g as any).__TAURI__.core)
+              : null;
+        if (tauriInvoke) {
+          const snap = await Promise.race([
+            tauriInvoke('desktop_shell_get_state'),
+            new Promise<null>((r) => setTimeout(() => r(null), 800)),
+          ]).catch(() => null);
+          if (snap?.safe_mode) {
+            g.__PURELUKER_SAFE_MODE__ = true;
+          }
+          if (snap) {
+            applyShellRuntimePreferences(snap, tauriInvoke, webPlatform);
+          }
+        }
+      } catch {}
+      const booted = await boot({
+        dbName: TARGET_DB_NAME,
+        overlayFiles,
+        onVaultLocked: async ({ unlock, wipe }: { unlock: (p: string) => Promise<boolean>; wipe: () => Promise<void> }) => {
+          await showVaultUnlockModal(unlock, wipe);
+        },
+      });
+      installIdleAutoLock(async () => {
+        try {
+          const v = booted.vfs as any;
+          if (typeof v?.getVaultStatus === 'function' && v.getVaultStatus() === 'unlocked') {
+            v.lockVault?.();
+            globalThis.location?.reload();
+          }
+        } catch {}
+      });
+      return booted;
     })();
   }
   return backendPromise;
@@ -234,6 +276,7 @@ if (HOST_MODE !== 'host') {
   // Start booting the real upstream backend immediately in parallel with frontend scripts
   void getBackend().catch((err) => {
     console.error('[PureLuker] Failed to boot in-browser upstream backend:', err);
+    showBootErrorFallback(err);
   });
 
   const STATIC_ROOT_RE =

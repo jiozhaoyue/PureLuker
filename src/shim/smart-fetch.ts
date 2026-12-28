@@ -1,3 +1,4 @@
+import { showEndpointAuthModal } from './shell-overlays.js';
 export interface SmartFetchInit {
   method?: string;
   headers?: Record<string, string>;
@@ -142,6 +143,32 @@ function getTauriInvoke(): ((cmd: string, args: Record<string, unknown>) => Prom
   return null;
 }
 
+
+async function invokeTauriForwardWithGuard(
+  tauriInvoke: (cmd: string, args: Record<string, unknown>) => Promise<any>,
+  cmd: string,
+  args: Record<string, unknown>,
+  targetUrl: string,
+): Promise<any> {
+  try {
+    return await tauriInvoke(cmd, args);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    const match = msg.match(/PURELUKER_ENDPOINT_AUTH_REQUIRED:([^\s]+)/);
+    if (!match) throw err;
+    const host = match[1];
+    const choice = await showEndpointAuthModal(host, targetUrl);
+    if (choice === 'deny') {
+      throw new Error(`Outbound request to ${host} blocked by user`);
+    }
+    await tauriInvoke('desktop_shell_allow_outbound_host', {
+      host,
+      persist: choice === 'always',
+    });
+    return await tauriInvoke(cmd, args);
+  }
+}
+
 export function getConfiguredProxy(init?: SmartFetchInit): { proxyUrl: string; proxyKey: string } {
   const proxyUrl =
     init?.proxyUrl ||
@@ -240,9 +267,12 @@ export async function smartFetch(url: string, init: SmartFetchInit = {}): Promis
   // 1a. Tauri 2 native thin shell
   const tauriInvoke = getTauriInvoke();
   if (tauriInvoke) {
-    const res = await tauriInvoke('pureluker_http_forward', {
-      req: { request_id: reqId, url, method, headers, body: textBodyOrFallback ?? null, body_base64: bodyBase64 ?? null },
-    });
+    const res = await invokeTauriForwardWithGuard(
+      tauriInvoke,
+      'pureluker_http_forward',
+      { req: { request_id: reqId, url, method, headers, body: textBodyOrFallback ?? null, body_base64: bodyBase64 ?? null } },
+      url,
+    );
     const bytes = typeof res.body_base64 === 'string'
       ? bytesFromBase64(res.body_base64)
       : new TextEncoder().encode(res.body || '');
@@ -388,9 +418,12 @@ export async function smartFetchResponse(url: string, init: SmartFetchInit = {})
         try { unlisten?.(); } catch {}
       },
     });
-    const status = await tauriInvoke('pureluker_sse_forward', {
-      req: { request_id: reqId, url, method, headers, body: textBodyOrFallback ?? null, body_base64: bodyBase64 ?? null },
-    });
+    const status = await invokeTauriForwardWithGuard(
+      tauriInvoke,
+      'pureluker_sse_forward',
+      { req: { request_id: reqId, url, method, headers, body: textBodyOrFallback ?? null, body_base64: bodyBase64 ?? null } },
+      url,
+    );
     return new Response(stream, {
       status: Number(status) || 200,
       headers: { 'Content-Type': 'text/event-stream; charset=utf-8' },

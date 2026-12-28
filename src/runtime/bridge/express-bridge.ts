@@ -6,6 +6,36 @@ export type ExpressAppLike = (req: IncomingMessage, res: ServerResponse, next?: 
 
 class MemoryCookieJar {
   private cookies = new Map<string, string>();
+  private storageKey = "pureluker:session-cookies:" + String((globalThis as any).__PURELUKER_DB_NAME__ || "pureluker");
+
+  constructor() {
+    try {
+      if (typeof sessionStorage !== "undefined") {
+        const raw = sessionStorage.getItem(this.storageKey);
+        if (raw) {
+          const parsed = JSON.parse(raw) as Record<string, string>;
+          for (const [k, v] of Object.entries(parsed)) {
+            if (typeof v === "string" && v) this.cookies.set(k, v);
+          }
+        }
+      }
+    } catch {}
+  }
+
+  private persist(): void {
+    try {
+      if (typeof sessionStorage !== "undefined") {
+        const obj: Record<string, string> = {};
+        for (const [k, v] of this.cookies.entries()) obj[k] = v;
+        sessionStorage.setItem(this.storageKey, JSON.stringify(obj));
+      }
+    } catch {}
+  }
+
+  clear(): void {
+    this.cookies.clear();
+    this.persist();
+  }
 
   capture(setCookieHeader: string | string[] | undefined): void {
     if (!setCookieHeader) return;
@@ -23,6 +53,7 @@ class MemoryCookieJar {
         this.cookies.set(name, val);
       }
     }
+    this.persist();
   }
 
   toHeader(): string {

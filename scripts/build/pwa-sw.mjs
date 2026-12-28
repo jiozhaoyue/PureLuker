@@ -295,7 +295,7 @@ export async function emitPwaAndShellAssets({
   const loginPath = path.join(distWeb, 'login.html');
   try {
     const loginHtml = fs.readFileSync(loginPath, 'utf8');
-    fs.writeFileSync(loginPath, applyHtmlBranding(loginHtml, false), 'utf8');
+    fs.writeFileSync(loginPath, applyHtmlBranding(loginHtml, true), 'utf8');
   } catch (err) {
     if (err && err.code !== 'ENOENT') throw err;
   }
