@@ -491,7 +491,7 @@ if (HOST_MODE !== 'host') {
             if (method !== 'GET' && method !== 'HEAD' && body != null && !(body instanceof Document)) {
               reqInit.body = body;
             }
-            Promise.resolve(dispatchApiRequest(apiPath, parsed.search, new Request(canonicalUrl, reqInit)))
+            Promise.resolve(dispatchApiRequest(apiPath, parsed.search, new Request(canonicalUrl, reqInit), () => nativeFetch(parsed.href, reqInit)))
               .then(async (res: Response) => {
                 const rType = this.responseType || '';
                 let payload: unknown;
