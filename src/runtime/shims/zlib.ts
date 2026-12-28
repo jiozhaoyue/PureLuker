@@ -37,28 +37,27 @@ export const inflateRaw = wrapAsync(inflateRawSync);
 export const unzip = wrapAsync(unzipSync);
 
 class ZlibTransform extends Transform {
+  bytesWritten = 0;
   private _chunks: Uint8Array[] = [];
   private _fn: (b: Uint8Array) => Buffer;
   constructor(fn: (b: Uint8Array) => Buffer, _opts?: any) {
     super();
     this._fn = fn;
   }
-  override _write(chunk: any, _enc: string, cb: (err?: Error | null) => void): void {
-    this._chunks.push(toU8(chunk));
+  _transform(chunk: any, _enc: string, cb: (err?: Error | null, data?: any) => void): void {
+    const u8 = toU8(chunk);
+    this.bytesWritten += u8.byteLength;
+    this._chunks.push(u8);
     cb();
   }
-  override end(chunkOrCb?: any, encodingOrCb?: any, maybeCb?: any): this {
-    if (chunkOrCb !== undefined && chunkOrCb !== null && typeof chunkOrCb !== 'function') {
-      this._chunks.push(toU8(chunkOrCb));
-      chunkOrCb = typeof encodingOrCb === 'function' ? encodingOrCb : maybeCb;
-    }
+  _flush(cb: (err?: Error | null, data?: any) => void): void {
     try {
       const all = Buffer.concat(this._chunks);
       if (all.length) this.push(this._fn(all));
+      cb();
     } catch (err) {
-      this.emit('error', err);
+      cb(err as Error);
     }
-    return super.end(typeof chunkOrCb === 'function' ? chunkOrCb : undefined);
   }
 }
 

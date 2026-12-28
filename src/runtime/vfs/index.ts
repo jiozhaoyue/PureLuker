@@ -882,6 +882,8 @@ export async function writeFileAtomic(p: string, data: any, opts?: any): Promise
 }
 (writeFileAtomic as any).sync = writeFileAtomicSync;
 
+export const Stats = VfsStats;
+
 const fsDefault = {
   constants, promises, ReadStream, WriteStream, existsSync, statSync, lstatSync, readFileSync, writeFileSync, appendFileSync,
   mkdirSync, readdirSync, unlinkSync, rmdirSync, rmSync, renameSync, copyFileSync, cpSync,
@@ -889,6 +891,6 @@ const fsDefault = {
   openSync, readSync, writeSync, fstatSync, closeSync, createReadStream, createWriteStream,
   watch, watchFile, unwatchFile, exists, stat, lstat, readFile, writeFile, appendFile,
   mkdir, readdir, unlink, rmdir, rm, rename, copyFile, cp, access, chmod, realpath, readlink, symlink, mkdtemp,
-  open, read, write, fstat, close,
+  open, read, write, fstat, close, Stats,
 };
 export default fsDefault;
