@@ -270,7 +270,8 @@ export function installTransportUi(
             <button id="pl_vault_disable_btn" class="menu_button margin0" type="button">${tLocale('解密回退明文', 'Disable Encryption')}</button>
           </div>
           <div class="pl-us-inline">
-            <input id="pl_vault_new_pass" class="text_pole margin0" type="password" autocomplete="new-password" style="flex:1 1 150px;" placeholder="${tLocale('新口令（毫秒级改密重封装）', 'New passphrase (instant re-wrap)')}" />
+            <input id="pl_vault_cur_pass" class="text_pole margin0" type="password" autocomplete="current-password" style="flex:1 1 130px;" placeholder="${tLocale('当前口令（改密或解密回退时必填）', 'Current passphrase (required to rekey/disable)')}" />
+            <input id="pl_vault_new_pass" class="text_pole margin0" type="password" autocomplete="new-password" style="flex:1 1 130px;" placeholder="${tLocale('新口令（毫秒级改密重封装）', 'New passphrase (instant re-wrap)')}" />
             <button id="pl_vault_rekey_btn" class="menu_button margin0" type="button">${tLocale('修改口令', 'Change Passphrase')}</button>
           </div>
         </div>
@@ -643,6 +644,7 @@ export function installTransportUi(
     const vaultIdleSel = card.querySelector<HTMLSelectElement>('#pl_vault_idle')!;
     const vaultLockNowBtn = card.querySelector<HTMLButtonElement>('#pl_vault_lock_now')!;
     const vaultDisableBtn = card.querySelector<HTMLButtonElement>('#pl_vault_disable_btn')!;
+    const vaultCurPass = card.querySelector<HTMLInputElement>('#pl_vault_cur_pass')!;
     const vaultNewPass = card.querySelector<HTMLInputElement>('#pl_vault_new_pass')!;
     const vaultRekeyBtn = card.querySelector<HTMLButtonElement>('#pl_vault_rekey_btn')!;
     const vaultMsg = card.querySelector<HTMLElement>('#pl_vault_msg')!;
@@ -705,22 +707,28 @@ export function installTransportUi(
     });
 
     vaultLockNowBtn.addEventListener('click', () => {
-      void getVfsHandle().then((v) => {
-        v?.lockVault?.();
+      void getVfsHandle().then(async (v) => {
+        await v?.lockVault?.();
         location.reload();
       });
     });
 
     vaultRekeyBtn.addEventListener('click', () => {
+      const cp = vaultCurPass.value;
       const np = vaultNewPass.value;
+      if (!cp) {
+        vaultMsg.textContent = tLocale('请输入当前口令', 'Current passphrase is required');
+        return;
+      }
       if (np.length < 4) {
         vaultMsg.textContent = tLocale('新口令至少 4 位', 'New passphrase must be at least 4 chars');
         return;
       }
       vaultRekeyBtn.disabled = true;
       void getVfsHandle()
-        .then((v) => v?.changeVaultPassphrase?.(np))
+        .then((v) => v?.changeVaultPassphrase?.(cp, np))
         .then(() => {
+          vaultCurPass.value = '';
           vaultNewPass.value = '';
           vaultMsg.textContent = tLocale('口令已重封装更新', 'Vault passphrase updated');
         })
@@ -731,11 +739,17 @@ export function installTransportUi(
     });
 
     vaultDisableBtn.addEventListener('click', () => {
+      const cp = vaultCurPass.value;
+      if (!cp) {
+        vaultMsg.textContent = tLocale('请输入当前口令以确认解密回退', 'Enter current passphrase to disable encryption');
+        return;
+      }
       vaultDisableBtn.disabled = true;
       vaultMsg.textContent = tLocale('正在解密回退为明文存储…', 'Decrypting back to plaintext…');
       void getVfsHandle()
-        .then((v) => v?.disableVault?.())
+        .then((v) => v?.disableVault?.(cp))
         .then(() => {
+          vaultCurPass.value = '';
           vaultMsg.textContent = tLocale('已关闭加密并恢复明文存储', 'Encryption disabled; restored plaintext');
           return refreshVaultUi();
         })

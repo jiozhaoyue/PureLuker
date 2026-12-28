@@ -176,7 +176,7 @@ function getBackend(): Promise<BootedBackendLike> {
         try {
           const v = booted.vfs as any;
           if (typeof v?.getVaultStatus === 'function' && v.getVaultStatus() === 'unlocked') {
-            v.lockVault?.();
+            await v.lockVault?.();
             globalThis.location?.reload();
           }
         } catch {}
