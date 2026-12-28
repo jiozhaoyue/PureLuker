@@ -4,8 +4,9 @@ import zlib from 'node:zlib';
 import ts from 'typescript';
 import { loadTarget, ROOT } from './targets.mjs';
 
+const IS_UNIFIED = process.argv.includes('--unified');
 const target = loadTarget();
-const distWeb = target.outDirAbs;
+const distWeb = IS_UNIFIED ? path.join(ROOT, 'dist', 'unified') : target.outDirAbs;
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
 const flavorArgEq = process.argv.find((a) => a.startsWith('--flavor='));
 const flavorArgIdx = process.argv.indexOf('--flavor');
@@ -16,9 +17,11 @@ const flavorVal = flavorArgEq
     : '';
 const INCLUDE_OPTIONAL_HEAVY = process.argv.includes('--full') || flavorVal === 'full';
 const FLAVOR = INCLUDE_OPTIONAL_HEAVY ? 'full' : 'lite';
-const outName = target.id === 'luker'
-  ? `PureLuker-${pkg.version}-singlefile-${FLAVOR}.html`
-  : `${target.brandName || target.id}-${pkg.version}-singlefile-${FLAVOR}.html`;
+const outName = IS_UNIFIED
+  ? `PureLuker-${pkg.version}-singlefile-unified-${FLAVOR}.html`
+  : target.id === 'luker'
+    ? `PureLuker-${pkg.version}-singlefile-${FLAVOR}.html`
+    : `${target.brandName || target.id}-${pkg.version}-singlefile-${FLAVOR}.html`;
 const outPath = path.join(ROOT, 'dist', outName);
 
 if (!fs.existsSync(path.join(distWeb, 'index.html'))) {

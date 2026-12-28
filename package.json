@@ -23,7 +23,8 @@
     "verify:deployments": "node scripts/verify-deployments.mjs",
     "docs:sync": "node scripts/check-docs-sync.mjs --write",
     "check:docs-sync": "node scripts/check-docs-sync.mjs",
-    "build:unified": "node scripts/build-unified.mjs"
+    "build:unified": "node scripts/build-unified.mjs",
+    "build:singlefile:unified": "node scripts/build-singlefile.mjs --unified"
   },
   "dependencies": {
     "@noble/hashes": "^2.5.1",
