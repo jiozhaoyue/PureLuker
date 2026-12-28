@@ -2,6 +2,14 @@
 
 All notable changes to PureLuker are documented here. Each release tag (`vX.Y.Z` or `vX.Y.Z-{alpha,beta,rc}.N`) must have a matching `## v<version> (YYYY-MM-DD)` section before tagging.
 
+## v0.1.0-rc.4 (2026-12-28)
+
+### Highlights
+- **Full Linux Packaging & Distribution Channels**: Added `.deb`/APT, `.rpm`/DNF/Zypper, Arch `.pkg.tar.zst`/AUR, Alpine `.apk`/`APKBUILD`, Flatpak/AppStream, Snap, NixOS `flake.nix`, Gentoo/Void/Slackware recipes, portable `.tar.gz`, universal `install-linux.sh`, and dual-track `pureluker-cli` (`/` + `/st/`).
+- **Browser Runtime & Transfer Fixes**:
+  - Fixed Node `stream` (`unpipe`, ES5-callable constructors, flowing-mode `_read()` pump, prototype `_transform`/`_flush`), `fs.Stats` export, and `zlib` CRC32/uncompressed-size streaming for real 100 MB+ SillyTavern/Luker backup ZIP restore & export.
+  - Fixed `XMLHttpRequest.prototype.send` in `src/shim/entry.ts` to pass `nativeFetch` fallback so third-party extension static assets (`$.get`) load cleanly without `Uncaught [object Object]`.
+
 ## v0.1.0-rc.3 (2026-12-26)
 
 ### Highlights
