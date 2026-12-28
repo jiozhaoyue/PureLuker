@@ -3,8 +3,8 @@
 # Update SHA256 values from Release SHA256SUMS.txt before publishing to AUR:
 #   node scripts/update-distribution-manifests.mjs --checksums SHA256SUMS.txt
 pkgname=puretavern-bin
-pkgver=0.1.0_rc.3
-_tagver=0.1.0-rc.3
+pkgver=0.1.0_rc.4
+_tagver=0.1.0-rc.4
 pkgrel=1
 pkgdesc='Backend-free static Web/PWA and thin WebView shell for SillyTavern (AGPL-3.0-only)'
 arch=('x86_64' 'aarch64')
@@ -14,12 +14,12 @@ depends=('fuse2' 'glibc' 'zlib')
 provides=('puretavern')
 conflicts=('puretavern')
 options=('!strip')
-source_x86_64=("https://github.com/jiozhaoyue/PureLuker/releases/download/v0.1.0-rc.3/PureTavern_0.1.0-rc.3_amd64.AppImage")
-source_aarch64=("https://github.com/jiozhaoyue/PureLuker/releases/download/v0.1.0-rc.3/PureTavern_0.1.0-rc.3_aarch64.AppImage")
+source_x86_64=("https://github.com/jiozhaoyue/PureLuker/releases/download/v0.1.0-rc.4/PureTavern_0.1.0-rc.4_amd64.AppImage")
+source_aarch64=("https://github.com/jiozhaoyue/PureLuker/releases/download/v0.1.0-rc.4/PureTavern_0.1.0-rc.4_aarch64.AppImage")
 source=(
-  "LICENSE-v0.1.0-rc.3::https://raw.githubusercontent.com/jiozhaoyue/PureLuker/v0.1.0-rc.3/LICENSE"
-  "THIRD_PARTY_NOTICES-v0.1.0-rc.3.txt::https://raw.githubusercontent.com/jiozhaoyue/PureLuker/v0.1.0-rc.3/THIRD_PARTY_NOTICES.txt"
-  "puretavern-v0.1.0-rc.3.png::https://raw.githubusercontent.com/jiozhaoyue/PureLuker/v0.1.0-rc.3/assets/icons/desktop-icon.png"
+  "LICENSE-v0.1.0-rc.4::https://raw.githubusercontent.com/jiozhaoyue/PureLuker/v0.1.0-rc.4/LICENSE"
+  "THIRD_PARTY_NOTICES-v0.1.0-rc.4.txt::https://raw.githubusercontent.com/jiozhaoyue/PureLuker/v0.1.0-rc.4/THIRD_PARTY_NOTICES.txt"
+  "puretavern-v0.1.0-rc.4.png::https://raw.githubusercontent.com/jiozhaoyue/PureLuker/v0.1.0-rc.4/assets/icons/desktop-icon.png"
 )
 sha256sums_x86_64=('SKIP')
 sha256sums_aarch64=('SKIP')
@@ -27,9 +27,9 @@ sha256sums=('SKIP' 'SKIP' 'SKIP')
 
 package() {
   if [[ "$CARCH" == "aarch64" ]]; then
-    _appimage="PureTavern_0.1.0-rc.3_aarch64.AppImage"
+    _appimage="PureTavern_0.1.0-rc.4_aarch64.AppImage"
   else
-    _appimage="PureTavern_0.1.0-rc.3_amd64.AppImage"
+    _appimage="PureTavern_0.1.0-rc.4_amd64.AppImage"
   fi
   install -Dm755 "${srcdir}/${_appimage}" "${pkgdir}/opt/puretavern/puretavern.AppImage"
   install -dm755 "${pkgdir}/usr/bin"
@@ -38,7 +38,7 @@ package() {
 exec /opt/puretavern/puretavern.AppImage "$@"
 EOF
   chmod 755 "${pkgdir}/usr/bin/puretavern"
-  install -Dm644 "${srcdir}/puretavern-v0.1.0-rc.3.png" "${pkgdir}/usr/share/pixmaps/puretavern.png"
+  install -Dm644 "${srcdir}/puretavern-v0.1.0-rc.4.png" "${pkgdir}/usr/share/pixmaps/puretavern.png"
   install -dm755 "${pkgdir}/usr/share/applications"
   cat <<'EOF' > "${pkgdir}/usr/share/applications/puretavern.desktop"
 [Desktop Entry]
@@ -50,6 +50,6 @@ Type=Application
 Categories=Utility;Network;
 Terminal=false
 EOF
-  install -Dm644 "${srcdir}/LICENSE-v0.1.0-rc.3" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
-  install -Dm644 "${srcdir}/THIRD_PARTY_NOTICES-v0.1.0-rc.3.txt" "${pkgdir}/usr/share/licenses/${pkgname}/THIRD_PARTY_NOTICES.txt"
+  install -Dm644 "${srcdir}/LICENSE-v0.1.0-rc.4" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+  install -Dm644 "${srcdir}/THIRD_PARTY_NOTICES-v0.1.0-rc.4.txt" "${pkgdir}/usr/share/licenses/${pkgname}/THIRD_PARTY_NOTICES.txt"
 }

@@ -2,11 +2,11 @@
 <package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
   <metadata>
     <id>pureluker</id>
-    <version>0.1.0-rc.3</version>
+    <version>0.1.0-rc.4</version>
     <title>PureLuker</title>
     <authors>PureLuker Contributors</authors>
     <projectUrl>https://github.com/jiozhaoyue/PureLuker</projectUrl>
-    <licenseUrl>https://github.com/jiozhaoyue/PureLuker/blob/v0.1.0-rc.3/LICENSE</licenseUrl>
+    <licenseUrl>https://github.com/jiozhaoyue/PureLuker/blob/v0.1.0-rc.4/LICENSE</licenseUrl>
     <requireLicenseAcceptance>false</requireLicenseAcceptance>
     <tags>luker sillytavern webview tauri pwa agpl</tags>
     <summary>Backend-free static Web/PWA and thin WebView shell for funnycups/Luker</summary>

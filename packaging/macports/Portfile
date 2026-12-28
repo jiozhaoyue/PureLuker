@@ -4,7 +4,7 @@ PortSystem          1.0
 PortGroup           github 1.0
 PortGroup           golang 1.0
 
-github.setup        jiozhaoyue PureLuker 0.1.0-rc.3 v
+github.setup        jiozhaoyue PureLuker 0.1.0-rc.4 v
 name                pureluker-proxy
 categories          net www
 license             AGPL-3

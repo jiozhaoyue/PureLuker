@@ -9,13 +9,13 @@ AutoName: PureLuker
 RepoType: git
 Repo: https://github.com/jiozhaoyue/PureLuker.git
 Builds:
-  - versionName: '0.1.0-rc.3'
+  - versionName: '0.1.0-rc.4'
     versionCode: 100
-    commit: v0.1.0-rc.3
+    commit: v0.1.0-rc.4
     subdir: src-tauri/gen/android
     gradle:
       - universalRelease
 AutoUpdateMode: Version
 UpdateCheckMode: Tags
-CurrentVersion: '0.1.0-rc.3'
+CurrentVersion: '0.1.0-rc.4'
 CurrentVersionCode: 100

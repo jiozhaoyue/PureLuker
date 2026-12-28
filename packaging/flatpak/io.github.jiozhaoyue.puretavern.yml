@@ -24,9 +24,9 @@ modules:
     sources:
       - type: archive
         only-arches: [x86_64]
-        url: https://github.com/jiozhaoyue/PureLuker/releases/download/v0.1.0-rc.3/PureTavern-0.1.0-rc.3-linux-x86_64.tar.gz
+        url: https://github.com/jiozhaoyue/PureLuker/releases/download/v0.1.0-rc.4/PureTavern-0.1.0-rc.4-linux-x86_64.tar.gz
         sha256: 0000000000000000000000000000000000000000000000000000000000000000
       - type: archive
         only-arches: [aarch64]
-        url: https://github.com/jiozhaoyue/PureLuker/releases/download/v0.1.0-rc.3/PureTavern-0.1.0-rc.3-linux-aarch64.tar.gz
+        url: https://github.com/jiozhaoyue/PureLuker/releases/download/v0.1.0-rc.4/PureTavern-0.1.0-rc.4-linux-aarch64.tar.gz
         sha256: 0000000000000000000000000000000000000000000000000000000000000000

@@ -2,11 +2,11 @@
 cask "pureluker" do
   arch arm: "aarch64", intel: "x64"
 
-  version "0.1.0-rc.3"
+  version "0.1.0-rc.4"
   sha256 arm:   :no_check,
          intel: :no_check
 
-  url "https://github.com/jiozhaoyue/PureLuker/releases/download/v0.1.0-rc.3/PureLuker_#{version}_#{arch}.dmg"
+  url "https://github.com/jiozhaoyue/PureLuker/releases/download/v0.1.0-rc.4/PureLuker_#{version}_#{arch}.dmg"
   name "PureLuker"
   desc "Backend-free static Web/PWA and thin WebView shell for funnycups/Luker (AGPL-3.0-only)"
   homepage "https://github.com/jiozhaoyue/PureLuker"

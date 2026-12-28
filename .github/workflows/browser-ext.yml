@@ -2,6 +2,11 @@ name: Browser Extension (Full MV3 Dual-Engine)
 
 on:
   workflow_call:
+    inputs:
+      version:
+        required: false
+        type: string
+        default: 'dev'
   workflow_dispatch:
 
 permissions:
