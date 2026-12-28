@@ -1,6 +1,6 @@
 [package]
 name = "pureluker"
-version = "0.1.0-rc.3"
+version = "0.1.0-rc.4"
 description = "PureLuker thin WebView shell (desktop & mobile). Zero bundled Node.js backend."
 authors = ["PureLuker"]
 license = "AGPL-3.0-only"
