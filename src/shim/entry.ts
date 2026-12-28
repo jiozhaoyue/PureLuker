@@ -2,6 +2,7 @@ import { GenerationTransportState } from './transport-state.js';
 import { RemoteBackendClient } from './remote-backend-client.js';
 import { NativeBackendClient } from './native-backend-client.js';
 import { installTransportUi } from './transport-ui.js';
+import { installHostControlCenter, type HostEngineId } from './host-control-center.js';
 import { showVaultUnlockModal, showBootErrorFallback, installIdleAutoLock, applyShellRuntimePreferences } from './shell-overlays.js';
 import {
   installGlobalSmartFetch,
@@ -329,6 +330,9 @@ if (HOST_MODE !== 'host') {
         runtime: 'pureluker-upstream-browser-runtime',
         version: appVersion,
         targetId: TARGET_ID,
+    get activeEngine() { return resolveRuntimeActiveEngine(); },
+    switchEngine,
+    openHostControlCenter: (tab?: 'engine' | 'backend' | 'security' | 'diagnostics') => hostControlCenterHandle?.open(tab),
         mode: transportState.mode,
         storage: 'vfs-indexeddb',
         capabilities: {
@@ -408,6 +412,109 @@ if (HOST_MODE !== 'host') {
     remote: remoteClient,
     native: nativeClient,
   };
+
+function resolveRuntimeActiveEngine(): HostEngineId {
+  try {
+    const pathname = globalThis.location?.pathname || '';
+    const m = pathname.match(/\/__engine\/(luker|sillytavern)(?:\/|$)/i);
+    if (m) return m[1].toLowerCase() as HostEngineId;
+    const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('pureluker.active_engine') : null;
+    if (saved === 'luker' || saved === 'sillytavern') return saved;
+  } catch {}
+  return TARGET_ID === 'sillytavern' ? 'sillytavern' : 'luker';
+}
+
+async function switchEngine(
+  nextEngine: HostEngineId,
+  onProgress?: (pct: number, msg: string) => void,
+): Promise<void> {
+  const target: HostEngineId = nextEngine === 'sillytavern' ? 'sillytavern' : 'luker';
+  onProgress?.(10, `Flushing VFS & snapshotting engine slot -> ${target}`);
+  try {
+    const backend = await getBackend();
+    await backend.handleRequest(
+      new Request('http://pureluker.local/api/pureluker/engine-slot/prepare-switch', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ to: target }),
+      }),
+    );
+    await backend.flush();
+  } catch {}
+
+  try {
+    localStorage.setItem('pureluker.active_engine', target);
+  } catch {}
+
+  // 1. Single-File HTML dual-engine archive reload
+  if (g.__PL_SINGLEFILE_VFS__) {
+    onProgress?.(100, `Reloading Single-File archive for ${target}`);
+    globalThis.location.reload();
+    return;
+  }
+
+  // 2. Tauri Desktop / Mobile native shell hot-switch
+  const tauriInvoke =
+    typeof (g as any).__TAURI_INTERNALS__?.invoke === 'function'
+      ? (g as any).__TAURI_INTERNALS__.invoke.bind((g as any).__TAURI_INTERNALS__)
+      : typeof (g as any).__TAURI__?.core?.invoke === 'function'
+        ? (g as any).__TAURI__.core.invoke.bind((g as any).__TAURI__.core)
+        : null;
+  if (tauriInvoke) {
+    onProgress?.(70, `Flipping Tauri shell_server manifest -> ${target}`);
+    await tauriInvoke('desktop_shell_switch_engine', { engine: target });
+    onProgress?.(100, 'Reloading');
+    globalThis.location.replace('/');
+    return;
+  }
+
+  // 3. LAN / CLI local shell HTTP endpoint (/__pureluker_engine)
+  try {
+    const httpRes = await rawNativeFetch('/__pureluker_engine', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ engine: target }),
+    });
+    if (httpRes.ok) {
+      onProgress?.(100, 'Reloading via host server');
+      globalThis.location.replace('/');
+      return;
+    }
+  } catch {}
+
+  // 4. Web / PWA Service Worker lazy prefetch + route table flip
+  const swCtrl = typeof navigator !== 'undefined' ? navigator.serviceWorker?.controller : null;
+  if (swCtrl) {
+    onProgress?.(40, `Prefetching ${target} engine manifest & runtime`);
+    try {
+      await Promise.all([
+        rawNativeFetch(`./engines/${target}/manifest.json`),
+        rawNativeFetch(`./engines/${target}/backend.js`),
+        rawNativeFetch(`./engines/${target}/overlay.json`),
+      ]);
+    } catch {}
+    onProgress?.(85, `Switching Service Worker route table -> ${target}`);
+    await new Promise<void>((resolve) => {
+      const ch = new MessageChannel();
+      const timer = setTimeout(() => resolve(), 2500);
+      ch.port1.onmessage = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      swCtrl.postMessage({ type: 'SWITCH_ENGINE', engine: target }, [ch.port2]);
+    });
+    onProgress?.(100, 'Reloading');
+    globalThis.location.replace('/');
+    return;
+  }
+
+  // 5. No-SW same-origin prefix fallback (HTTP LAN IP / Private mode)
+  onProgress?.(100, `Switching via same-origin fallback /__engine/${target}/`);
+  globalThis.location.replace(`/__engine/${target}/`);
+}
+
+let hostControlCenterHandle: ReturnType<typeof installHostControlCenter> = null;
+
   g.__PURELUKER_SHIM__ = {
     version: appVersion,
     targetId: TARGET_ID,
@@ -814,7 +921,24 @@ if (HOST_MODE !== 'host') {
     const bootUi = () => {
       installDynamicBranding();
       installGlobalSmartFetch();
-      installTransportUi(transportState, remoteClient, nativeClient);
+      hostControlCenterHandle = installHostControlCenter({
+        getActiveEngine: resolveRuntimeActiveEngine,
+        switchEngine,
+        onMountBackendTab: (slot) => installTransportUi(transportState, remoteClient, nativeClient, slot),
+        getDiagnosticsSummary: () =>
+          JSON.stringify(
+            {
+              activeEngine: resolveRuntimeActiveEngine(),
+              buildTarget: TARGET_ID,
+              hostMode: HOST_MODE,
+              basePath: BASE_PATH,
+              hasServiceWorker: Boolean(typeof navigator !== 'undefined' && navigator.serviceWorker?.controller),
+              singleFile: Boolean(g.__PL_SINGLEFILE_VFS__),
+            },
+            null,
+            2,
+          ),
+      });
       installUpdateCenterAdapter();
       installVfsMediaObserver();
       void webPlatform.requestPersistentStorage();

@@ -56,6 +56,7 @@ pub struct UnifiedShellState {
     pub logs: Arc<Mutex<VecDeque<ShellLogEntry>>>,
     pub safe_mode: AtomicBool,
     pub quitting: AtomicBool,
+    pub active_engine: Arc<std::sync::RwLock<String>>,
 }
 
 pub fn push_log(logs: &Arc<Mutex<VecDeque<ShellLogEntry>>>, level: &str, message: impl Into<String>) {
@@ -85,6 +86,26 @@ impl UnifiedShellState {
             .lock()
             .map(|g| g.iter().cloned().collect())
             .unwrap_or_default()
+    }
+
+    pub fn set_active_engine(&self, engine: &str) -> Result<String, String> {
+        let normalized = match engine.trim().to_ascii_lowercase().as_str() {
+            "luker" => "luker",
+            "sillytavern" | "st" | "puretavern" => "sillytavern",
+            other => return Err(format!("Unsupported engine: {other}")),
+        };
+        if let Ok(mut guard) = self.active_engine.write() {
+            *guard = normalized.to_string();
+        }
+        Ok(normalized.to_string())
+    }
+
+    #[allow(dead_code)]
+    pub fn get_active_engine(&self) -> String {
+        self.active_engine
+            .read()
+            .map(|g| g.clone())
+            .unwrap_or_else(|_| "luker".to_string())
     }
 
     pub fn clear_logs(&self) {
@@ -137,7 +158,8 @@ impl UnifiedShellState {
             return st;
         }
 
-        match start_listener(app, &cfg, Arc::clone(&self.logs)) {
+        let _ = self.set_active_engine(&cfg.active_engine);
+        match start_listener(app, &cfg, Arc::clone(&self.logs), Arc::clone(&self.active_engine)) {
             Ok((handle, st)) => {
                 self.log(
                     "info",
@@ -447,6 +469,7 @@ fn start_listener(
     app: &AppHandle,
     cfg: &ShellConfig,
     logs: Arc<Mutex<VecDeque<ShellLogEntry>>>,
+    active_engine: Arc<std::sync::RwLock<String>>,
 ) -> Result<(RunningHandle, ShellServerStatus), String> {
     let tls_info = if cfg.https_enabled {
         Some(build_tls_config(app, cfg, &logs)?)
@@ -501,6 +524,7 @@ fn start_listener(
     .to_string();
 
     let logs_loop = Arc::clone(&logs);
+    let engine_loop = Arc::clone(&active_engine);
     std::thread::spawn(move || {
         for incoming in listener.incoming() {
             if stop_clone.load(Ordering::SeqCst) {
@@ -522,6 +546,7 @@ fn start_listener(
             let health_req = health_json.clone();
             let policy_req = Arc::clone(&policy);
             let logs_req = Arc::clone(&logs_loop);
+            let engine_req = Arc::clone(&engine_loop);
             std::thread::spawn(move || {
                 let _ = stream.set_read_timeout(Some(Duration::from_secs(15)));
                 let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
@@ -536,6 +561,7 @@ fn start_listener(
                                 peer_ip,
                                 &policy_req,
                                 &logs_req,
+                                &engine_req,
                             );
                         }
                         Err(e) => {
@@ -551,6 +577,7 @@ fn start_listener(
                         peer_ip,
                         &policy_req,
                         &logs_req,
+                        &engine_req,
                     );
                 }
             });
@@ -657,6 +684,7 @@ fn handle_http_connection<S: Read + Write>(
     peer_ip: IpAddr,
     policy: &SecurityPolicy,
     logs: &Arc<Mutex<VecDeque<ShellLogEntry>>>,
+    active_engine: &Arc<std::sync::RwLock<String>>,
 ) {
     let (method, raw_target, headers, body) = match read_http_request(stream) {
         Some(r) => r,
@@ -733,6 +761,37 @@ fn handle_http_connection<S: Read + Write>(
         }
     }
 
+    if path_only == "/__pureluker_engine" {
+        if method == "GET" || method == "HEAD" {
+            let cur = active_engine.read().map(|g| g.clone()).unwrap_or_else(|_| "luker".to_string());
+            let payload = format!("{{\"active_engine\":\"{cur}\"}}");
+            write_response(stream, 200, "OK", "application/json; charset=utf-8", payload.as_bytes(), method == "HEAD", None);
+            return;
+        }
+        if method == "POST" {
+            let parsed: Result<serde_json::Value, _> = serde_json::from_slice(&body);
+            let requested = parsed
+                .ok()
+                .and_then(|v| v.get("engine").and_then(|e| e.as_str()).map(|s| s.to_string()))
+                .unwrap_or_default();
+            let normalized = match requested.trim().to_ascii_lowercase().as_str() {
+                "luker" => Some("luker"),
+                "sillytavern" | "st" | "puretavern" => Some("sillytavern"),
+                _ => None,
+            };
+            if let Some(eng) = normalized {
+                if let Ok(mut guard) = active_engine.write() {
+                    *guard = eng.to_string();
+                }
+                let payload = format!("{{\"ok\":true,\"active_engine\":\"{eng}\"}}");
+                write_response(stream, 200, "OK", "application/json; charset=utf-8", payload.as_bytes(), false, None);
+            } else {
+                write_response(stream, 400, "Bad Request", "application/json; charset=utf-8", b"{\"ok\":false,\"error\":\"invalid engine\"}", false, None);
+            }
+            return;
+        }
+    }
+
     if path_only == "/__pureluker_cors" {
         handle_lan_cors_proxy(stream, &method, &raw_target, &headers, body, peer_ip, policy, logs);
         return;
@@ -765,18 +824,11 @@ fn handle_http_connection<S: Read + Write>(
     let rel = decoded.trim_start_matches('/');
     let rel = if rel.is_empty() { "index.html" } else { rel };
 
-    let asset = app
-        .asset_resolver()
-        .get(rel.to_string())
-        .or_else(|| {
-            if !rel.contains('.') {
-                app.asset_resolver()
-                    .get(format!("{rel}.html"))
-                    .or_else(|| app.asset_resolver().get("index.html".to_string()))
-            } else {
-                None
-            }
-        });
+    let cur_engine = active_engine
+        .read()
+        .map(|g| g.clone())
+        .unwrap_or_else(|_| "luker".to_string());
+    let asset = resolve_engine_asset(app, &cur_engine, rel);
 
     match asset {
         Some(a) => {
@@ -989,4 +1041,52 @@ fn guess_mime<'a>(rel: &str, fallback: &'a str) -> &'a str {
     } else {
         "application/octet-stream"
     }
+}
+
+fn resolve_engine_asset(app: &AppHandle, active_engine: &str, raw_rel: &str) -> Option<tauri::Asset> {
+    let (engine, rel) = if let Some(rest) = raw_rel.strip_prefix("__engine/luker/") {
+        ("luker", if rest.is_empty() { "index.html" } else { rest })
+    } else if let Some(rest) = raw_rel.strip_prefix("__engine/sillytavern/") {
+        ("sillytavern", if rest.is_empty() { "index.html" } else { rest })
+    } else {
+        (active_engine, raw_rel)
+    };
+
+    let manifest_key = format!("engines/{engine}/manifest.json");
+    if let Some(m_asset) = app.asset_resolver().get(manifest_key) {
+        if let Ok(parsed) = serde_json::from_slice::<serde_json::Value>(&m_asset.bytes) {
+            if let Some(files_map) = parsed.get("files").and_then(|v| v.as_object()) {
+                if let Some(mapped) = files_map.get(rel).and_then(|v| v.as_str()) {
+                    if let Some(hit) = app.asset_resolver().get(mapped.to_string()) {
+                        return Some(hit);
+                    }
+                }
+                if !rel.contains('.') {
+                    let html_key = format!("{rel}.html");
+                    if let Some(mapped) = files_map.get(&html_key).and_then(|v| v.as_str()) {
+                        if let Some(hit) = app.asset_resolver().get(mapped.to_string()) {
+                            return Some(hit);
+                        }
+                    }
+                    if let Some(mapped) = files_map.get("index.html").and_then(|v| v.as_str()) {
+                        if let Some(hit) = app.asset_resolver().get(mapped.to_string()) {
+                            return Some(hit);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    app.asset_resolver()
+        .get(rel.to_string())
+        .or_else(|| {
+            if !rel.contains('.') {
+                app.asset_resolver()
+                    .get(format!("{rel}.html"))
+                    .or_else(|| app.asset_resolver().get("index.html".to_string()))
+            } else {
+                None
+            }
+        })
 }

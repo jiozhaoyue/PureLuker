@@ -121,6 +121,7 @@ export function installTransportUi(
   state: GenerationTransportState,
   _remoteClient: RemoteBackendClient,
   nativeClient: NativeBackendClient,
+  mountContainer?: HTMLElement,
 ): () => void {
   if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') {
     return () => undefined;
@@ -141,7 +142,7 @@ export function installTransportUi(
     if (root && !root.isConnected) unmount();
     if (root) return;
 
-    const target = findMountTarget();
+    const target = mountContainer ? { parent: mountContainer, afterNode: null } : findMountTarget();
     if (!target) return;
 
     const wvApi = (globalThis as any).__HOST_BRIDGE__?.webview;

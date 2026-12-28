@@ -21,6 +21,7 @@ fn main() {
                 "desktop_shell_allow_outbound_host",
                 "desktop_shell_set_zoom",
                 "desktop_shell_get_ca_cert_pem",
+            "desktop_shell_switch_engine",
             ]),
         ),
     )

@@ -5,7 +5,7 @@
   "identifier": "io.github.jiozhaoyue.pureluker",
   "build": {
     "beforeBuildCommand": "",
-    "frontendDist": "../dist/web"
+    "frontendDist": "../dist/unified"
   },
   "app": {
     "withGlobalTauri": true,

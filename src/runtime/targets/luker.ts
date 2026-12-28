@@ -11,6 +11,7 @@ import {
 } from '../shims/github-archive-installer.js';
 import * as path from '../shims/path.js';
 import { readMultiUserConfig, writeMultiUserConfig, applySafeModeIfRequested, restoreSafeModeBackup, hasSafeModeBackup } from './runtime-config-helpers.js';
+import { prepareEngineSlotSwitch } from './engine-slots.js';
 
 if (!(globalThis as any).global) (globalThis as any).global = globalThis;
 if (typeof (globalThis as any).setImmediate !== 'function') {
@@ -329,6 +330,18 @@ export async function bootLukerBackend(opts: {
   const pluginReports = await loadBrowserServerPlugins(app as any, cliArgs.serverPluginsPath);
   app.get('/api/pureluker/plugins', (_req: any, res: any) => {
     res.json({ plugins: pluginReports });
+  });
+  app.post('/api/pureluker/engine-slot/prepare-switch', async (req: any, res: any) => {
+    try {
+      const to = req.body?.to;
+      const result = prepareEngineSlotSwitch(vfs, 'luker', to, {
+        configPath: cliArgs.configPath,
+      });
+      await vfs.flush();
+      res.json({ ok: true, ...result });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || String(err) });
+    }
   });
   app.get('/api/pureluker/multi-user-config', (_req: any, res: any) => {
     res.json({

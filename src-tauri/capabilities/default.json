@@ -25,6 +25,7 @@
     "allow-desktop-shell-clear-logs",
     "allow-desktop-shell-allow-outbound-host",
     "allow-desktop-shell-set-zoom",
-    "allow-desktop-shell-get-ca-cert-pem"
+    "allow-desktop-shell-get-ca-cert-pem",
+    "allow-desktop-shell-switch-engine"
   ]
 }

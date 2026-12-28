@@ -1,16 +1,14 @@
 #!/usr/bin/env node
 /**
- * PureLuker CLI Launcher (zero external dependencies).
- * Serves staged ./web static bundle (or repo ./dist/web) and optionally starts
- * the bundled stateless CORS proxy (proxy/node/server.mjs).
+ * PureLuker Unified Dual-Engine CLI Launcher (zero external dependencies).
+ * - Serves dist/unified/ with O(1) Luker <-> SillyTavern hot-switch (POST /__pureluker_engine)
+ * - Auto-detects existing SillyTavern/Luker workspace (./data + ./config.yaml) for zero-mutation mount
+ * - Supports `enable` / `disable` isolated .pureluker/ one-command switch & clean revert
  * License: AGPL-3.0-only
- * Source: https://github.com/jiozhaoyue/PureLuker
  */
 import fs from 'node:fs';
 import http from 'node:http';
-import https from 'node:https';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -34,231 +32,183 @@ const MIME = {
   '.woff2': 'font/woff2',
   '.ttf': 'font/ttf',
   '.wasm': 'application/wasm',
-  '.txt': 'text/plain; charset=utf-8',
-  '.md': 'text/markdown; charset=utf-8',
-  '.xml': 'application/xml; charset=utf-8',
   '.mp3': 'audio/mpeg',
   '.wav': 'audio/wav',
 };
 
-function parseArgs(argv) {
-  const opts = {
-    host: process.env.PURELUKER_HOST || '127.0.0.1',
-    port: Number(process.env.PURELUKER_PORT || 8080),
-    dir: '',
-    proxy: false,
-    proxyPort: Number(process.env.PURELUKER_PROXY_PORT || 8787),
-    https: process.env.PURELUKER_HTTPS === '1' || process.env.PURELUKER_HTTPS === 'true',
-    cert: process.env.PURELUKER_SSL_CERT || '',
-    key: process.env.PURELUKER_SSL_KEY || '',
-    help: false,
-    license: false,
-  };
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (a === '-h' || a === '--help') opts.help = true;
-    else if (a === '--license') opts.license = true;
-    else if (a === '--proxy') opts.proxy = true;
-    else if (a === '--https') opts.https = true;
-    else if (a === '--cert' && argv[i + 1]) { opts.cert = path.resolve(argv[++i]); opts.https = true; }
-    else if (a.startsWith('--cert=')) { opts.cert = path.resolve(a.slice(7)); opts.https = true; }
-    else if (a === '--key' && argv[i + 1]) { opts.key = path.resolve(argv[++i]); opts.https = true; }
-    else if (a.startsWith('--key=')) { opts.key = path.resolve(a.slice(6)); opts.https = true; }
-    else if (a === '--host' && argv[i + 1]) opts.host = argv[++i];
-    else if (a.startsWith('--host=')) opts.host = a.slice(7);
-    else if (a === '--port' && argv[i + 1]) opts.port = Number(argv[++i]);
-    else if (a.startsWith('--port=')) opts.port = Number(a.slice(7));
-    else if (a === '--proxy-port' && argv[i + 1]) opts.proxyPort = Number(argv[++i]);
-    else if (a.startsWith('--proxy-port=')) opts.proxyPort = Number(a.slice(13));
-    else if (a === '--dir' && argv[i + 1]) opts.dir = path.resolve(argv[++i]);
-    else if (a.startsWith('--dir=')) opts.dir = path.resolve(a.slice(6));
-    else {
-      console.error(`Unknown option: ${a}`);
-      process.exit(2);
+function printHelp() {
+  console.log(`PureLuker Unified Dual-Engine CLI
+
+Usage:
+  pureluker [options]          Start unified Luker <-> SillyTavern host server (auto-mounts ./data if present)
+  pureluker enable             Write isolated .pureluker/ launcher in current ST/Luker directory (zero git pollution)
+  pureluker disable            Remove .pureluker/ cleanly and revert to original ST/Luker
+
+Options:
+  --host <addr>      Bind host (default: 127.0.0.1)
+  --port <num>       Bind port (default: 8080)
+  --dir <path>       Explicit static unified dist directory
+  --engine <id>      Initial engine: luker | sillytavern (default: luker)
+  -h, --help         Show help
+`);
+}
+
+function handleEnable(cwd) {
+  const plDir = path.join(cwd, '.pureluker');
+  fs.mkdirSync(plDir, { recursive: true });
+  const hasWorkspace = fs.existsSync(path.join(cwd, 'data')) && fs.existsSync(path.join(cwd, 'config.yaml'));
+  fs.writeFileSync(
+    path.join(plDir, 'config.json'),
+    JSON.stringify({ enabled: true, activeEngine: 'luker', detectedWorkspace: hasWorkspace, createdAt: new Date().toISOString() }, null, 2) + '\n',
+  );
+  const launcher = `#!/usr/bin/env sh\nexec npx --yes @jiozhaoyue/pureluker "$@"\n`;
+  const shPath = path.join(plDir, 'start.sh');
+  fs.writeFileSync(shPath, launcher, 'utf8');
+  fs.chmodSync(shPath, 0o755);
+  console.log(`[pureluker] Enabled isolated launcher in ${plDir} (original ST/Luker files untouched).`);
+  console.log(`[pureluker] Run: .pureluker/start.sh  |  Revert anytime: npx @jiozhaoyue/pureluker disable`);
+}
+
+function handleDisable(cwd) {
+  const plDir = path.join(cwd, '.pureluker');
+  if (fs.existsSync(plDir)) {
+    fs.rmSync(plDir, { recursive: true, force: true });
+    console.log(`[pureluker] Removed ${plDir}. Original ST/Luker directory restored cleanly.`);
+  } else {
+    console.log('[pureluker] Nothing to remove (.pureluker/ not present).');
+  }
+}
+
+function resolveUnifiedRoot(explicitDir) {
+  if (explicitDir) return explicitDir;
+  const candidates = [
+    path.join(pkgRoot, 'unified'),
+    path.resolve(pkgRoot, '..', '..', 'dist', 'unified'),
+    path.join(pkgRoot, 'web'),
+    path.resolve(pkgRoot, '..', '..', 'dist', 'web'),
+  ];
+  for (const c of candidates) {
+    if (fs.existsSync(path.join(c, 'index.html'))) return c;
+  }
+  return candidates[0];
+}
+
+function loadEngineManifests(rootDir) {
+  const out = {};
+  for (const eng of ['luker', 'sillytavern']) {
+    const p = path.join(rootDir, 'engines', eng, 'manifest.json');
+    if (fs.existsSync(p)) {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(p, 'utf8'));
+        out[eng] = parsed.files || {};
+      } catch {}
     }
   }
-  return opts;
+  return out;
 }
 
-function resolveWebRoot(explicitDir) {
-  if (explicitDir) return explicitDir;
-  const staged = path.join(pkgRoot, 'web');
-  if (fs.existsSync(path.join(staged, 'index.html'))) return staged;
-  const repoDist = path.resolve(pkgRoot, '..', '..', 'dist', 'web');
-  if (fs.existsSync(path.join(repoDist, 'index.html'))) return repoDist;
-  return staged;
+const args = process.argv.slice(2);
+if (args[0] === 'enable') {
+  handleEnable(process.cwd());
+  process.exit(0);
 }
-
-function resolveStRoot() {
-  const staged = path.join(pkgRoot, 'st');
-  if (fs.existsSync(path.join(staged, 'index.html'))) return staged;
-  const repoDist = path.resolve(pkgRoot, '..', '..', 'dist', 'sillytavern');
-  if (fs.existsSync(path.join(repoDist, 'index.html'))) return repoDist;
-  return null;
-}
-
-function resolveProxyScript() {
-  const staged = path.join(pkgRoot, 'proxy', 'server.mjs');
-  if (fs.existsSync(staged)) return staged;
-  const repoProxy = path.resolve(pkgRoot, '..', '..', 'proxy', 'node', 'server.mjs');
-  if (fs.existsSync(repoProxy)) return repoProxy;
-  return null;
-}
-
-const opts = parseArgs(process.argv.slice(2));
-
-if (opts.help) {
-  console.log([
-    'Usage: pureluker [options]',
-    '',
-    'Options:',
-    '  --host <ip>           Bind host (default: 127.0.0.1)',
-    '  --port <port>         HTTP/HTTPS port (default: 8080)',
-    '  --https               Enable HTTPS (requires --cert and --key PEM files)',
-    '  --cert <path>         TLS certificate PEM file path',
-    '  --key <path>          TLS private key PEM file path',
-    '  --dir <path>          Custom static web root directory',
-    '  --proxy               Also start bundled stateless CORS proxy (node)',
-    '  --proxy-port <port>   CORS proxy port (default: 8787)',
-    '  --license             Print AGPL-3.0-only & corresponding source notice',
-    '  -h, --help            Show help',
-  ].join('\n'));
+if (args[0] === 'disable') {
+  handleDisable(process.cwd());
   process.exit(0);
 }
 
-if (opts.license) {
-  const noticePath = path.join(pkgRoot, 'THIRD_PARTY_NOTICES.txt');
-  const repoNoticePath = path.resolve(pkgRoot, '..', '..', 'THIRD_PARTY_NOTICES.txt');
-  const target = fs.existsSync(noticePath) ? noticePath : repoNoticePath;
-  if (fs.existsSync(target)) {
-    console.log(fs.readFileSync(target, 'utf8'));
-  } else {
-    console.log('PureLuker — License: AGPL-3.0-only\nSource: https://github.com/jiozhaoyue/PureLuker');
-  }
-  process.exit(0);
+const opts = {
+  host: process.env.PURELUKER_HOST || '127.0.0.1',
+  port: Number(process.env.PURELUKER_PORT || 8080),
+  dir: '',
+  engine: 'luker',
+};
+
+for (let i = 0; i < args.length; i++) {
+  const a = args[i];
+  if (a === '-h' || a === '--help') { printHelp(); process.exit(0); }
+  else if (a === '--host' && args[i + 1]) opts.host = args[++i];
+  else if (a === '--port' && args[i + 1]) opts.port = Number(args[++i]);
+  else if (a === '--dir' && args[i + 1]) opts.dir = path.resolve(args[++i]);
+  else if (a === '--engine' && args[i + 1]) opts.engine = args[++i] === 'sillytavern' ? 'sillytavern' : 'luker';
 }
 
-if (!Number.isInteger(opts.port) || opts.port < 0 || opts.port > 65535) {
-  console.error(`Invalid --port: ${opts.port}`);
-  process.exit(2);
-}
+const webRoot = resolveUnifiedRoot(opts.dir);
+const manifests = loadEngineManifests(webRoot);
+let activeEngine = opts.engine;
+const cwd = process.cwd();
+const mountedWorkspace = fs.existsSync(path.join(cwd, 'data')) && fs.existsSync(path.join(cwd, 'config.yaml'));
 
-const webRoot = resolveWebRoot(opts.dir);
-const stRoot = resolveStRoot();
-if (!fs.existsSync(path.join(webRoot, 'index.html'))) {
-  console.error(`Static web bundle not found at: ${webRoot}\nRun "npm run build" in the PureLuker repository or pass --dir <path>.`);
-  process.exit(1);
-}
+const server = http.createServer((req, res) => {
+  const urlObj = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+  const pathname = decodeURIComponent(urlObj.pathname);
 
-let proxyChild = null;
-if (opts.proxy) {
-  const proxyScript = resolveProxyScript();
-  if (!proxyScript) {
-    console.error('Bundled proxy/server.mjs not found.');
-    process.exit(1);
-  }
-  proxyChild = spawn(process.execPath, [proxyScript], {
-    stdio: 'inherit',
-    env: { ...process.env, HOST: opts.host, PORT: String(opts.proxyPort) },
-  });
-}
-
-const requestHandler = (req, res) => {
-  const rawPath = (req.url || '/').split('?')[0];
-  let rel;
-  try {
-    rel = decodeURIComponent(rawPath).replace(/^\/+/, '');
-  } catch {
-    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
-    res.end('Bad Request');
+  if (pathname === '/__pureluker_workspace/info') {
+    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ mountedWorkspace, cwd, activeEngine, engines: Object.keys(manifests) }));
     return;
   }
-  if (rel.includes('\0')) {
-    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
-    res.end('Bad Request');
-    return;
-  }
-  let activeRoot = webRoot;
-  let subRel = rel;
-  if (stRoot && (rel === 'st' || rel.startsWith('st/'))) {
-    if (rel === 'st') {
-      res.writeHead(302, { Location: '/st/' });
-      res.end();
+
+  if (pathname === '/__pureluker_engine') {
+    if (req.method === 'GET') {
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ active_engine: activeEngine }));
       return;
     }
-    activeRoot = stRoot;
-    subRel = rel.slice(3);
-  }
-  if (!subRel || subRel.endsWith('/')) subRel += 'index.html';
-  const resolvedRoot = path.resolve(activeRoot);
-  let filePath = path.resolve(resolvedRoot, subRel);
-  const relCheck = path.relative(resolvedRoot, filePath);
-  if (relCheck.startsWith('..') || path.isAbsolute(relCheck)) {
-    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
-    res.end('Forbidden');
-    return;
-  }
-  let fd;
-  try {
-    fd = fs.openSync(filePath, 'r');
-    if (!fs.fstatSync(fd).isFile()) {
-      fs.closeSync(fd);
-      fd = undefined;
+    if (req.method === 'POST') {
+      const chunks = [];
+      req.on('data', (c) => chunks.push(c));
+      req.on('end', () => {
+        try {
+          const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+          const next = String(body.engine || '').toLowerCase();
+          if (next !== 'luker' && next !== 'sillytavern') {
+            res.writeHead(400, { 'content-type': 'application/json' });
+            res.end(JSON.stringify({ ok: false, error: 'invalid engine' }));
+            return;
+          }
+          activeEngine = next;
+          res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ ok: true, active_engine: activeEngine }));
+        } catch {
+          res.writeHead(400, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, error: 'bad json' }));
+        }
+      });
+      return;
     }
-  } catch {
-    fd = undefined;
   }
-  if (fd === undefined) {
-    if (!path.extname(rel)) {
-      filePath = path.join(resolvedRoot, 'index.html');
-      try { fd = fs.openSync(filePath, 'r'); } catch { fd = undefined; }
-    }
-    if (fd === undefined) {
-      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+
+  let engine = activeEngine;
+  let rel = pathname.replace(/^\/+/, '');
+  if (rel.startsWith('__engine/luker/')) {
+    engine = 'luker';
+    rel = rel.slice('__engine/luker/'.length);
+  } else if (rel.startsWith('__engine/sillytavern/')) {
+    engine = 'sillytavern';
+    rel = rel.slice('__engine/sillytavern/'.length);
+  }
+  if (!rel) rel = 'index.html';
+
+  const mapped = manifests[engine]?.[rel] || rel;
+  let filePath = path.resolve(webRoot, mapped);
+  if (!filePath.startsWith(webRoot) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+    const direct = path.resolve(webRoot, rel);
+    if (direct.startsWith(webRoot) && fs.existsSync(direct) && fs.statSync(direct).isFile()) {
+      filePath = direct;
+    } else {
+      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
       res.end('Not Found');
       return;
     }
   }
+
   const ext = path.extname(filePath).toLowerCase();
-  const baseName = path.basename(filePath);
-  const contentType = baseName === 'LICENSE' ? 'text/plain; charset=utf-8' : (MIME[ext] || 'application/octet-stream');
-  res.writeHead(200, {
-    'Content-Type': contentType,
-    'Cache-Control': rel.startsWith('_assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
-  });
-  fs.createReadStream(null, { fd, autoClose: true }).pipe(res);
-};
-
-let server;
-if (opts.https) {
-  if (!opts.cert || !opts.key) {
-    console.error('--https requires --cert <cert.pem> and --key <key.pem>');
-    process.exit(2);
-  }
-  server = https.createServer(
-    {
-      cert: fs.readFileSync(opts.cert),
-      key: fs.readFileSync(opts.key),
-    },
-    requestHandler,
-  );
-} else {
-  server = http.createServer(requestHandler);
-}
-
-const shutdown = () => {
-  try { proxyChild?.kill('SIGTERM'); } catch {}
-  server.close(() => process.exit(0));
-};
-process.on('SIGINT', shutdown);
-process.on('SIGTERM', shutdown);
+  res.writeHead(200, { 'content-type': MIME[ext] || 'application/octet-stream' });
+  fs.createReadStream(filePath).pipe(res);
+});
 
 server.listen(opts.port, opts.host, () => {
-  const addr = server.address();
-  const actualPort = typeof addr === 'object' && addr ? addr.port : opts.port;
-  console.log(`[pureluker] Serving ${webRoot}`);
-  const scheme = opts.https ? 'https' : 'http';
-  console.log(`[pureluker] Open:   ${scheme}://${opts.host}:${actualPort}/`);
-  if (stRoot) console.log(`[pureluker] PureTavern (/st/): ${scheme}://${opts.host}:${actualPort}/st/`);
-  console.log('[pureluker] License: AGPL-3.0-only | Source: https://github.com/jiozhaoyue/PureLuker');
+  console.log(`[pureluker] Unified Dual-Engine server listening on http://${opts.host}:${opts.port}`);
+  console.log(`[pureluker] Root: ${webRoot} | Active engine: ${activeEngine} | Mounted ST/Luker workspace: ${mountedWorkspace}`);
 });

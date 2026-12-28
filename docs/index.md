@@ -3,7 +3,7 @@ layout: home
 hero:
   name: PureLuker
   text: 纯前端、免后端静态 Web/PWA 与全平台薄壳
-  tagline: 完整复用上游前端能力，本地 IndexedDB 持久化，支持油猴宿主模式切换与中英双语文档
+  tagline: 纯前端双核宿主壳（Luker ↔ SillyTavern），支持唯一宿主控制中心、本地 IndexedDB 持久化与任意后端连接
   actions:
     - theme: brand
       text: 内置扩展与注入说明
@@ -13,9 +13,7 @@ hero:
       link: https://github.com/jiozhaoyue/PureLuker/releases
 ---
 
-## 油猴脚本全周期稳定 URL
+## 统一双核宿主架构
 
-| 通道 | 稳定下载 / 自动更新直链 |
-| --- | --- |
-| 预发布滚动通道（`pre`） | `https://github.com/jiozhaoyue/PureLuker/releases/download/pre/PureLuker.user.js` |
-| 正式发布通道（`latest`） | `https://github.com/jiozhaoyue/PureLuker/releases/latest/download/PureLuker.user.js` |
+- 架构设计与全形态边界见 [统一双核宿主架构 RFC](/rfcs/unified-dual-engine-architecture)
+- 契约与注入清单由 `contracts/architecture.json` 自动同步校验（`npm run check:docs-sync`）

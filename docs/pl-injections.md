@@ -26,3 +26,16 @@
 | IndexedDB + OPFS 虚拟文件系统 | 替代 Node `fs`，支持恢复点与大体积二进制媒体（头像/背景）原样存储。 | `src/runtime/vfs/index.ts`, `src/shim/opfs-storage.ts` |
 | 首启默认禁用本地 SD 探测 | 仅在全新 `default-user/settings.json` 种子中把 `stable-diffusion` 加入 `disabledExtensions`，消除首次启动 `localhost:7860` 的 `ERR_CONNECTION_REFUSED`。 | `src/runtime/vfs/index.ts` |
 | 浏览器插件加载器与宿主同步 | 支持免后端静态托管、单文件 HTML（`lite`/`full`）、PWA Service Worker、Tauri 2 桌面/移动薄壳与 Multi-WebView。 | `src/shim/host-sync.ts`, `src/shim/multi-webview.ts`, `src-tauri/src/lib.rs` |
+
+## 自动同步契约快照（`contracts/architecture.json`）
+
+<!-- AUTO-GENERATED:HOST_ANCHOR_CONTRACT:START -->
+| 契约项 | 唯一真源声明 |
+| :--- | :--- |
+| 唯一 DOM 锚点 ID | `#pureluker_host_anchor`（全页上限 `1` 个） |
+| 主挂载目标 | `#top-settings-holder`（降级：`fixed-bottom-right-pill`） |
+| Shadow DOM 面板 ID | `#pureluker_host_control_center`（Tabs: `engine` / `backend` / `security` / `diagnostics`） |
+| 豁免白名单 | declarative-brand-links (src/shim/branding.ts)；native-upstream-buttons (e.g. native export buttons) |
+| 引擎列表 | `luker` (Luker, default) / `sillytavern` (SillyTavern) |
+| 引擎配置分槽 | 共享 `/app/data`，分槽 `/app/.pureluker/engine-slots` |
+<!-- AUTO-GENERATED:HOST_ANCHOR_CONTRACT:END -->

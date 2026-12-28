@@ -1,0 +1,98 @@
+{
+  "schemaVersion": 1,
+  "product": "PureLuker",
+  "coreRole": "Pure-frontend dual-engine host shell (Luker <-> SillyTavern) + connect to any backend",
+  "corsBoundary": "Cross-origin CORS bridging is owned by Tavern-CORS-Bridge (TCB) or external user proxies; PureLuker never ships a competing CORS companion extension or userscript.",
+  "unifiedOutDir": "dist/unified",
+  "engines": [
+    {
+      "id": "luker",
+      "label": "Luker",
+      "default": true,
+      "upstreamRepo": "funnycups/Luker",
+      "storageMode": "fs"
+    },
+    {
+      "id": "sillytavern",
+      "label": "SillyTavern",
+      "default": false,
+      "upstreamRepo": "SillyTavern/SillyTavern",
+      "storageMode": "fs"
+    }
+  ],
+  "hostAnchor": {
+    "elementId": "pureluker_host_anchor",
+    "primaryMountSelector": "#top-settings-holder",
+    "fallbackMode": "fixed-bottom-right-pill",
+    "shadowDomPanelId": "pureluker_host_control_center",
+    "maxInjectedRoots": 1,
+    "tabs": [
+      "engine",
+      "backend",
+      "security",
+      "diagnostics"
+    ],
+    "allowedExclusions": [
+      "declarative-brand-links (src/shim/branding.ts)",
+      "native-upstream-buttons (e.g. native export buttons)"
+    ]
+  },
+  "dataSlots": {
+    "sharedDataRoot": "/app/data",
+    "engineSlotsDir": "/app/.pureluker/engine-slots",
+    "slottedFiles": [
+      "/app/config.yaml"
+    ],
+    "settingsBackupPattern": "settings.<engine>.bak.json"
+  },
+  "distributions": [
+    {
+      "id": "web-pwa",
+      "name": "Web / PWA",
+      "dualEngineSwitch": "SW lazy-load + /__engine/<id>/ no-SW fallback",
+      "remoteBackend": true,
+      "persistence": "Reliable (HTTPS / localhost)",
+      "status": "active"
+    },
+    {
+      "id": "tauri-app",
+      "name": "Tauri Desktop / Mobile",
+      "dualEngineSwitch": "Rust shell_server memory manifest (<300ms)",
+      "remoteBackend": true,
+      "persistence": "Reliable",
+      "status": "active"
+    },
+    {
+      "id": "extension-full-mv3",
+      "name": "Browser Extension (Full MV3)",
+      "dualEngineSwitch": "Same-origin unified bundle",
+      "remoteBackend": true,
+      "persistence": "Reliable (chrome-extension://)",
+      "status": "active"
+    },
+    {
+      "id": "singlefile-html",
+      "name": "Single-File HTML",
+      "dualEngineSwitch": "Dual-engine archive reload switch (optional --engine single-core)",
+      "remoteBackend": true,
+      "persistence": "Unreliable on file:// (emergency/remote use)",
+      "status": "active"
+    },
+    {
+      "id": "cli-docker",
+      "name": "CLI / Docker",
+      "dualEngineSwitch": "Unified dist/unified + in-place ./data mount & enable/disable",
+      "remoteBackend": true,
+      "persistence": "Reliable (localhost / disk)",
+      "status": "active"
+    },
+    {
+      "id": "userscript",
+      "name": "Userscript (.user.js)",
+      "dualEngineSwitch": "Retired",
+      "remoteBackend": false,
+      "persistence": "N/A",
+      "status": "retired"
+    }
+  ]
+}

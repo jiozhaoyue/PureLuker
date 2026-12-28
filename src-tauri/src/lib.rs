@@ -617,6 +617,19 @@ async fn desktop_shell_set_zoom(
 }
 
 #[tauri::command]
+async fn desktop_shell_switch_engine(
+    app: AppHandle,
+    state: tauri::State<'_, UnifiedShellState>,
+    engine: String,
+) -> Result<String, String> {
+    let normalized = state.set_active_engine(&engine)?;
+    let mut cfg = load_config(&app);
+    cfg.active_engine = normalized.clone();
+    save_config(&app, &cfg)?;
+    Ok(normalized)
+}
+
+#[tauri::command]
 async fn desktop_shell_get_ca_cert_pem(app: AppHandle) -> Result<String, String> {
     read_ca_cert_pem(&app)
 }
@@ -677,7 +690,8 @@ pub fn run() {
             desktop_shell_clear_logs,
             desktop_shell_allow_outbound_host,
             desktop_shell_set_zoom,
-            desktop_shell_get_ca_cert_pem
+            desktop_shell_get_ca_cert_pem,
+            desktop_shell_switch_engine
         ])
         .run(tauri::generate_context!())
         .expect("error while running PureLuker");

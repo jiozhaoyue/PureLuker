@@ -76,3 +76,16 @@ PureLuker 仓库采用 **PureLuker（PL，`target=luker`，上游 `funnycups/Luk
 | **零后端信息暴露** | `GET /v1/health` 返回 `204` 空体；所有异常统一返回零字节空体状态码；响应头仅放行 `content-type` / `retry-after` 白名单；转发前剥离 `cf-*` / `x-forwarded-*` / `x-real-ip` / `cookie` / `origin` / `referer` |
 | **双段加密与物理边界** | 客户端 ↔ Worker（TLS 1.3）且 Worker ↔ 上游强制 `https://`；自有同步数据可客户端 `AES-256-GCM` 真端到端加密；第三方 LLM API 因协议要求在内存瞬时拆封转发，若需零第三方内存过手请用桌面端/浏览器扩展直连或自托管至个人 Cloudflare 账号 |
 | **安全护栏与自托管** | 内置 SSRF 内网/元数据拦截、`10 MiB` 请求体上限、`120 s` 超时、`redirect: "manual"`；默认 Fail-Closed，支持 `PROXY_KEY`、通用 `JWT_JWKS_URL`、`ALLOWED_HOSTS`、`ALLOWED_ORIGIN` 与秒级回滚 |
+
+## 自动同步契约快照（`contracts/architecture.json`）
+
+<!-- AUTO-GENERATED:DISTRIBUTION_MATRIX:START -->
+| 分发形态 | 双核热切换 | 接任意后端 | 持久化可靠性 | 状态 |
+| :--- | :--- | :--- | :--- | :--- |
+| **Web / PWA** | SW lazy-load + /__engine/<id>/ no-SW fallback | 支持 | Reliable (HTTPS / localhost) | `active` |
+| **Tauri Desktop / Mobile** | Rust shell_server memory manifest (<300ms) | 支持 | Reliable | `active` |
+| **Browser Extension (Full MV3)** | Same-origin unified bundle | 支持 | Reliable (chrome-extension://) | `active` |
+| **Single-File HTML** | Dual-engine archive reload switch (optional --engine single-core) | 支持 | Unreliable on file:// (emergency/remote use) | `active` |
+| **CLI / Docker** | Unified dist/unified + in-place ./data mount & enable/disable | 支持 | Reliable (localhost / disk) | `active` |
+| **Userscript (.user.js)** | Retired | — | N/A | `retired` |
+<!-- AUTO-GENERATED:DISTRIBUTION_MATRIX:END -->

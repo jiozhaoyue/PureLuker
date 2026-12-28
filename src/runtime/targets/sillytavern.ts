@@ -14,6 +14,7 @@ if (typeof (globalThis as any).clearImmediate !== 'function') {
 import { initConfig } from '../../../.upstream-sillytavern/src/config-init.js';
 import type { BootedBackend } from './luker.js';
 import { readMultiUserConfig, writeMultiUserConfig, applySafeModeIfRequested, restoreSafeModeBackup, hasSafeModeBackup } from './runtime-config-helpers.js';
+import { prepareEngineSlotSwitch } from './engine-slots.js';
 
 export async function bootSillyTavernBackend(opts: {
   dbName: string;
@@ -160,6 +161,18 @@ export async function bootSillyTavernBackend(opts: {
   const pluginReports = await loadBrowserServerPlugins(app as any, '/app/plugins');
   app.get('/api/pureluker/plugins', (_req: any, res: any) => {
     res.json({ plugins: pluginReports });
+  });
+  app.post('/api/pureluker/engine-slot/prepare-switch', async (req: any, res: any) => {
+    try {
+      const to = req.body?.to;
+      const result = prepareEngineSlotSwitch(vfs, 'sillytavern', to, {
+        configPath: cliArgs.configPath,
+      });
+      await vfs.flush();
+      res.json({ ok: true, ...result });
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || String(err) });
+    }
   });
   app.get('/api/pureluker/multi-user-config', (_req: any, res: any) => {
     res.json({

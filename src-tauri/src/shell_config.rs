@@ -48,6 +48,8 @@ pub struct ShellConfig {
     pub close_to_tray: bool,
     pub auto_start: bool,
     pub start_minimized: bool,
+    /// Active frontend/backend engine: "luker" | "sillytavern"
+    pub active_engine: String,
 }
 
 impl Default for ShellConfig {
@@ -79,6 +81,7 @@ impl Default for ShellConfig {
             close_to_tray: cfg!(not(any(target_os = "linux", target_os = "android", target_os = "ios"))),
             auto_start: false,
             start_minimized: false,
+            active_engine: "luker".to_string(),
         }
     }
 }
