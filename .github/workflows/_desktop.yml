@@ -139,8 +139,9 @@ jobs:
           BIN_PATH="src-tauri/target/release/pureluker"
           test -x "$BIN_PATH"
 
+          NFPM_DL_ARCH="$LINUX_ARCH"; [ "$LINUX_ARCH" = "aarch64" ] && NFPM_DL_ARCH="arm64"
           NFPM_VER="2.41.1"
-          NFPM_ARCHIVE="nfpm_${NFPM_VER}_Linux_${LINUX_ARCH}.tar.gz"
+          NFPM_ARCHIVE="nfpm_${NFPM_VER}_Linux_${NFPM_DL_ARCH}.tar.gz"
           curl -fsSL -m 15 --speed-limit 102400 --speed-time 15 "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VER}/${NFPM_ARCHIVE}" -o "/tmp/${NFPM_ARCHIVE}"
           tar -xzf "/tmp/${NFPM_ARCHIVE}" -C /tmp nfpm
           chmod +x /tmp/nfpm
