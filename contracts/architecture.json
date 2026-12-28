@@ -49,7 +49,7 @@
     {
       "id": "web-pwa",
       "name": "Web / PWA",
-      "dualEngineSwitch": "SW lazy-load + /__engine/<id>/ no-SW fallback",
+      "dualEngineSwitch": "SW lazy-load + `/__engine/<id>/` no-SW fallback",
       "remoteBackend": true,
       "persistence": "Reliable (HTTPS / localhost)",
       "status": "active"

@@ -82,7 +82,7 @@ PureLuker 仓库采用 **PureLuker（PL，`target=luker`，上游 `funnycups/Luk
 <!-- AUTO-GENERATED:DISTRIBUTION_MATRIX:START -->
 | 分发形态 | 双核热切换 | 接任意后端 | 持久化可靠性 | 状态 |
 | :--- | :--- | :--- | :--- | :--- |
-| **Web / PWA** | SW lazy-load + /__engine/<id>/ no-SW fallback | 支持 | Reliable (HTTPS / localhost) | `active` |
+| **Web / PWA** | SW lazy-load + `/__engine/<id>/` no-SW fallback | 支持 | Reliable (HTTPS / localhost) | `active` |
 | **Tauri Desktop / Mobile** | Rust shell_server memory manifest (<300ms) | 支持 | Reliable | `active` |
 | **Browser Extension (Full MV3)** | Same-origin unified bundle | 支持 | Reliable (chrome-extension://) | `active` |
 | **Single-File HTML** | Dual-engine archive reload switch (optional --engine single-core) | 支持 | Unreliable on file:// (emergency/remote use) | `active` |
