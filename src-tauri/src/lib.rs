@@ -543,7 +543,7 @@ async fn desktop_shell_open_external(url: String) -> Result<(), String> {
     }
     #[cfg(not(mobile))]
     {
-        return open::that(parsed.as_str()).map_err(|e| format!("failed to open external url: {e}"));
+        open::that(parsed.as_str()).map_err(|e| format!("failed to open external url: {e}"))
     }
     #[cfg(mobile)]
     {

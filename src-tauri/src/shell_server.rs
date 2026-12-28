@@ -625,7 +625,9 @@ fn is_private_or_loopback_host(host: &str) -> bool {
     false
 }
 
-fn read_http_request<S: Read>(stream: &mut S) -> Option<(String, String, Vec<(String, String)>, Vec<u8>)> {
+type ParsedHttpRequest = (String, String, Vec<(String, String)>, Vec<u8>);
+
+fn read_http_request<S: Read>(stream: &mut S) -> Option<ParsedHttpRequest> {
     let mut raw = Vec::with_capacity(4096);
     let mut tmp = [0u8; 4096];
     let header_end;
@@ -841,6 +843,7 @@ fn handle_http_connection<S: Read + Write>(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn handle_lan_cors_proxy<S: Read + Write>(
     stream: &mut S,
     method: &str,
